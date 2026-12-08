@@ -1,4 +1,5 @@
 local nodes = require("mark2tex.nodes")
+local attributes = require("mark2tex.attributes")
 local type diagnostics = require("mark2tex.diagnostics")
 local type Config = require("mark2tex.default_config")
 
@@ -35,6 +36,8 @@ local record Fence
 	ending: integer
 	length: integer
 	attributes: string
+	arguments: string
+	environment: string
 	line: integer
 	column: integer
 	visible: boolean
@@ -68,15 +71,30 @@ local function append_block(output: {RawBlock}, node: RawBlock)
 	output[#output + 1] = node
 end
 
-local function classes(attributes: string): {string}
-	if attributes:sub(1, 1) ~= "{" then return { attributes } end
+local function classes(text: string): {string}
+	if text:sub(1, 1) ~= "{" then return { text } end
 	local result: {string} = {}
 	-- Ignore quoted attribute values, which may themselves contain dots.
-	attributes = attributes:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
-	for class in attributes:sub(2, -2):gmatch("%S+") do
+	text = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
+	for class in text:sub(2, -2):gmatch("%S+") do
 		if class:match("^%.[%w_-]+$") then result[#result + 1] = class:sub(2) end
 	end
 	return result
+end
+
+-- The overlay specification of a fence's attributes, or nil.
+local function overlay(text: string): string
+	if text:sub(1, 1) ~= "{" then return nil end
+	local parsed = attributes.parse(text:sub(2, -2))
+	return parsed and parsed.overlay
+end
+
+-- The first class that is no reserved div: the LaTeX environment.
+local function environment(text: string): string
+	for _, class in ipairs(classes(text)) do
+		if not attributes.reserved_divs[class] then return class end
+	end
+	return nil
 end
 
 local function has_fence(blocks: {RawBlock}): boolean
@@ -183,10 +201,15 @@ function divs.select(
 					if slides then
 						local count = #parent.columns
 						for _, marker in ipairs(parent.columns) do
-							marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count-1, count)
+							-- A column with its own width keeps it.
+							if marker.content == "\\par" then
+								marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count-1, count)
+							end
 						end
 						tex("\\end{columns}")
 					end
+				elseif parent.visible and parent.layout == "environment" then
+					tex("\\end{" .. parent.environment .. "}")
 				elseif parent.visible and parent.layout == "column" then
 					tex(slides and "\\end{column}" or "\\par")
 				elseif parent.visible and parent.layout == "figure" then
@@ -227,11 +250,14 @@ function divs.select(
 					for _, class in ipairs(classes(node.attributes)) do
 						if class == "columns" then
 							node.layout, node.columns = class, {}
-							if slides then tex("\\begin{columns}[T,onlytextwidth]") end
+							local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
+							if slides then tex("\\begin{columns}" .. arguments) end
 						elseif class == "column" then
 							if not parent or not parent.columns then fail("column requires columns", node.line) end
 							node.layout = class
-							table.insert(parent.columns, tex("\\par"))
+							local marker = tex("\\par")
+							if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
+							table.insert(parent.columns, marker)
 						elseif class == "figure" then
 							node.layout = class
 							local width = node.attributes:match("%swidth=([^%s}]+)")
@@ -246,6 +272,22 @@ function divs.select(
 							tex("\\end{adjustbox}\\par")
 							node.visible = not slides
 						end
+					end
+					local name: string = nil
+					if not node.layout then name = environment(node.attributes) end
+					if name then
+						node.layout, node.environment = "environment", name
+						local arguments, title = node.arguments, nil as string
+						-- [..] and {..} are LaTeX as written; anything else is a title
+						-- in Markdown, one mandatory argument.
+						if arguments ~= "" and not arguments:match("^[%[{]") then
+							arguments, title = "", arguments
+						end
+						local opening: nodes.EnvironmentBegin = { type = "environment_begin", name = name,
+							overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title }
+						output[#output + 1] = opening
+					elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
+						warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
 					end
 				end
 				stack[#stack + 1] = node

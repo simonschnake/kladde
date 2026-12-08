@@ -214,7 +214,7 @@ paths are resolved from the Markdown file's directory. Use `--title`,
 `--author`, and `--date` for metadata. The author and date default to empty.
 With the built-in template, text and handout builds support
 `--paper a4|letter`, `--toc`, and `--numbered`. Handouts and slides accept
-`--slide-level` (default 2). Slides also accept `--h1 section|frame|hide`
+`--slide-level` (default 2). Slides also accept `--h1 section|frame|hide|outline`
 and `--speaker-notes`. Use `--instructor` or its alias `--dozent` in any
 format to select the instructor edition and add `-dozent` to the default
 filename.
@@ -549,10 +549,11 @@ conversion.
 Use `--instructor` or `--dozent` in the CLI. Direct Lua calls and package
 options use `audience=instructor`. The default is `audience=student`.
 
-Use `--h1 section|frame|hide` to control top-level headings on slides.
+Use `--h1 section|frame|hide|outline` to control top-level headings on slides.
 The default `section` follows the slide-level rule. `frame` uses the heading
 as the title of a regular content slide. `hide` drops the heading, keeps
-its content, and skips the slide break. Direct Lua calls and package options
+its content, and skips the slide break. `outline` writes only `\section{…}`,
+so the template decides what a section slide looks like. Direct Lua calls and package options
 use `h1`. The handout preserves the heading levels of visible content.
 
 ```markdown
@@ -574,6 +575,42 @@ Review the sign convention here.
 
 For a closed system, $\Delta U = Q + W$.
 ```
+
+### Frame options, environments and commands
+
+One rule covers everything Markdown has no syntax for: a class names a LaTeX
+construct. Classes and key-value pairs on a slide heading are frame options,
+a div class is an environment, and a span class is a command. `on=` is a
+Beamer overlay everywhere. [LATEX-MAPPING.md](LATEX-MAPPING.md)
+describes the rule in full.
+
+```markdown
+## Why classes? {.nakbar on="handout:0"}
+### Without classes, code gets messy
+
+::: alertblock {Question}
+Which **attributes** does `Book` have?
+:::
+
+An [object]{.alert} is an instance of a class.
+```
+
+```latex
+\begin{frame}<handout:0>[t,nakbar]
+\frametitle{Why classes?}
+\framesubtitle{Without classes, code gets messy}
+\begin{alertblock}{Question}
+Which \textbf{attributes} does \texttt{Book} have?
+\end{alertblock}
+An \alert{object} is an instance of a class.
+\end{frame}
+```
+
+A name LaTeX does not know is defined in LaTeX, in the template or a package.
+Options `h1=outline` (only `\section` for level-1 headings),
+`code=listings` (fenced code as `lstlisting`) and `subtitles=true` (a `###`
+right below a slide heading is its `\framesubtitle`) suit templates that build
+their own section slides and style code with listings.
 
 ### Footers and speaker notes
 

@@ -188,7 +188,7 @@ options:
   --writing-margin         reserve a 72 mm right margin
   --no-footer              hide the footer and page numbers
   --slide-level 1-6        slide heading level (default: 2)
-  --h1 section|frame|hide  H1 handling on slides (default: section)
+  --h1 section|frame|hide|outline  H1 handling on slides (default: section)
   --instructor             build the instructor edition (--audience instructor)
   --speaker-notes          show presenter notes on a second screen
   --bibliography FILE      cite from this .bib file; repeatable, added to
@@ -346,7 +346,7 @@ local CHOICES: {{string}} = {
 	{ "paper", "--paper", "a4", "letter" },
 	{ "font_size", "--font-size", "10", "11", "12" },
 	{ "slide_level", "--slide-level", "1", "2", "3", "4", "5", "6" },
-	{ "h1", "--h1", "section", "frame", "hide" },
+	{ "h1", "--h1", "section", "frame", "hide", "outline" },
 	{ "audience", "--audience", "student", "instructor" },
 }
 

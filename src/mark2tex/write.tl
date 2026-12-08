@@ -17,6 +17,7 @@ elements:
 - text
 --]]
 
+local attributes = require("mark2tex.attributes")
 local comments = require("mark2tex.comments")
 local links = require("mark2tex.links")
 local nodes = require("mark2tex.nodes")
@@ -164,10 +165,12 @@ local INLINE_CODE_ESCAPES: {string: string} = {
 	["~"] = "\\textasciitilde{}",
 	-- Only spans of several backticks contain one; TeX would print a quote.
 	["`"] = "\\textasciigrave{}",
+	-- babel shorthands (ngerman) make a straight double quote active.
+	['"'] = "\\textquotedbl{}",
 }
 
 local function write_inline_code(text: string): string
-	return (text:gsub("[\\%%{}#&_$^~`]", function(character: string): string
+	return (text:gsub("[\\%%{}#&_$^~`\"]", function(character: string): string
 		return INLINE_CODE_ESCAPES[character] or "\\" .. character
 	end))
 end
@@ -223,14 +226,31 @@ local function write_header(ast: nodes.Header, out: Buffer, config: Config)
 	if ast.id then emit(out, "\\label{", ast.id, "}") end
 end
 
+-- Alignment is t unless the heading chose one; fragile when code needs it.
+local ALIGNMENTS: {string: boolean} = { t = true, c = true, b = true }
+
 local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Config)
-	local options = has_verbatim(ast.content) and "t,fragile" or "t"
-	if ast.id then options = options .. ",label=" .. ast.id end
-	emit(out, "\n\\begin{frame}[", options, "]\n")
+	local options: {string} = {}
+	local aligned, fragile = false, false
+	for _, option in ipairs(ast.options or {}) do
+		if ALIGNMENTS[option] then aligned = true end
+		if option == "fragile" then fragile = true end
+	end
+	if not aligned then options[1] = "t" end
+	for _, option in ipairs(ast.options or {}) do options[#options + 1] = option end
+	if not fragile and has_verbatim(ast.content) then options[#options + 1] = "fragile" end
+	if ast.id then options[#options + 1] = "label=" .. ast.id end
+	emit(out, "\n\\begin{frame}", attributes.overlay(ast.overlay), "[", table.concat(options, ","), "]\n")
 	if ast.title then
 		emit(out, "\\frametitle{")
 		walk_nodes(ast.title, out, config)
 		emit(out, "}\n")
+	end
+	if ast.subtitle then
+		emit(out, "\\framesubtitle{")
+		walk_nodes(ast.subtitle, out, config)
+		emit(out, "}\n")
+		if ast.subtitle_id then emit(out, "\\phantomsection\\label{", ast.subtitle_id, "}\n") end
 	end
 	if ast.footer then
 		emit(out, "\\SlideFooter{", write_annotation(ast.footer), "}\n")
@@ -251,6 +271,33 @@ local function write_slide_subheading(ast: nodes.SlideSubheading, out: Buffer, c
 	emit(out, "}")
 	if ast.id then emit(out, "\\phantomsection\\label{", ast.id, "}") end
 	emit(out, "\\par\n")
+end
+
+local function write_environment_begin(ast: nodes.EnvironmentBegin, out: Buffer, config: Config)
+	emit(out, "\n\\begin{", ast.name, "}", attributes.overlay(ast.overlay), ast.arguments)
+	if ast.heading then
+		emit(out, "{")
+		walk_nodes(ast.heading, out, config)
+		emit(out, "}")
+	end
+end
+
+-- [text]{.a .b on=2-} is \a<2->{\b<2->{text}}.
+local function write_span(ast: nodes.Span, out: Buffer, config: Config)
+	local overlay = config.profile == "slides" and attributes.overlay(ast.overlay) or ""
+	for _, class in ipairs(ast.classes) do emit(out, "\\", class, overlay, "{") end
+	walk_nodes(ast.content, out, config)
+	emit(out, string.rep("}", #ast.classes))
+end
+
+local function write_code(ast: nodes.Code, out: Buffer, config: Config)
+	if config.code == "listings" then
+		local language = ast.code_type and ast.code_type:match("^[%w+#_-]+") or nil
+		emit(out, "\n\\begin{lstlisting}", language and ("[language=" .. language .. "]") or "", "\n",
+			ast.content, "\\end{lstlisting}")
+	else
+		emit(out, "\n\\begin{verbatim}\n", ast.content, "\\end{verbatim}")
+	end
 end
 
 local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buffer)
@@ -396,6 +443,7 @@ write_inline = function(node: Inline, out: Buffer, config: Config)
 	elseif node is nodes.Other then walk_nodes(node.content, out, config)
 	elseif node is nodes.LineBreak then emit(out, "\\\\\n")
 	elseif node is nodes.InlineImage then write_inline_image(node, out)
+	elseif node is nodes.Span then write_span(node, out, config)
 	end
 end
 
@@ -409,7 +457,8 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	elseif node is nodes.Blockquote then write_blockquote(node, out, config)
 	elseif node is nodes.Table then write_table(node, out, config)
 	elseif node is nodes.Latex then emit(out, "\n", node.content)
-	elseif node is nodes.Code then emit(out, "\n\\begin{verbatim}\n", node.content, "\\end{verbatim}")
+	elseif node is nodes.Code then write_code(node, out, config)
+	elseif node is nodes.EnvironmentBegin then write_environment_begin(node, out, config)
 	elseif node is nodes.DisplayMath then write_display_math(node, out)
 	elseif node is nodes.Image then write_image(node, out)
 	elseif node is nodes.HorizontalRule then

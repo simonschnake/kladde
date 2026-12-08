@@ -4,6 +4,7 @@ local delimiters = require("mark2tex.delimiters")
 local placeholders = require("mark2tex.tokens")
 local spans = require("mark2tex.spans")
 local nodes = require("mark2tex.nodes")
+local attributes = require("mark2tex.attributes")
 
 local type Match = autolinks.Match
 local type Inline = nodes.Inline
@@ -257,6 +258,15 @@ function links.match(source: string, position: integer, resolve?: function(strin
 		else index = index + 1 end
 	end
 	if depth ~= 0 then return nil end
+	-- [label]{.name}: a span, when the braces hold attributes with a class.
+	if source:sub(index + 1, index + 1) == "{" then
+		local close = source:find("[}\n]", index + 2)
+		local parsed = close and source:sub(close, close) == "}" and attributes.parse(source:sub(index + 2, close - 1))
+		if parsed and #parsed.classes > 0 then
+			return { label = source:sub(position + 1, index - 1), kind = "span", label_end = index, finish = close,
+				classes = parsed.classes, overlay = parsed.overlay }
+		end
+	end
 	local result = source:sub(index + 1, index + 1) == "(" and suffix(source, index + 2)
 	if not result then
 		return resolve and reference_suffix(source, position, index, resolve) or nil
@@ -301,6 +311,11 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 		if literal_end then
 			add(literal_suffix(source, index, literal_end))
 			index = literal_end + 1
+		elseif match and match.kind == "span" then
+			local content, label_warnings = parse_label(match.label)
+			for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
+			add(nodes.span(match.classes, match.overlay, content))
+			index = match.finish + 1
 		elseif match then
 			local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1)
 				and output[#output] == "!" and match.kind == "inline"
@@ -365,7 +380,7 @@ function links.expand(ast: {Inline}, tokens: {Token}): {Inline}
 			end
 		else
 			if node is nodes.Bold or node is nodes.Italic or node is nodes.Strikethrough
-				or node is nodes.Link or node is nodes.Other then
+				or node is nodes.Link or node is nodes.Other or node is nodes.Span then
 				node.content = links.expand(node.content, tokens)
 			end
 			result[#result + 1] = node

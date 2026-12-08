@@ -2,6 +2,7 @@ local enum Kind
 	"inline"
 	"autolink"
 	"email"
+	"span"
 end
 
 -- Shared with links.match; title is only set for inline links.
@@ -12,6 +13,9 @@ local record Match
 	kind: Kind
 	finish: integer
 	label_end: integer
+	-- A span, [label]{.class}: its classes and overlay.
+	classes: {string}
+	overlay: string
 end
 
 -- Types are exported as aliases: nested records would emit runtime tables.

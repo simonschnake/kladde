@@ -10,6 +10,12 @@ local record Config
 		"section"
 		"frame"
 		"hide"
+		"outline"
+	end
+
+	enum Code
+		"verbatim"
+		"listings"
 	end
 
 	enum Audience
@@ -31,6 +37,10 @@ local record Config
 	profile: Profile
 	slide_level: integer
 	h1: H1
+	code: Code
+	-- On slides, the first heading one level below the slide level, before
+	-- any content, is the frame subtitle.
+	subtitles: boolean
 	audience: Audience
 	slide_audience: SlideAudience
 	standalone_learning_blocks: boolean

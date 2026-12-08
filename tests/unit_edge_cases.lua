@@ -47,7 +47,7 @@ return function(luaunit)
 			{ { profile = "poster" }, "profile must be handout or slides" },
 			{ { slide_level = 2 }, "slide-level requires a handout or slides profile" },
 			{ { profile = "slides", slide_audience = "everyone" }, "slide-audience must be regular or dozent" },
-			{ { profile = "slides", h1 = "chapter" }, "h1 must be section, frame or hide" },
+			{ { profile = "slides", h1 = "chapter" }, "h1 must be section, frame, hide or outline" },
 			{ { audience = "teacher" }, "audience must be student or instructor" },
 		}
 		for _, case in ipairs(cases) do

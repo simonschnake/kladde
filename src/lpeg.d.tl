@@ -13,6 +13,7 @@ local record lpeg
 		metamethod __div: function<A, B, R>(Pattern, function(A, B): R): Pattern
 		metamethod __div: function<A, B, C, R>(Pattern, function(A, B, C): R): Pattern
 		metamethod __div: function<A, B, C, D, R>(Pattern, function(A, B, C, D): R): Pattern
+		metamethod __div: function<A, B, C, D, E, R>(Pattern, function(A, B, C, D, E): R): Pattern
 		metamethod __div: function<A, B, C, R>(Pattern, function(A, B, C...): R): Pattern
 		match: function(self, string, init?: integer): any
 	end

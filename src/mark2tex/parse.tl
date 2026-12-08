@@ -102,7 +102,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			block = parsed
 		elseif element is nodes.RawHeader then
 			local parsed: nodes.Header = { type = "header", level = element.level, indented = element.indented, id = element.id,
-				content = parse_content(element.content, nil, true) }
+				options = element.options, overlay = element.overlay, content = parse_content(element.content, nil, true) }
 			block = parsed
 		elseif element is nodes.RawList then
 			local items: {nodes.ListItem} = {}
@@ -113,6 +113,9 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			block = parsed
 		elseif element is nodes.RawParagraph then
 			block = nodes.paragraph(parse_content(element.content))
+		elseif element is nodes.EnvironmentBegin then
+			if element.title then element.heading = parse_content(element.title, false, true) end
+			block = element
 		elseif element is nodes.Blank | nodes.HorizontalRule | nodes.Latex | nodes.Code | nodes.DisplayMath
 			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideNote | nodes.SlideFooter then
 			-- Leaf blocks without inline content are the same in both stages.

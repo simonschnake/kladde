@@ -1,6 +1,6 @@
 # Mark2TeX Projektstatus
 
-Stand: 29. November 2026. Die genaue Syntax und Installation stehen in README.md.
+Stand: 8. Dezember 2026. Die genaue Syntax und Installation stehen in README.md.
 
 ## Aktueller Stand
 
@@ -82,7 +82,7 @@ erhalten.
   Einstellungen entfallen dort. Watch beobachtet alle, Ctrl-C beendet alle.
 - Formate `text`, `handout` und `slides` (Beamer) aus derselben Quelle,
   jeweils auch als Dozentenausgabe (`--instructor`/`--dozent`). Dazu
-  Speaker-Notes, Schreibrand, `--slide-level`, `--h1 section|frame|hide`.
+  Speaker-Notes, Schreibrand, `--slide-level`, `--h1 section|frame|hide|outline`.
 - Eigene vollständige LaTeX-Templates können CLI-Optionen auswerten;
   Beispiele liegen in `examples/cli/`.
 - latexmk baut in einem dauerhaften Build-Verzeichnis je PDF unter
@@ -109,6 +109,39 @@ erhalten.
   Abbildungen (TikZ, `\input`, Bilder). Eigenständige Markdown-Bilder mit
   `{width=…em}` werden unterstützt; das Paket lädt dafür TikZ und adjustbox.
 
+### Generisches LaTeX-Mapping
+
+Eine Regel für alles, wofür Markdown keine Syntax hat: **Eine Klasse nennt
+ein LaTeX-Konstrukt.** Attribute in Pandoc-Syntax (`{#id .klasse key=wert}`)
+werden in `src/mark2tex/attributes.tl` gelesen; `LATEX-MAPPING.md` beschreibt
+die Regel vollständig.
+
+- Überschriften auf Folienebene: Klassen und Schlüssel-Wert-Paare werden
+  Frame-Optionen (`## Titel {.nakbar on="handout:0"}` →
+  `\begin{frame}<handout:0>[t,nakbar]`), `#id` wird `label=id`. Ausrichtung
+  `t`, sofern nicht `t`/`c`/`b` angegeben; `fragile` bei Code. Die
+  Sichtbarkeitsklassen wählen die Überschrift aus und erscheinen nicht als
+  Optionen. In Handout und Text entfallen Optionen und Overlays.
+- Divs sind Umgebungen; die Zaunzeile liest sich wie die `\begin`-Zeile
+  (`::: alertblock {Frage}`, `::: {.block on="2-"} {Lösung}`). Argumente in
+  `[…]`/`{…}` sind LaTeX, sonstiger Text ist ein Markdown-Pflichtargument.
+  Reservierte Klassen (Sichtbarkeit, `notes`, `footer`, `columns`, `column`,
+  `figure`, `caption`) bleiben Mark2TeX-eigen; `columns`/`column` nehmen
+  Argumente wie eine Umgebung.
+- Spans sind Kommandos: `[Text]{.alert on=2-}` → `\alert<2->{Text}`;
+  `[a]{b}` ohne Klasse bleibt Text.
+- `on=` ist überall das Beamer-Overlay.
+- Neue Optionen (CLI, Paket, Konverter): `h1=outline` schreibt nur
+  `\section{…}`; `code=listings` setzt Fenced Code als `lstlisting` mit der
+  Sprache des Zauns; `subtitles=true` macht die erste Überschrift eine Ebene
+  unter der Folienebene zum `\framesubtitle`.
+- Auf Folien steht rohes LaTeX, das selbst Folien baut (Absätze nur aus
+  `\…frame`-Kommandos, rohe `frame`-Umgebungen), zwischen den Folien.
+- Ein Code-Span aus genau einem TeX-Kommando bleibt rohes TeX; doppelte
+  Backticks zeigen es als Code. `"` in Code wird `\textquotedbl{}` (babel).
+- Die Cache-Versionskennung steht bei v29. Tests in
+  `tests/unit_latex_mapping.lua`.
+
 ### Weitere Ergänzungen seit dem letzten Stand
 
 - Alphabetische Aufzählungen und Startwerte für nummerierte Listen.
@@ -130,7 +163,7 @@ erhalten.
 - Ein `#` in Prosa und Überschriften wird als `\#` ausgegeben. Ein
   einzelner Backslash am Ende einer Überschrift bleibt sichtbar. Interne
   Fußnoten-Platzhalter werden auch neben unvollständigen optionalen
-  TeX-Argumenten aufgelöst. Die Cache-Versionskennung steht bei v28.
+  TeX-Argumenten aufgelöst.
 - Lazy Continuation in Zitaten und Listenpunkten wie in CommonMark: Eine
   Zeile ohne `>` bzw. Einrückung setzt den Absatz fort, in dem der Container
   endet (auch verschachtelt), außer sie beginnt selbst einen Block (Marker,
@@ -160,22 +193,22 @@ erhalten.
 
 ## Verifikation
 
-- `make test` führt 192 Lua- und Fixture-Tests sowie einen kurzen Fuzzlauf
+- `make test` führt 248 Lua- und Fixture-Tests sowie einen kurzen Fuzzlauf
   aus. Es vergleicht die Beispiele und Fixtures in sechs Profilvarianten mit
   den Golden-Snapshots in `tests/golden/`.
 - `make teal-check`: das Bundle stimmt mit den Teal-Quellen überein.
 - `make coverage`: Zeilenabdeckung der Teal-Module aus Unit-, Golden- und
-  kurzem Fuzzlauf (derzeit 99,8 %), ohne zusätzliche Abhängigkeit; die CI
+  kurzem Fuzzlauf (derzeit 99,7 %), ohne zusätzliche Abhängigkeit; die CI
   schlägt unter 99,5 % fehl. Annotierte Listings in `tests/tmp/coverage/`.
 - `make coverage-cli`: dieselbe Messung für die CLI während ihrer
-  Ende-zu-Ende-Suite (derzeit 98,8 %, Grenze 98 %); ein `texlua`-Shim im
+  Ende-zu-Ende-Suite (derzeit 99,0 %, Grenze 98 %); ein `texlua`-Shim im
   `PATH` leitet jeden Start des Skripts, auch die Watch-Hooks, durch den
   Zeilen-Hook.
 - `make latex-smoke`: zwei LuaLaTeX-Läufe für aufgelöste Verweise,
   Recorder-/Ausgabeprüfungen und tatsächliche PDF-Linkziele.
 - `make -j2 latex-lecture`: Handout, Folien und Annotationen als PDFs bauen
   und mit `pdfinfo`/`pdftotext` prüfen.
-- `make cli-texlua` testet die CLI Ende-zu-Ende (54 Tests, parallel in
+- `make cli-texlua` testet die CLI Ende-zu-Ende (50 Tests, parallel in
   Gruppen: Optionen, Varianten, Literatur, Templates, Watch, Sperren,
   Aufräumen, Abbruch).
   `make cli-dist-check` führt dieselben Tests mit der aus dem

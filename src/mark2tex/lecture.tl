@@ -29,11 +29,40 @@ local function is_whitespace(node: Block): boolean
 	return false
 end
 
+-- A command whose name ends in "frame" (\tocframe, \finalframe[...]) builds a
+-- slide of its own.
+local function frame_command(content: string): boolean
+	local name = content:match("^\\([%a@]+)%*?")
+	return name ~= nil and name:sub(-5) == "frame" and name ~= "frame"
+end
+
+-- Raw TeX that makes slides itself stands between the slides, not in one: a
+-- paragraph of nothing but frame commands, or a raw frame environment.
+local function builds_frames(node: Block): boolean
+	if node is nodes.Latex then
+		return node.content:match("^%s*\\begin%s*{frame}") ~= nil
+	end
+	if not (node is nodes.Paragraph) then return false end
+	local found = false
+	for _, inline in ipairs(node.content) do
+		if inline is nodes.LatexCmd and frame_command(inline.content) then
+			found = true
+		elseif not (inline is nodes.Text and comments.blank(inline.content)) then
+			return false
+		end
+	end
+	return found
+end
+
 function lecture.structure(ast: Document, config: Config): Document
 	local output: Document = { comments = ast.comments }
 	local body: {Block} = {}
 	local title_id: string
 	local title: {Inline} = nil
+	local subtitle: {Inline} = nil
+	local subtitle_id: string = nil
+	local options: {string} = nil
+	local overlay: string = nil
 	local has_content, pending_pause = false, false
 
 	local footer: string = nil
@@ -48,10 +77,11 @@ function lecture.structure(ast: Document, config: Config): Document
 			end
 		elseif title or has_content then
 			local frame: nodes.SlideFrame = { type = "slide_frame", content = body, title = title, id = title_id,
-				footer = footer, notes = notes }
+				subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = overlay, footer = footer, notes = notes }
 			output[#output + 1] = frame
 		end
 		body, title, title_id, footer, notes = {}, nil, nil, nil, {}
+		subtitle, subtitle_id, options, overlay = nil, nil, nil, nil
 		has_content, pending_pause, section_only = false, false, false
 	end
 
@@ -61,6 +91,12 @@ function lecture.structure(ast: Document, config: Config): Document
 			h1 = not node.indented and node.level == 1
 		end
 		if h1 and config.h1 == "hide" then goto continue end
+		-- outline: the heading only enters the outline (\section), no slide.
+		if h1 and config.h1 == "outline" then
+			finish()
+			output[#output + 1] = node
+			goto continue
+		end
 		if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note"
 			and not is_whitespace(node) then finish() end
 		if node is nodes.SlideFooter then
@@ -72,6 +108,11 @@ function lecture.structure(ast: Document, config: Config): Document
 			title, title_id = node.content, node.id
 			if handout then output[#output + 1] = node end
 			section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
+			if not section_only then options, overlay = node.options, node.overlay end
+		elseif config.subtitles and not handout and node is nodes.Header and not node.indented and node.level == config.slide_level + 1
+			and title and not section_only and not subtitle and not has_content then
+			-- The first heading one level below the slide, before any content.
+			subtitle, subtitle_id = node.content, node.id
 		elseif node is nodes.SlideBreak then
 			finish()
 			if handout then output[#output + 1] = slide_paragraph() end
@@ -81,8 +122,8 @@ function lecture.structure(ast: Document, config: Config): Document
 			else
 				pending_pause = has_content
 			end
-		elseif not handout and config.standalone_learning_blocks and node is nodes.Latex
-			and node.content:match("^%s*\\begin%s*{Lernblock}") then
+		elseif not handout and ((config.standalone_learning_blocks and node is nodes.Latex
+			and node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
 			finish()
 			output[#output + 1] = node
 		elseif handout then

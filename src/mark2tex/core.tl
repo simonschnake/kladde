@@ -23,7 +23,7 @@ local record core
 end
 -- Increase this whenever parser or writer behavior changes so existing output
 -- files are regenerated instead of serving stale LaTeX from the cache.
-local CACHE_VERSION = "v28"
+local CACHE_VERSION = "v29"
 
 local function copy_table(value: any): any
     if type(value) ~= "table" then
@@ -71,10 +71,23 @@ local function resolve_config(cfg?: ConfigOverrides): Config, string
 
     if config.h1 ~= nil then
         if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
-        if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" then
-            return nil, "h1 must be section, frame or hide"
+        if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
+            return nil, "h1 must be section, frame, hide or outline"
         end
         if config.h1 == "section" then config.h1 = nil end
+    end
+    if config.subtitles ~= nil then
+        local value = config.subtitles
+        if value == "true" then value = true elseif value == "false" then value = false end
+        if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
+        if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
+        config.subtitles = value or nil
+    end
+    if config.code ~= nil then
+        if config.code ~= "verbatim" and config.code ~= "listings" then
+            return nil, "code must be verbatim or listings"
+        end
+        if config.code == "verbatim" then config.code = nil end
     end
     if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
         return nil, "audience must be student or instructor"
@@ -93,6 +106,8 @@ function core.get_output_path(input_path: string, cfg?: ConfigOverrides): string
     local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
     if variant then suffix = suffix .. "-dozent" end
     if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
+    if config.code then suffix = suffix .. "-" .. config.code end
+    if config.subtitles then suffix = suffix .. "-subtitles" end
     return (path:gsub("%.tex$", suffix .. ".tex"))
 end
 

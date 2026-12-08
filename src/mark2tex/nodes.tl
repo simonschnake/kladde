@@ -1,4 +1,5 @@
 local type comments = require("mark2tex.comments")
+local attributes = require("mark2tex.attributes")
 local type Issue = require("mark2tex.issue")
 
 -- The AST has two stages. parse_blocks (and divs) produce RawBlock nodes whose
@@ -89,6 +90,13 @@ end
 local record LineBreak is NodeBase where self.type == "line_break"
 end
 
+-- [text]{.name}: every class is a command around the text, the first outermost.
+local record Span is NodeBase where self.type == "span"
+	classes: {string}
+	overlay: string
+	content: {Inline}
+end
+
 -- An image inside text; standalone image lines are Image blocks.
 local record InlineImage is NodeBase where self.type == "inline_image"
 	path: string
@@ -97,7 +105,7 @@ end
 
 local type Inline = Text | Bold | Italic | Strikethrough | Verbatim | LatexCmd
 	| Citation | ParenCitation | InlineMath | DisplayMath | Link | Footnote
-	| Literal | Other | LineBreak | InlineImage
+	| Literal | Other | LineBreak | InlineImage | Span
 
 --------------------
 -- Blocks shared by both stages
@@ -146,6 +154,9 @@ end
 local record RawHeader is NodeBase where self.type == "header"
 	id: string
 	classes: {string}
+	-- Frame options from the attributes: classes that select nothing, then key=value.
+	options: {string}
+	overlay: string
 	level: integer
 	content: string
 	indented: boolean
@@ -201,14 +212,27 @@ local record DivFence is NodeBase where self.type == "div_fence"
 	ending: integer
 	length: integer
 	attributes: string
+	-- What follows the attributes on the fence line: LaTeX arguments.
+	arguments: string
 	-- The source line and column of the colons, set by parse_blocks.
 	line: integer
 	column: integer
 end
 
+-- The opening of a div that is a LaTeX environment. arguments are raw LaTeX
+-- ([..]{..} as written); title is the short form, a line of Markdown that
+-- becomes one mandatory argument (heading, once inlines are parsed).
+local record EnvironmentBegin is NodeBase where self.type == "environment_begin"
+	name: string
+	overlay: string
+	arguments: string
+	title: string
+	heading: {Inline}
+end
+
 local type RawBlock = RawHeader | RawList | RawParagraph | Blank | RawBlockquote
 	| RawTable | FootnoteDefinition | LinkDefinition | DivFence | HorizontalRule | Latex | Code
-	| DisplayMath | Image | SlideBreak | SlidePause | SlideNote | SlideFooter
+	| DisplayMath | Image | SlideBreak | SlidePause | SlideNote | SlideFooter | EnvironmentBegin
 
 --------------------
 -- Parsed blocks
@@ -220,6 +244,8 @@ end
 
 local record Header is NodeBase where self.type == "header"
 	id: string
+	options: {string}
+	overlay: string
 	level: integer
 	content: {Inline}
 	indented: boolean
@@ -248,8 +274,12 @@ end
 -- Lecture structure (lecture.structure).
 local record SlideFrame is NodeBase where self.type == "slide_frame"
 	id: string
+	options: {string}
+	overlay: string
 	content: {Block}
 	title: {Inline}
+	subtitle: {Inline}
+	subtitle_id: string
 	footer: string
 	notes: {string}
 end
@@ -270,7 +300,7 @@ end
 local type Block = Header | List | ListItem | Paragraph | Blank | Blockquote | Table
 	| HorizontalRule | Latex | Code | DisplayMath | Image | SlideBreak
 	| SlidePause | SlideNote | SlideFooter | SlideFrame | LectureAnnotations
-	| SlideParagraph | SlideSubheading
+	| SlideParagraph | SlideSubheading | EnvironmentBegin
 
 -- Any parsed node, for traversals that treat inlines and blocks alike.
 local type Any = Inline | Block
@@ -311,6 +341,7 @@ local record nodes
 	type Other = Other
 	type LineBreak = LineBreak
 	type InlineImage = InlineImage
+	type Span = Span
 
 	type HorizontalRule = HorizontalRule
 	type Latex = Latex
@@ -331,6 +362,7 @@ local record nodes
 	type FootnoteDefinition = FootnoteDefinition
 	type LinkDefinition = LinkDefinition
 	type DivFence = DivFence
+	type EnvironmentBegin = EnvironmentBegin
 
 	type Paragraph = Paragraph
 	type Header = Header
@@ -378,24 +410,29 @@ end
 
 function nodes.header(level: integer, content: string): RawHeader
 	local header: RawHeader = { type = "header", level = level, content = content }
-	local title, attributes = content:match("^(.-)%s+{([^{}]+)}%s*$")
+	local title, text = content:match("^(.-)%s+{([^{}]+)}%s*$")
 	if not title or not title:find("%S") then return header end
-	local id: string
+	local parsed = attributes.parse(text)
+	if not parsed then return header end
+	-- Visibility classes select the heading; all other classes and key=value
+	-- pairs are frame options for a heading at slide level.
 	local classes: {string} = {}
-	for token in attributes:gmatch("%S+") do
-		local prefix, name = token:match("^([#.])([%w][%w_:.-]*)$")
-		if prefix == "#" and not id then
-			id = name
-		elseif prefix == "." then
-			classes[#classes + 1] = name
+	local options: {string} = {}
+	for _, class in ipairs(parsed.classes) do
+		if attributes.visibility[class] then
+			classes[#classes + 1] = class
 		else
-			return header
+			options[#options + 1] = class
 		end
 	end
-	if id or #classes > 0 then
-		header.content, header.id, header.classes = title, id, classes
-	end
+	for _, pair in ipairs(parsed.pairs) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
+	header.content, header.id, header.classes = title, parsed.id, classes
+	header.options, header.overlay = options, parsed.overlay
 	return header
+end
+
+function nodes.span(classes: {string}, overlay: string, content: {Inline}): Span
+	return { type = "span", classes = classes, overlay = overlay, content = content }
 end
 
 function nodes.horizontal_rule(): HorizontalRule

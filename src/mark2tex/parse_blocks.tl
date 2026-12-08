@@ -21,8 +21,11 @@ local Cp, Cmt = lpeg.Cp, lpeg.Cmt
 local colons = P(":") ^ 3
 local name = (R("az", "AZ", "09") + S("_-")) ^ 1
 local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + name)
-local fence_body = horizontal_space * Cp() * C(colons)
-	* horizontal_space * (attributes + C(P(""))) * horizontal_space * line_end
+-- After the attributes of an opening fence, the rest of the line holds its
+-- LaTeX arguments (see divs); a closing fence is colons alone.
+local fence_body = horizontal_space * Cp() * C(colons) * horizontal_space
+	* (attributes * horizontal_space * C((P(1) - newline) ^ 0) + C(P("")) * C(P("")))
+	* line_end
 local fence = newline * fence_body
 
 local grammar: Grammar = {}
@@ -552,7 +555,7 @@ local function table_alignment(separator: string): string
 end
 
 local table_line = C(#((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1)
-local separator_cell = horizontal_space * P(":") ^ -1 * P("-") ^ 3 * P("-") ^ 0 * P(":") ^ -1 * horizontal_space
+local separator_cell = horizontal_space * P(":") ^ -1 * P("-") ^ 1 * P(":") ^ -1 * horizontal_space
 local separator_line = C(horizontal_space * P("|") ^ -1 * separator_cell * (P("|") * separator_cell) ^ 1 * P("|") ^ -1 * horizontal_space)
 
 grammar.table = newline
@@ -595,9 +598,10 @@ grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ -3 * P("[") * -P("^"))
 -- Other
 --------------------
 
-grammar.div_fence = (fence * Cp()) / function(position: integer, delimiter: string, attributes_text: string, ending: integer): RawBlock
+grammar.div_fence = (fence * Cp()) / function(position: integer, delimiter: string, attributes_text: string,
+	arguments: string, ending: integer): RawBlock
 	return { type = "div_fence", position = position, ending = ending,
-		length = #delimiter, attributes = attributes_text }
+		length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("%s+$", "")) }
 end
 
 -- A standalone image can carry a width or inherit its figure's width.

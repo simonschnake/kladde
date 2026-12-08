@@ -2,8 +2,105 @@
 -- Generated from src/mark2tex/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
+package.preload["mark2tex.attributes"] = function(...)
+	return assert(load([[
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local attributes = {}
+
+
+
+
+
+
+attributes.visibility = { slides = true, script = true, instructor = true, student = true }
+attributes.reserved_divs = { slides = true, script = true, instructor = true, student = true,
+notes = true, footer = true, columns = true, column = true, figure = true, caption = true, }
+
+local function unquote(value)
+   local quote = value:sub(1, 1)
+   if (quote == '"' or quote == "'") and value:sub(-1) == quote and #value >= 2 then
+      return value:sub(2, -2)
+   end
+   return value
+end
+
+
+
+function attributes.parse(text)
+   local result = { classes = {}, pairs = {} }
+   local index = 1
+   local found = false
+   while true do
+      local start = text:find("%S", index)
+      if not start then break end
+      local token_end
+      local _, quote_at = text:find("^[%a][%w_-]*=[\"']", start)
+      if quote_at then
+         local quote = text:sub(quote_at, quote_at)
+         local close = text:find(quote, quote_at + 1, true)
+         if not close then return nil end
+         token_end = close
+      else
+         token_end = (text:find("%s", start) or #text + 1) - 1
+      end
+      local token = text:sub(start, token_end)
+      local prefix, name = token:match("^([#.])([%w][%w_:.-]*)$")
+      local pair_key, value = token:match("^([%a][%w_-]*)=(.+)$")
+      if prefix == "#" and not result.id then
+         result.id = name
+      elseif prefix == "." then
+         result.classes[#result.classes + 1] = name
+      elseif pair_key then
+         value = unquote(value)
+         if pair_key == "on" then
+            result.overlay = value
+         else
+            result.pairs[#result.pairs + 1] = { pair_key, value }
+         end
+      else
+         return nil
+      end
+      found = true
+      index = token_end + 1
+   end
+   if not found then return nil end
+   return result
+end
+
+
+function attributes.overlay(spec)
+   if not spec or spec == "" then return "" end
+   return "<" .. spec .. ">"
+end
+
+return attributes
+]], "@src/mark2tex/attributes.tl"))(...)
+end
+
 package.preload["mark2tex.autolinks"] = function(...)
 	return assert(load([[
+
+
+
+
 
 
 
@@ -195,7 +292,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v28"
+local CACHE_VERSION = "v29"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -243,10 +340,23 @@ local function resolve_config(cfg)
 
    if config.h1 ~= nil then
       if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
-      if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" then
-         return nil, "h1 must be section, frame or hide"
+      if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
+         return nil, "h1 must be section, frame, hide or outline"
       end
       if config.h1 == "section" then config.h1 = nil end
+   end
+   if config.subtitles ~= nil then
+      local value = config.subtitles
+      if value == "true" then value = true elseif value == "false" then value = false end
+      if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
+      if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
+      config.subtitles = value or nil
+   end
+   if config.code ~= nil then
+      if config.code ~= "verbatim" and config.code ~= "listings" then
+         return nil, "code must be verbatim or listings"
+      end
+      if config.code == "verbatim" then config.code = nil end
    end
    if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
       return nil, "audience must be student or instructor"
@@ -265,6 +375,8 @@ function core.get_output_path(input_path, cfg)
    local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
    if variant then suffix = suffix .. "-dozent" end
    if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
+   if config.code then suffix = suffix .. "-" .. config.code end
+   if config.subtitles then suffix = suffix .. "-subtitles" end
    return (path:gsub("%.tex$", suffix .. ".tex"))
 end
 
@@ -395,6 +507,16 @@ package.preload["mark2tex.default_config"] = function(...)
 
 
 local Config = {}
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -647,6 +769,7 @@ end
 package.preload["mark2tex.divs"] = function(...)
 	return assert(load([[
 local nodes = require("mark2tex.nodes")
+local attributes = require("mark2tex.attributes")
 
 
 
@@ -662,6 +785,8 @@ local nodes = require("mark2tex.nodes")
 
 
 local divs = {}
+
+
 
 
 
@@ -716,15 +841,30 @@ local function append_block(output, node)
    output[#output + 1] = node
 end
 
-local function classes(attributes)
-   if attributes:sub(1, 1) ~= "{" then return { attributes } end
+local function classes(text)
+   if text:sub(1, 1) ~= "{" then return { text } end
    local result = {}
 
-   attributes = attributes:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
-   for class in attributes:sub(2, -2):gmatch("%S+") do
+   text = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
+   for class in text:sub(2, -2):gmatch("%S+") do
       if class:match("^%.[%w_-]+$") then result[#result + 1] = class:sub(2) end
    end
    return result
+end
+
+
+local function overlay(text)
+   if text:sub(1, 1) ~= "{" then return nil end
+   local parsed = attributes.parse(text:sub(2, -2))
+   return parsed and parsed.overlay
+end
+
+
+local function environment(text)
+   for _, class in ipairs(classes(text)) do
+      if not attributes.reserved_divs[class] then return class end
+   end
+   return nil
 end
 
 local function has_fence(blocks)
@@ -831,10 +971,15 @@ line = at_line, column = at_column, }
                if slides then
                   local count = #parent.columns
                   for _, marker in ipairs(parent.columns) do
-                     marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count - 1, count)
+
+                     if marker.content == "\\par" then
+                        marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count - 1, count)
+                     end
                   end
                   tex("\\end{columns}")
                end
+            elseif parent.visible and parent.layout == "environment" then
+               tex("\\end{" .. parent.environment .. "}")
             elseif parent.visible and parent.layout == "column" then
                tex(slides and "\\end{column}" or "\\par")
             elseif parent.visible and parent.layout == "figure" then
@@ -875,11 +1020,14 @@ line = at_line, column = at_column, }
                for _, class in ipairs(classes(node.attributes)) do
                   if class == "columns" then
                      node.layout, node.columns = class, {}
-                     if slides then tex("\\begin{columns}[T,onlytextwidth]") end
+                     local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
+                     if slides then tex("\\begin{columns}" .. arguments) end
                   elseif class == "column" then
                      if not parent or not parent.columns then fail("column requires columns", node.line) end
                      node.layout = class
-                     table.insert(parent.columns, tex("\\par"))
+                     local marker = tex("\\par")
+                     if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
+                     table.insert(parent.columns, marker)
                   elseif class == "figure" then
                      node.layout = class
                      local width = node.attributes:match("%swidth=([^%s}]+)")
@@ -894,6 +1042,22 @@ line = at_line, column = at_column, }
                      tex("\\end{adjustbox}\\par")
                      node.visible = not slides
                   end
+               end
+               local name = nil
+               if not node.layout then name = environment(node.attributes) end
+               if name then
+                  node.layout, node.environment = "environment", name
+                  local arguments, title = node.arguments, nil
+
+
+                  if arguments ~= "" and not arguments:match("^[%[{]") then
+                     arguments, title = "", arguments
+                  end
+                  local opening = { type = "environment_begin", name = name,
+overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title, }
+                  output[#output + 1] = opening
+               elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
+                  warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
                end
             end
             stack[#stack + 1] = node
@@ -1333,11 +1497,40 @@ local function is_whitespace(node)
    return false
 end
 
+
+
+local function frame_command(content)
+   local name = content:match("^\\([%a@]+)%*?")
+   return name ~= nil and name:sub(-5) == "frame" and name ~= "frame"
+end
+
+
+
+local function builds_frames(node)
+   if node.type == "latex" then
+      return node.content:match("^%s*\\begin%s*{frame}") ~= nil
+   end
+   if not (node.type == "paragraph") then return false end
+   local found = false
+   for _, inline in ipairs(node.content) do
+      if inline.type == "latex_cmd" and frame_command(inline.content) then
+         found = true
+      elseif not (inline.type == "text" and comments.blank(inline.content)) then
+         return false
+      end
+   end
+   return found
+end
+
 function lecture.structure(ast, config)
    local output = { comments = ast.comments }
    local body = {}
    local title_id
    local title = nil
+   local subtitle = nil
+   local subtitle_id = nil
+   local options = nil
+   local overlay = nil
    local has_content, pending_pause = false, false
 
    local footer = nil
@@ -1352,10 +1545,11 @@ function lecture.structure(ast, config)
          end
       elseif title or has_content then
          local frame = { type = "slide_frame", content = body, title = title, id = title_id,
-footer = footer, notes = notes, }
+subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = overlay, footer = footer, notes = notes, }
          output[#output + 1] = frame
       end
       body, title, title_id, footer, notes = {}, nil, nil, nil, {}
+      subtitle, subtitle_id, options, overlay = nil, nil, nil, nil
       has_content, pending_pause, section_only = false, false, false
    end
 
@@ -1365,6 +1559,12 @@ footer = footer, notes = notes, }
          h1 = not node.indented and node.level == 1
       end
       if h1 and config.h1 == "hide" then goto continue end
+
+      if h1 and config.h1 == "outline" then
+         finish()
+         output[#output + 1] = node
+         goto continue
+      end
       if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note" and
          not is_whitespace(node) then          finish() end
       if node.type == "slide_footer" then
@@ -1376,6 +1576,11 @@ footer = footer, notes = notes, }
          title, title_id = node.content, node.id
          if handout then output[#output + 1] = node end
          section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
+         if not section_only then options, overlay = node.options, node.overlay end
+      elseif config.subtitles and not handout and node.type == "header" and not node.indented and node.level == config.slide_level + 1 and
+         title and not section_only and not subtitle and not has_content then
+
+         subtitle, subtitle_id = node.content, node.id
       elseif node.type == "slide_break" then
          finish()
          if handout then output[#output + 1] = slide_paragraph() end
@@ -1385,8 +1590,8 @@ footer = footer, notes = notes, }
          else
             pending_pause = has_content
          end
-      elseif not handout and config.standalone_learning_blocks and node.type == "latex" and
-         node.content:match("^%s*\\begin%s*{Lernblock}") then
+      elseif not handout and ((config.standalone_learning_blocks and node.type == "latex" and
+         node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
          finish()
          output[#output + 1] = node
       elseif handout then
@@ -1423,6 +1628,7 @@ local delimiters = require("mark2tex.delimiters")
 local placeholders = require("mark2tex.tokens")
 local spans = require("mark2tex.spans")
 local nodes = require("mark2tex.nodes")
+local attributes = require("mark2tex.attributes")
 
 
 
@@ -1676,6 +1882,15 @@ function links.match(source, position, resolve)
       else index = index + 1 end
    end
    if depth ~= 0 then return nil end
+
+   if source:sub(index + 1, index + 1) == "{" then
+      local close = source:find("[}\n]", index + 2)
+      local parsed = close and source:sub(close, close) == "}" and attributes.parse(source:sub(index + 2, close - 1))
+      if parsed and #parsed.classes > 0 then
+         return { label = source:sub(position + 1, index - 1), kind = "span", label_end = index, finish = close,
+classes = parsed.classes, overlay = parsed.overlay, }
+      end
+   end
    local result = source:sub(index + 1, index + 1) == "(" and suffix(source, index + 2)
    if not result then
       return resolve and reference_suffix(source, position, index, resolve) or nil
@@ -1720,6 +1935,11 @@ function links.protect(source, parse_label, options)
       if literal_end then
          add(literal_suffix(source, index, literal_end))
          index = literal_end + 1
+      elseif match and match.kind == "span" then
+         local content, label_warnings = parse_label(match.label)
+         for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
+         add(nodes.span(match.classes, match.overlay, content))
+         index = match.finish + 1
       elseif match then
          local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1) and
          output[#output] == "!" and match.kind == "inline"
@@ -1784,7 +2004,7 @@ function links.expand(ast, tokens)
          end
       else
          if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or
-            node.type == "link" or node.type == "other" then
+            node.type == "link" or node.type == "other" or node.type == "span" then
             node.content = links.expand(node.content, tokens)
          end
          result[#result + 1] = node
@@ -2014,7 +2234,7 @@ local function expand_node(node, tokens)
       return result
    end
    if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or
-      node.type == "link" or node.type == "other" then
+      node.type == "link" or node.type == "other" or node.type == "span" then
       node.content = math_parser.expand_tokens(node.content, tokens)
    end
    return { node }
@@ -2037,6 +2257,36 @@ end
 
 package.preload["mark2tex.nodes"] = function(...)
 	return assert(load([[
+
+local attributes = require("mark2tex.attributes")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -2387,6 +2637,8 @@ local nodes = {}
 
 
 
+
+
 function nodes.content(node)
    if node.type == "footnote" and node.blocks then
       return node.blocks
@@ -2417,24 +2669,29 @@ end
 
 function nodes.header(level, content)
    local header = { type = "header", level = level, content = content }
-   local title, attributes = content:match("^(.-)%s+{([^{}]+)}%s*$")
+   local title, text = content:match("^(.-)%s+{([^{}]+)}%s*$")
    if not title or not title:find("%S") then return header end
-   local id
+   local parsed = attributes.parse(text)
+   if not parsed then return header end
+
+
    local classes = {}
-   for token in attributes:gmatch("%S+") do
-      local prefix, name = token:match("^([#.])([%w][%w_:.-]*)$")
-      if prefix == "#" and not id then
-         id = name
-      elseif prefix == "." then
-         classes[#classes + 1] = name
+   local options = {}
+   for _, class in ipairs(parsed.classes) do
+      if attributes.visibility[class] then
+         classes[#classes + 1] = class
       else
-         return header
+         options[#options + 1] = class
       end
    end
-   if id or #classes > 0 then
-      header.content, header.id, header.classes = title, id, classes
-   end
+   for _, pair in ipairs(parsed.pairs) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
+   header.content, header.id, header.classes = title, parsed.id, classes
+   header.options, header.overlay = options, parsed.overlay
    return header
+end
+
+function nodes.span(classes, overlay, content)
+   return { type = "span", classes = classes, overlay = overlay, content = content }
 end
 
 function nodes.horizontal_rule()
@@ -2643,7 +2900,7 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          block = parsed
       elseif element.type == "header" then
          local parsed = { type = "header", level = element.level, indented = element.indented, id = element.id,
-content = parse_content(element.content, nil, true), }
+options = element.options, overlay = element.overlay, content = parse_content(element.content, nil, true), }
          block = parsed
       elseif element.type == "list" then
          local items = {}
@@ -2654,6 +2911,9 @@ content = parse_content(element.content, nil, true), }
          block = parsed
       elseif element.type == "paragraph" then
          block = nodes.paragraph(parse_content(element.content))
+      elseif element.type == "environment_begin" then
+         if element.title then element.heading = parse_content(element.title, false, true) end
+         block = element
       elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_note" or element.type == "slide_footer" then
 
 
@@ -2789,8 +3049,11 @@ local Cp, Cmt = lpeg.Cp, lpeg.Cmt
 local colons = P(":") ^ 3
 local name = (R("az", "AZ", "09") + S("_-")) ^ 1
 local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + name)
-local fence_body = horizontal_space * Cp() * C(colons) *
-horizontal_space * (attributes + C(P(""))) * horizontal_space * line_end
+
+
+local fence_body = horizontal_space * Cp() * C(colons) * horizontal_space *
+(attributes * horizontal_space * C((P(1) - newline) ^ 0) + C(P("")) * C(P(""))) *
+line_end
 local fence = newline * fence_body
 
 local grammar = {}
@@ -3320,7 +3583,7 @@ local function table_alignment(separator)
 end
 
 local table_line = C(#((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1)
-local separator_cell = horizontal_space * P(":") ^ (-1) * P("-") ^ 3 * P("-") ^ 0 * P(":") ^ (-1) * horizontal_space
+local separator_cell = horizontal_space * P(":") ^ (-1) * P("-") ^ 1 * P(":") ^ (-1) * horizontal_space
 local separator_line = C(horizontal_space * P("|") ^ (-1) * separator_cell * (P("|") * separator_cell) ^ 1 * P("|") ^ (-1) * horizontal_space)
 
 grammar.table = newline *
@@ -3363,9 +3626,10 @@ end)
 
 
 
-grammar.div_fence = (fence * Cp()) / function(position, delimiter, attributes_text, ending)
+grammar.div_fence = (fence * Cp()) / function(position, delimiter, attributes_text,
+   arguments, ending)
    return { type = "div_fence", position = position, ending = ending,
-length = #delimiter, attributes = attributes_text, }
+length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("%s+$", "")), }
 end
 
 
@@ -4087,6 +4351,7 @@ package.preload["mark2tex.write"] = function(...)
 
 
 
+local attributes = require("mark2tex.attributes")
 local comments = require("mark2tex.comments")
 local links = require("mark2tex.links")
 local nodes = require("mark2tex.nodes")
@@ -4234,10 +4499,12 @@ local INLINE_CODE_ESCAPES = {
    ["~"] = "\\textasciitilde{}",
 
    ["`"] = "\\textasciigrave{}",
+
+   ['"'] = "\\textquotedbl{}",
 }
 
 local function write_inline_code(text)
-   return (text:gsub("[\\%%{}#&_$^~`]", function(character)
+   return (text:gsub("[\\%%{}#&_$^~`\"]", function(character)
       return INLINE_CODE_ESCAPES[character] or "\\" .. character
    end))
 end
@@ -4293,14 +4560,31 @@ local function write_header(ast, out, config)
    if ast.id then emit(out, "\\label{", ast.id, "}") end
 end
 
+
+local ALIGNMENTS = { t = true, c = true, b = true }
+
 local function write_slide_frame(ast, out, config)
-   local options = has_verbatim(ast.content) and "t,fragile" or "t"
-   if ast.id then options = options .. ",label=" .. ast.id end
-   emit(out, "\n\\begin{frame}[", options, "]\n")
+   local options = {}
+   local aligned, fragile = false, false
+   for _, option in ipairs(ast.options or {}) do
+      if ALIGNMENTS[option] then aligned = true end
+      if option == "fragile" then fragile = true end
+   end
+   if not aligned then options[1] = "t" end
+   for _, option in ipairs(ast.options or {}) do options[#options + 1] = option end
+   if not fragile and has_verbatim(ast.content) then options[#options + 1] = "fragile" end
+   if ast.id then options[#options + 1] = "label=" .. ast.id end
+   emit(out, "\n\\begin{frame}", attributes.overlay(ast.overlay), "[", table.concat(options, ","), "]\n")
    if ast.title then
       emit(out, "\\frametitle{")
       walk_nodes(ast.title, out, config)
       emit(out, "}\n")
+   end
+   if ast.subtitle then
+      emit(out, "\\framesubtitle{")
+      walk_nodes(ast.subtitle, out, config)
+      emit(out, "}\n")
+      if ast.subtitle_id then emit(out, "\\phantomsection\\label{", ast.subtitle_id, "}\n") end
    end
    if ast.footer then
       emit(out, "\\SlideFooter{", write_annotation(ast.footer), "}\n")
@@ -4321,6 +4605,33 @@ local function write_slide_subheading(ast, out, config)
    emit(out, "}")
    if ast.id then emit(out, "\\phantomsection\\label{", ast.id, "}") end
    emit(out, "\\par\n")
+end
+
+local function write_environment_begin(ast, out, config)
+   emit(out, "\n\\begin{", ast.name, "}", attributes.overlay(ast.overlay), ast.arguments)
+   if ast.heading then
+      emit(out, "{")
+      walk_nodes(ast.heading, out, config)
+      emit(out, "}")
+   end
+end
+
+
+local function write_span(ast, out, config)
+   local overlay = config.profile == "slides" and attributes.overlay(ast.overlay) or ""
+   for _, class in ipairs(ast.classes) do emit(out, "\\", class, overlay, "{") end
+   walk_nodes(ast.content, out, config)
+   emit(out, string.rep("}", #ast.classes))
+end
+
+local function write_code(ast, out, config)
+   if config.code == "listings" then
+      local language = ast.code_type and ast.code_type:match("^[%w+#_-]+") or nil
+      emit(out, "\n\\begin{lstlisting}", language and ("[language=" .. language .. "]") or "", "\n",
+      ast.content, "\\end{lstlisting}")
+   else
+      emit(out, "\n\\begin{verbatim}\n", ast.content, "\\end{verbatim}")
+   end
 end
 
 local function write_lecture_annotations(ast, out)
@@ -4466,6 +4777,7 @@ write_inline = function(node, out, config)
    elseif node.type == "other" then walk_nodes(node.content, out, config)
    elseif node.type == "line_break" then emit(out, "\\\\\n")
    elseif node.type == "inline_image" then write_inline_image(node, out)
+   elseif node.type == "span" then write_span(node, out, config)
    end
 end
 
@@ -4479,7 +4791,8 @@ write_block = function(node, out, config)
    elseif node.type == "blockquote" then write_blockquote(node, out, config)
    elseif node.type == "table" then write_table(node, out, config)
    elseif node.type == "latex" then emit(out, "\n", node.content)
-   elseif node.type == "code" then emit(out, "\n\\begin{verbatim}\n", node.content, "\\end{verbatim}")
+   elseif node.type == "code" then write_code(node, out, config)
+   elseif node.type == "environment_begin" then write_environment_begin(node, out, config)
    elseif node.type == "display_math" then write_display_math(node, out)
    elseif node.type == "image" then write_image(node, out)
    elseif node.type == "horizontal_rule" then

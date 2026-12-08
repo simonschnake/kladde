@@ -17,6 +17,8 @@
 \DeclareStringOption{slide-audience}
 \DeclareStringOption{audience}
 \DeclareStringOption{h1}
+\DeclareStringOption{code}
+\DeclareStringOption{subtitles}
 \DeclareBoolOption[false]{verbose}
 \ProcessKeyvalOptions*
 \ifmarktotex@verbose
@@ -61,6 +63,8 @@
     ["slide-audience"] = "slide_audience",
     audience = "audience",
     h1 = "h1",
+    code = "code",
+    subtitles = "subtitles",
   }) do
     local value = token.get_macro("marktotex@" .. option)
     if value and value ~= "" then
