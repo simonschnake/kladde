@@ -1139,8 +1139,9 @@ end-to-end suite: a `texlua` shim first in `PATH` routes every run of the
 script, including the watch hooks, through the line hook. It fails below
 `COVERAGE_CLI_MIN` (98 percent).
 
-GitHub Actions runs the Lua tests, Teal bundle check, coverage check,
-LuaLaTeX tests, and both CLI suites on pushes and pull requests. The weekly
+GitLab CI runs the Lua tests, Teal bundle check, coverage check,
+LuaLaTeX tests, and both CLI suites on pushes and merge requests, inside the
+NAK TeX image that Kladde documents are built with. The weekly scheduled
 extended fuzz run uses 16,000 inputs and a seed based on the UTC date.
 Reproduce a reported seed with `make fuzz FUZZ_SEED=<seed> FUZZ_JOBS=1`.
 

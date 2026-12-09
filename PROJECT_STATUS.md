@@ -214,8 +214,8 @@ die Regel vollständig.
   `make cli-dist-check` führt dieselben Tests mit der aus dem
   TeX-Live-Archiv installierten CLI aus. Der CommonMark-PDF-Test prüft
   Überschriften, Umbruch, Liste, Inline-Bild und die beiden Linkziele.
-- GitHub Actions führt diese Prüfungen bei Pushes und Pull Requests aus.
-  Der wöchentliche Lauf prüft auf dem Standardbranch zusätzlich 16.000
+- GitLab CI führt diese Prüfungen bei Pushes und Merge Requests im
+  NAK-TeX-Image aus. Der wöchentliche geplante Lauf prüft zusätzlich 16.000
   Fuzz-Eingaben mit einem Seed aus dem UTC-Datum.
 
 Die Tests decken unter anderem reale Dissertationstexte, Listen, Tabellen,

@@ -1,0 +1,46 @@
+# The jobs run in the NAK TeX image, so the tests use the same TeX Live that
+# Kladde documents are later built with. The image lacks the Lua test tools;
+# before_script installs them.
+#
+# The weekly extended fuzz run needs a pipeline schedule (CI/CD > Schedules),
+# for example "23 4 * * 1". A pipeline started by hand runs it as well.
+
+variables:
+  NAK_TEXLIVE_IMAGE: gitlab2.nordakademie.de:5050/dozenten/latex-templates-nak/texlive:latest
+  LUA_PATH: "/usr/share/lua/5.3/?.lua;;"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # A branch with an open merge request gets the merge request pipeline only.
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH || $CI_COMMIT_TAG
+
+default:
+  image: $NAK_TEXLIVE_IMAGE
+  tags:
+    - build
+  timeout: 30m
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends lua-unit luarocks unzip xz-utils
+
+lua:
+  script:
+    - make test teal-check LUA=texlua FUZZ_JOBS=4
+    - make coverage LUA=texlua
+
+latex:
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - make -j2 latex-smoke latex-lecture LUA=texlua
+    - make coverage-cli LUA=texlua
+    - make cli-dist-check
+
+fuzz:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+  script:
+    - make fuzz LUA=texlua FUZZ_JOBS=4 FUZZ_SEED="$(date -u +%Y%m%d)"
