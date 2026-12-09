@@ -5,15 +5,15 @@
 --   lua tests/golden.lua --update  rewrite the snapshots after an intended change
 
 package.path = "./?.lua;" .. package.path
--- Test the shipped bundle: loading it registers every mark2tex.* module.
-dofile("mark2tex.lua")
+-- Test the shipped bundle: loading it registers every kladde.* module.
+dofile("kladde.lua")
 
 local lfs = require("lfs")
 local helpers = require("tests.helpers")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
-local core = require("mark2tex.core")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local core = require("kladde.core")
 
 local GOLDEN_DIR = "tests/golden"
 local INPUT_DIRS = { "examples", "tests" }

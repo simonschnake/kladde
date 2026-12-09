@@ -1,13 +1,13 @@
 \ifdefined\LectureHandout
   \documentclass{article}
-  \usepackage[profile=handout,audience=instructor]{mark2tex}
+  \usepackage[profile=handout,audience=instructor]{kladde}
 \else
   \documentclass{beamer}
   \ifdefined\LectureDozent
-    \usepackage[profile=slides,slide-audience=dozent]{mark2tex}
+    \usepackage[profile=slides,slide-audience=dozent]{kladde}
     \setbeameroption{show notes}
   \else
-    \usepackage[profile=slides]{mark2tex}
+    \usepackage[profile=slides]{kladde}
   \fi
   \newcommand{\SlideFooter}[1]{\gdef\LectureFooter{#1}}
   \newcommand{\LectureFooter}{}

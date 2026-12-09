@@ -1,14 +1,14 @@
--- Combine the Lua modules generated from src/mark2tex/*.tl into mark2tex.lua.
+-- Combine the Lua modules generated from src/kladde/*.tl into kladde.lua.
 --
 --   lua scripts/bundle.lua OUTPUT VERSION TEAL_VERSION MODULE.lua...
 --
--- Each module becomes a package.preload entry named mark2tex.<file name>, so
+-- Each module becomes a package.preload entry named kladde.<file name>, so
 -- the bundle is a single file that Kpathsea, Overleaf and the CLI can load
--- without knowing the source layout. Loading it returns mark2tex.core.
+-- without knowing the source layout. Loading it returns kladde.core.
 --
 -- Modules are embedded as strings and compiled with the chunk name of their
 -- Teal source. Teal keeps line numbers, so errors and tracebacks point to
--- src/mark2tex/<module>.tl at the right line instead of into the bundle.
+-- src/kladde/<module>.tl at the right line instead of into the bundle.
 
 local output_path, version, teal_version = arg[1], arg[2], arg[3]
 assert(output_path and version and teal_version and arg[4], "usage: bundle.lua OUTPUT VERSION TEAL_VERSION MODULE.lua...")
@@ -32,8 +32,8 @@ local function long_bracket(code)
 end
 
 local parts = {
-	"-- Mark2TeX ", version, ": Markdown-like fragments for LuaLaTeX.\n",
-	"-- Generated from src/mark2tex/*.tl by Teal ", teal_version, " and scripts/bundle.lua.\n",
+	"-- Kladde ", version, ": Markdown-like fragments for LuaLaTeX.\n",
+	"-- Generated from src/kladde/*.tl by Teal ", teal_version, " and scripts/bundle.lua.\n",
 	"-- Do not edit; change the Teal sources and run 'make teal-gen'.\n",
 }
 for _, module in ipairs(modules) do
@@ -44,11 +44,11 @@ for _, module in ipairs(modules) do
 	local open, close = long_bracket(code)
 	-- A newline directly after the opening bracket is not part of the string,
 	-- so the module's first line stays line 1 of its chunk.
-	parts[#parts + 1] = ("\npackage.preload[%q] = function(...)\n"):format("mark2tex." .. module.name)
+	parts[#parts + 1] = ("\npackage.preload[%q] = function(...)\n"):format("kladde." .. module.name)
 	parts[#parts + 1] = "\treturn assert(load(" .. open .. "\n" .. code .. close
-	parts[#parts + 1] = (", %q))(...)\nend\n"):format("@src/mark2tex/" .. module.name .. ".tl")
+	parts[#parts + 1] = (", %q))(...)\nend\n"):format("@src/kladde/" .. module.name .. ".tl")
 end
-parts[#parts + 1] = '\nreturn require("mark2tex.core")\n'
+parts[#parts + 1] = '\nreturn require("kladde.core")\n'
 
 local output = assert(io.open(output_path, "wb"))
 output:write(table.concat(parts))

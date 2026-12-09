@@ -1,8 +1,8 @@
-local parse = require("mark2tex.parse")
+local parse = require("kladde.parse")
 local helpers = require("tests.helpers")
 
 local function output(source)
-	return helpers.transform(source):gsub("mark2tex:footnote:%x+:", "fn:"):gsub("^\n+", ""):gsub("\n+$", "")
+	return helpers.transform(source):gsub("kladde:footnote:%x+:", "fn:"):gsub("^\n+", ""):gsub("\n+$", "")
 end
 
 return function(unit)
@@ -80,7 +80,7 @@ return function(unit)
 	function test_footnotes_labels_are_safe_and_distinct_between_inputs()
 		local first = helpers.transform('Text[^a].\n\n[^a]: One.')
 		local second = helpers.transform('Text[^a].\n\n[^a]: Two.')
-		unit.assertNotNil(first:match('\\label{mark2tex:footnote:%x+:1}'))
+		unit.assertNotNil(first:match('\\label{kladde:footnote:%x+:1}'))
 		unit.assertEquals(first:match('\\label{([^}]+)}') == second:match('\\label{([^}]+)}'), false)
 		unit.assertEquals(output('MARKTWOTEXFOOTNOTE1END ^[note]'), 'MARKTWOTEXFOOTNOTE1END \\footnote{note}')
 		unit.assertEquals(output('Text[^a#}].\n\n[^a#}]: Safe.'), 'Text\\footnote{\\label{fn:1}Safe.}.')
@@ -97,8 +97,8 @@ return function(unit)
 	end
 
 	function test_footnotes_file_paths_namespace_identical_contents()
-		local write = require('mark2tex.write')
-		local config = require('mark2tex.default_config')
+		local write = require('kladde.write')
+		local config = require('kladde.default_config')
 		local source = 'Text[^a].\n\n[^a]: Note.'
 		local first = write(parse(source, config, 'first.md'), config)
 		local second = write(parse(source, config, 'second.md'), config)

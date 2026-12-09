@@ -1,8 +1,8 @@
-local delimiters = require("mark2tex.delimiters")
-local spans = require("mark2tex.spans")
-local nodes = require("mark2tex.nodes")
-local placeholders = require("mark2tex.tokens")
-local type diagnostics = require("mark2tex.diagnostics")
+local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
+local nodes = require("kladde.nodes")
+local placeholders = require("kladde.tokens")
+local type diagnostics = require("kladde.diagnostics")
 
 local type Inline = nodes.Inline
 

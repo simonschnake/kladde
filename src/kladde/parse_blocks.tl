@@ -1,8 +1,8 @@
 local lpeg = require("lpeg")
-local nodes = require("mark2tex.nodes")
-local links = require("mark2tex.links")
-local spans = require("mark2tex.spans")
-local comments = require("mark2tex.comments")
+local nodes = require("kladde.nodes")
+local links = require("kladde.links")
+local spans = require("kladde.spans")
+local comments = require("kladde.comments")
 
 local type RawBlock = nodes.RawBlock
 local type Pattern = lpeg.Pattern

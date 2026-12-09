@@ -1,6 +1,6 @@
-local type nodes = require("mark2tex.nodes")
-local comments = require("mark2tex.comments")
-local type Config = require("mark2tex.default_config")
+local type nodes = require("kladde.nodes")
+local comments = require("kladde.comments")
+local type Config = require("kladde.default_config")
 
 local type Inline = nodes.Inline
 local type Block = nodes.Block

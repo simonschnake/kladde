@@ -1,4 +1,4 @@
-local core = require("mark2tex.core")
+local core = require("kladde.core")
 local lfs = require("lfs")
 local helpers = require("tests.helpers")
 

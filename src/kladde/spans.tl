@@ -3,8 +3,8 @@
 -- grammar and table cells. Passes that disagree desynchronise each other, so
 -- no pass may scan these constructs on its own.
 
-local delimiters = require("mark2tex.delimiters")
-local placeholders = require("mark2tex.tokens")
+local delimiters = require("kladde.delimiters")
+local placeholders = require("kladde.tokens")
 
 local spans = {}
 

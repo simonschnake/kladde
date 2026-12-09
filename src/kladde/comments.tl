@@ -1,5 +1,5 @@
 -- Hide HTML comments from Markdown parsing, then restore them as TeX comments.
-local spans = require("mark2tex.spans")
+local spans = require("kladde.spans")
 local record CommentToken
 	token: string
 	content: string

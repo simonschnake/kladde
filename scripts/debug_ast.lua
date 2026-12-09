@@ -1,9 +1,9 @@
 local dump = require("pl.pretty").dump
--- Loading the bundle registers every mark2tex.* module.
-dofile("mark2tex.lua")
+-- Loading the bundle registers every kladde.* module.
+dofile("kladde.lua")
 
-local parse = require("mark2tex.parse")
-local default_config = require("mark2tex.default_config")
+local parse = require("kladde.parse")
+local default_config = require("kladde.default_config")
 
 local function dump_ast (markdown, config)
     config = config or default_config

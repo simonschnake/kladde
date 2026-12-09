@@ -1,6 +1,6 @@
-# Mark2TeX
+# Kladde
 
-Mark2TeX lets me write scientific material in Markdown and use LaTeX wherever I need it. The same Lua converter supports two ways of working.
+Kladde lets me write scientific material in Markdown and use LaTeX wherever I need it. The same Lua converter supports two ways of working.
 
 1. **Markdown chapters inside a LaTeX project.** The main document controls the class, bibliography, layout, and chapter order. Each chapter can live in a Markdown file, with TeX equations, citations, commands, and environments alongside the prose.
 2. **A PDF from a standalone Markdown file.** The command-line tool supplies a consistent layout or uses a template of my choice. From one lecture source, I can build a handout and presentation slides. Both can have an instructor edition with teaching notes or solutions.
@@ -9,15 +9,17 @@ Mark2TeX lets me write scientific material in Markdown and use LaTeX wherever I 
 
 I wrote the first version for my PhD thesis. It was a large LaTeX project, and I wanted to write each chapter as a Markdown file while keeping all the possibilities of TeX. Embedding Markdown in the existing document let me keep the preamble and the typesetting decisions I had already made. The first parser handled just the syntax my thesis needed. The LaTeX package `markdown` was an inspiration, though its design choices did not fit the way I wanted to write.
 
-I kept using Mark2TeX after the thesis. Its Markdown support grew as I needed new constructs in real documents. The way I develop it has changed as well. I wrote the original thesis version myself. Since then, AI has written an increasing share of the code.
+I kept using Kladde after the thesis. Its Markdown support grew as I needed new constructs in real documents. The way I develop it has changed as well. I wrote the original thesis version myself. Since then, AI has written an increasing share of the code.
 
 The CLI came later, when most of my everyday writing had become individual documents. I wanted to start with one Markdown file and get a consistently formatted PDF without setting up a LaTeX project each time. Lectures are the current focus of that workflow. I want to explain a derivation in the script, present it in stages on slides, and keep a solution in the instructor edition, while editing the shared equations and prose only once.
+
+Until December 2026 the project was called Mark2TeX. A *Kladde* is the notebook for rough drafts that later become a fair copy, which is what this tool does with a Markdown file.
 
 ## Compatibility and scope
 
 I am currently the only user, so my day-to-day work shapes what gets built. There is no fixed roadmap. Other people's use cases could change the direction. I want to keep writing new LaTeX projects with Markdown chapters, so direct integration remains a core use case. My thesis is a concrete compatibility benchmark for the package. Lecture profiles and slide layout options are opt-in.
 
-I use Mark2TeX daily and maintain automated parser, LaTeX, and CLI tests. Security has received less attention. Source files can contain executable TeX, and custom templates are complete LaTeX documents compiled with LuaLaTeX. I use this workflow for trusted inputs. Compiling a stranger's document calls for an isolated environment with restricted file access.
+I use Kladde daily and maintain automated parser, LaTeX, and CLI tests. Security has received less attention. Source files can contain executable TeX, and custom templates are complete LaTeX documents compiled with LuaLaTeX. I use this workflow for trusted inputs. Compiling a stranger's document calls for an isolated environment with restricted file access.
 
 ## Usage and reference
 
@@ -34,7 +36,7 @@ With the package installed, put these two files in the same directory.
 
 ```tex
 \documentclass{article}
-\usepackage{mark2tex}
+\usepackage{kladde}
 
 \begin{document}
 
@@ -58,7 +60,7 @@ latexmk -lualatex main.tex
 ```
 
 `\mdinput{...}` converts the given Markdown file to LaTeX and inputs the
-generated file via `\input`. Generated files are placed in the `mark2tex/`
+generated file via `\input`. Generated files are placed in the `kladde/`
 directory by default.
 
 For chapter-like files there is also:
@@ -84,7 +86,7 @@ Both `\mdinput` and `\mdinclude` register their Markdown source files with
 LuaTeX's recorder. Build tools such as `latexmk` can therefore detect Markdown
 changes from the generated `.fls` file and rebuild the document automatically.
 
-Important: Mark2TeX requires LuaLaTeX. Other engines such as pdfLaTeX are not
+Important: Kladde requires LuaLaTeX. Other engines such as pdfLaTeX are not
 supported.
 
 ## Install the LaTeX package
@@ -101,11 +103,11 @@ Subsequent builds reuse that local copy.
 make
 ```
 
-This produces `dist/mark2tex.tar.xz`. The archive contains a TDS structure and
+This produces `dist/kladde.tar.xz`. The archive contains a TDS structure and
 an embedded `tlpobj`, so it can be installed directly with `tlmgr`:
 
 ```sh
-tlmgr install --file dist/mark2tex.tar.xz
+tlmgr install --file dist/kladde.tar.xz
 ```
 
 To check the archive without installing it, use:
@@ -114,9 +116,9 @@ To check the archive without installing it, use:
 make tlmgr-install-dry-run
 ```
 
-The package installs `mark2tex.sty` and the CLI templates under
-`tex/latex/mark2tex/`, and the Lua implementation and the `mark2tex` command
-under `scripts/mark2tex/`.
+The package installs `kladde.sty` and the CLI templates under
+`tex/latex/kladde/`, and the Lua implementation and the `kladde` command
+under `scripts/kladde/`.
 
 ### Overleaf
 
@@ -127,23 +129,23 @@ For Overleaf there is therefore a separate bundle:
 make overleaf-zip
 ```
 
-This produces `dist/mark2tex-overleaf.zip`. That archive is not a TeX Live
+This produces `dist/kladde-overleaf.zip`. That archive is not a TeX Live
 installation; instead it contains the files in a form that can be uploaded
 directly into an Overleaf project:
 
 ```text
-mark2tex.sty
-mark2tex.lua
+kladde.sty
+kladde.lua
 README.md
 LICENSE
 ```
 
-In Overleaf, `mark2tex.sty` and `mark2tex.lua` must live at the top level of the
+In Overleaf, `kladde.sty` and `kladde.lua` must live at the top level of the
 project. In the Overleaf menu, the compiler must be set to LuaLaTeX. After that, the package
 can be used like it is locally:
 
 ```tex
-\usepackage{mark2tex}
+\usepackage{kladde}
 
 \begin{document}
 \mdinput{content.md}
@@ -152,22 +154,22 @@ can be used like it is locally:
 
 ## Configuration
 
-Configure Mark2TeX directly when loading the package:
+Configure Kladde directly when loading the package:
 
 ```tex
 \usepackage[
   citation=autocite,
   paren-citation=parencite,
-  save-dir=generated-mark2tex,
+  save-dir=generated-kladde,
   header={chapter,section,subsection,subsubsection,paragraph}
-]{mark2tex}
+]{kladde}
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `citation` | `cite` | Command used for `@key` |
 | `paren-citation` | `parencite` | Command used for `[@key]` and citation groups |
-| `save-dir` | `mark2tex` | Directory for generated LaTeX files |
+| `save-dir` | `kladde` | Directory for generated LaTeX files |
 | `header` | `{section,subsection,subsubsection,paragraph,subparagraph}` | Heading commands, from level 1 upward |
 | `verbose` | `false` | Log files when they are converted; use `verbose` or `verbose=true` to enable |
 
@@ -176,13 +178,13 @@ provides your chosen citation commands separately. Enclose the comma-separated
 `header` list in braces; it replaces the entire mapping. Deeper headings use
 the last command in the list. Omitted or empty string options use their defaults.
 
-The package no longer reads `mark2tex_config.lua`. Move existing settings into
+The package no longer reads `kladde_config.lua`. Move existing settings into
 package options, using `save-dir` for `save_dir`, `paren-citation` for
 `paren_citation`, and a braced comma-separated list for `header`.
 
 ## Compile Markdown to PDF
 
-The `mark2tex` command is a `texlua` script, so it needs nothing beyond a TeX
+The `kladde` command is a `texlua` script, so it needs nothing beyond a TeX
 installation with `latexmk`, LuaLaTeX, Beamer, STIX Two and Latin Modern (plus
 Biber, biblatex and csquotes for `--bibliography`). It runs on macOS and Linux.
 From the repository checkout, link it into `~/.local/bin`:
@@ -192,21 +194,21 @@ make install-cli          # PREFIX=/usr/local or BINDIR=... to link elsewhere
 make uninstall-cli
 ```
 
-The link points at `mark2tex-cli.lua` in the checkout, which finds
-`mark2tex.sty`, `mark2tex.lua` and `templates/` beside it, so `git pull` also
+The link points at `kladde-cli.lua` in the checkout, which finds
+`kladde.sty`, `kladde.lua` and `templates/` beside it, so `git pull` also
 updates the command. The [TeX Live archive](#install-the-latex-package)
-installs the same script under `scripts/mark2tex/`. There, the CLI finds the
+installs the same script under `scripts/kladde/`. There, the CLI finds the
 package and its templates through kpathsea; link
-`texmf-dist/scripts/mark2tex/mark2tex-cli.lua` into your `PATH` as `mark2tex`,
+`texmf-dist/scripts/kladde/kladde-cli.lua` into your `PATH` as `kladde`,
 or run it with `texlua`.
 
 ```sh
-mark2tex notes.md                                                      # notes.pdf
-mark2tex lecture.md --format handout --writing-margin                    # lecture-handout.pdf
-mark2tex lecture.md --format handout --instructor                        # lecture-handout-dozent.pdf
-mark2tex lecture.md --format slides                                      # lecture-slides.pdf
-mark2tex lecture.md --format slides --dozent                             # lecture-slides-dozent.pdf
-mark2tex lecture.md --format slides --speaker-notes                      # lecture-slides-speaker-notes.pdf
+kladde notes.md                                                      # notes.pdf
+kladde lecture.md --format handout --writing-margin                    # lecture-handout.pdf
+kladde lecture.md --format handout --instructor                        # lecture-handout-dozent.pdf
+kladde lecture.md --format slides                                      # lecture-slides.pdf
+kladde lecture.md --format slides --dozent                             # lecture-slides-dozent.pdf
+kladde lecture.md --format slides --speaker-notes                      # lecture-slides-speaker-notes.pdf
 ```
 
 Pass `-o path/to/file.pdf` to choose a destination. Relative TeX graphics
@@ -219,16 +221,16 @@ and `--speaker-notes`. Use `--instructor` or its alias `--dozent` in any
 format to select the instructor edition and add `-dozent` to the default
 filename.
 
-Mark2TeX converts Markdown citations into LaTeX citation commands. To resolve
+Kladde converts Markdown citations into LaTeX citation commands. To resolve
 them, pass a `.bib` file; the CLI then loads biblatex, runs Biber, and prints
 the bibliography at the end (on a final frame for slides):
 
 ```sh
-mark2tex notes.md --bibliography refs.bib --citation-style authoryear
+kladde notes.md --bibliography refs.bib --citation-style authoryear
 ```
 
 `--bibliography` can be repeated. To use your standard library in every build,
-set `MARK2TEX_BIBLIOGRAPHY` once, for example in your shell profile; several
+set `KLADDE_BIBLIOGRAPHY` once, for example in your shell profile; several
 files are separated by `:`. `--bibliography` adds to these files, and
 `--no-bibliography` ignores the variable for one build. The bibliography is
 only printed when the document cites something, and only cited entries are
@@ -240,9 +242,9 @@ For raw TeX learning blocks, the built-in templates define
 continues the previous section in text and handouts.
 
 Every output PDF has its own build directory under
-`$XDG_CACHE_HOME/mark2tex/builds/` (default `~/.cache/mark2tex/builds/`).
+`$XDG_CACHE_HOME/kladde/builds/` (default `~/.cache/kladde/builds/`).
 latexmk records every file a build reads, including the Markdown, images,
-templates, `.bib` files and Mark2TeX itself, and rebuilds only when one of
+templates, `.bib` files and Kladde itself, and rebuilds only when one of
 them changes. An unchanged document is therefore not compiled again. Two
 commands building the same PDF at once are refused; different PDFs build in
 parallel.
@@ -255,11 +257,11 @@ the build directory. `--verbose` streams the LaTeX output, and `--log-file`
 copies the log to a file of your choice.
 
 Build directories whose source file is gone or that have not been used for 30
-days are removed automatically. `mark2tex --clean notes.md` (with the same
+days are removed automatically. `kladde --clean notes.md` (with the same
 `-o`, `--format` and `--instructor` as the build) removes the directory of one
-PDF, and `mark2tex --clean-all` removes all of them except those in use.
+PDF, and `kladde --clean-all` removes all of them except those in use.
 Earlier versions of the CLI were written in Python and kept their cache in
-`.mark2tex-cache/` in the working directory; such folders are no longer used
+`.kladde-cache/` in the working directory; such folders are no longer used
 and can be deleted.
 
 ### Settings in the Markdown file
@@ -280,15 +282,15 @@ citation-style: authoryear
 # Conduction
 ```
 
-`mark2tex lecture5.md` then builds `lecture5-slides.pdf` with that title and
+`kladde lecture5.md` then builds `lecture5-slides.pdf` with that title and
 bibliography. Options on the command line take precedence, so
-`mark2tex lecture5.md --format handout` builds the handout from the same file,
+`kladde lecture5.md --format handout` builds the handout from the same file,
 and `--instructor` or `--speaker-notes` select a variant as before. The block
 accepts `title`, `author`, `date`, `format`, `audience`, `paper`, `language`,
 `font-size`, `template`, `title-image`, `toc`, `numbered`, `writing-margin`,
 `no-footer`, `slide-level`, `h1`, `bibliography`, `no-bibliography` and
 `citation-style`, with the same values as the options. Paths are relative to
-the Markdown file. `bibliography` adds its files to `$MARK2TEX_BIBLIOGRAPHY`
+the Markdown file. `bibliography` adds its files to `$KLADDE_BIBLIOGRAPHY`
 and to any `--bibliography`.
 
 The block reads a small part of YAML: `key: value`, quoted strings,
@@ -304,11 +306,11 @@ LaTeX project.
 
 A template you use for many documents, with its own search paths, can be
 given a name. A standard template is a folder with a `template.yaml` in
-`~/.config/mark2tex/templates` (or a folder listed in
-`$MARK2TEX_TEMPLATES`, separated by `:`):
+`~/.config/kladde/templates` (or a folder listed in
+`$KLADDE_TEMPLATES`, separated by `:`):
 
 ```yaml
-# ~/.config/mark2tex/templates/lecture/template.yaml
+# ~/.config/kladde/templates/lecture/template.yaml
 description: Lectures in the house style
 slides: ~/latex/house/slides.tex
 handout: ~/latex/house/handout.tex
@@ -332,7 +334,7 @@ Paths may use environment variables as `$NAME` or `${NAME}`. A search folder
 under an unset variable is left out, so a template can point to a checkout
 where one exists and rely on an installed TeX tree elsewhere:
 `texinputs: [${HOUSE_STYLE}/tex/latex//]`.
-`--template` also accepts the folder itself, and `mark2tex --templates` lists
+`--template` also accepts the folder itself, and `kladde --templates` lists
 the standard templates with their descriptions.
 
 A template can build on another with `extends: NAME` (or a folder, relative
@@ -362,9 +364,9 @@ toc: true
 ```
 
 ```sh
-mark2tex lecture5.md   # lecture5-handout.pdf, lecture5-handout-dozent.pdf,
+kladde lecture5.md   # lecture5-handout.pdf, lecture5-handout-dozent.pdf,
                        # lecture5-slides.pdf, lecture5-slides-dozent.pdf
-mark2tex lecture5.md --format slides --instructor   # just lecture5-slides-dozent.pdf
+kladde lecture5.md --format slides --instructor   # just lecture5-slides-dozent.pdf
 ```
 
 `--instructor` is short for `--audience instructor`. Settings that do not
@@ -390,27 +392,27 @@ them into LaTeX settings. Both use the same [sample Markdown](examples/cli/beisp
 Run these commands from the repository root:
 
 ```sh
-mark2tex examples/cli/beispiel.md --template examples/cli/text.tex --title "Wärmelehre"
-mark2tex examples/cli/beispiel.md --template examples/cli/text.tex --format handout --title "Wärmelehre" --writing-margin
-mark2tex examples/cli/beispiel.md --template examples/cli/vorlesung.tex --format slides --title "Wärmelehre"
+kladde examples/cli/beispiel.md --template examples/cli/text.tex --title "Wärmelehre"
+kladde examples/cli/beispiel.md --template examples/cli/text.tex --format handout --title "Wärmelehre" --writing-margin
+kladde examples/cli/beispiel.md --template examples/cli/vorlesung.tex --format slides --title "Wärmelehre"
 ```
 
 
 ```sh
-mark2tex lecture.md --format slides --template path/to/lecture.tex \
+kladde lecture.md --format slides --template path/to/lecture.tex \
   --title "Lecture 5" --title-image images/cover.png --dozent --speaker-notes
 ```
 
 The UTF-8 `.tex` template supplies the document class, preamble, fonts, theme,
 and body. Paths passed to `--template` and `--title-image` are relative to
 the working directory. Title images can be PNG, JPEG, or PDF.
-Load the generated `mark2tex-template.tex` before using the interface. Insert
+Load the generated `kladde-template.tex` before using the interface. Insert
 the converted Markdown with `\MarkTwoTeXContent` inside the document body.
 
 ```latex
 \documentclass[aspectratio=169]{beamer}
-\input{mark2tex-template.tex}
-\usepackage{mark2tex}
+\input{kladde-template.tex}
+\usepackage{kladde}
 \providecommand{\SlideFooter}[1]{}
 \MarkTwoTeXHideDozent
 \ifMarkTwoTeXSpeakerNotes
@@ -468,8 +470,8 @@ keeps generated footnote label prefixes stable across source edits.
 
 Both LuaLaTeX documents read the same Markdown file with
 `\mdinput{lecture.md}`. For an `article` handout, load
-`\usepackage[profile=handout,slide-level=2]{mark2tex}`. For Beamer slides,
-load `\usepackage[profile=slides,slide-level=2]{mark2tex}`. The standard
+`\usepackage[profile=handout,slide-level=2]{kladde}`. For Beamer slides,
+load `\usepackage[profile=slides,slide-level=2]{kladde}`. The standard
 conversion is the default. Direct Lua calls use `profile` and `slide_level`.
 
 - Unindented headings at the selected level start a titled slide. Higher-level
@@ -510,7 +512,7 @@ div such as `::: {.figure width=12em}` accepts a raw `tikzpicture`,
 Use `![Description](diagram.pdf){width=12em}` for a standalone image
 with an explicit width. Widths in em scale with the surrounding type.
 An omitted width preserves the natural size. Both are capped at the
-available line width. The mark2tex package loads TikZ and adjustbox;
+available line width. The kladde package loads TikZ and adjustbox;
 load any drawing-specific TikZ libraries in your template.
 
 Use `::: script` for standard and handout output, `::: slides` for slides,
@@ -522,7 +524,7 @@ form `::: {.slides .instructor}` combines both conditions in one block.
 Use matching fence lengths and add one colon at each nesting level.
 An unmatched length or a nested fence that is no longer than its parent
 produces a warning. Missing and extra closing fences stop conversion with
-a line number. Mark2TeX filters these blocks before laying out slides or
+a line number. Kladde filters these blocks before laying out slides or
 resolving footnotes. Excluded content takes up no space.
 
 The blocks also work inside list items and blockquotes, indented like the
@@ -630,7 +632,7 @@ of the current slide section. A Beamer theme can use `\SlideFooter{…}`
 to display footers. Define `\providecommand{\SlideFooter}[1]{}` to suppress them.
 
 The colon fences and attribute notation follow Pandoc's Markdown syntax.
-Mark2TeX defines the meaning of the visibility and annotation classes.
+Kladde defines the meaning of the visibility and annotation classes.
 Earlier HTML comment directives are handled as ordinary comments.
 
 ## Markdown and LaTeX in one source
@@ -762,7 +764,7 @@ The output is LaTeX-like:
 ### Links
 
 Load `\usepackage{hyperref}` in your document preamble when using Markdown
-links. Mark2TeX reports a package error if it is missing.
+links. Kladde reports a package error if it is missing.
 
 ```md
 [Website](https://example.org/page?x=1&y=2#part)
@@ -856,7 +858,7 @@ commands remain unchanged and use LaTeX syntax inside their arguments.
 
 ### Mathematics
 
-Mathematics is a Mark2TeX extension; CommonMark itself does not define math
+Mathematics is a Kladde extension; CommonMark itself does not define math
 delimiters. The supported forms and their output are:
 
 | Input | Context | Output |
@@ -893,7 +895,7 @@ three spaces):
 > A second line with *inline formatting*.
 ```
 
-Mark2TeX removes the markers, parses the content as Markdown blocks, and
+Kladde removes the markers, parses the content as Markdown blocks, and
 wraps the complete block in a LaTeX `quote` environment. This supports paragraphs,
 tables, lists, fenced code, and nested blockquotes (`> > ...`), including the
 usual inline formatting and math. Tables use the available width inside the quote.
@@ -925,7 +927,7 @@ This paragraph follows the list.
 
 ## Robustness rules
 
-Mark2TeX only transforms complete, unambiguous Markdown constructs. An
+Kladde only transforms complete, unambiguous Markdown constructs. An
 underscore in ordinary text (for example `snake_case`) is printed literally
 (written as `\_`); italics require a matching closing underscore or asterisk. Likewise, an
 unclosed fenced code block or an unclosed `\begin{...}` environment is emitted
@@ -934,9 +936,9 @@ before or after a list remain separate paragraphs.
 
 ## Deliberately unsupported
 
-Mark2TeX is not a full Markdown converter. [The CommonMark conformance
+Kladde is not a full Markdown converter. [The CommonMark conformance
 report](tests/commonmark/report.md) shows, section by section, how many examples
-of the CommonMark spec Mark2TeX handles like the spec does; `make test` fails if
+of the CommonMark spec Kladde handles like the spec does; `make test` fails if
 one of them regresses. In particular, do not expect the following to work like
 they do in CommonMark, Pandoc, or GitHub Markdown:
 
@@ -992,7 +994,7 @@ contain the supported inline Markdown and LaTeX syntax:
 ```
 
 This produces a `tabularx` spanning `\linewidth`, with left-, center-, and
-right-aligned cells respectively. Font size stays unchanged. `mark2tex.sty`
+right-aligned cells respectively. Font size stays unchanged. `kladde.sty`
 automatically loads `array`, `tabularx`, and `booktabs`; standalone converter
 output requires these packages in your document preamble.
 
@@ -1048,14 +1050,14 @@ Raw environments without a code fence are also recognized:
 
 Project layout:
 
-- `src/mark2tex/` contains the Teal sources (`*.tl`), the only source of the
+- `src/kladde/` contains the Teal sources (`*.tl`), the only source of the
   implementation.
 - `src/*.d.tl` declare the types of the external Lua modules LPeg, LFS and MD5;
-  `src/mark2tex/issue.d.tl` holds the warning interface shared by all parsers.
-- `mark2tex.lua` is generated from the Teal sources: one bundle that registers
-  every `mark2tex.*` module and returns `mark2tex.core`. It is committed so the
+  `src/kladde/issue.d.tl` holds the warning interface shared by all parsers.
+- `kladde.lua` is generated from the Teal sources: one bundle that registers
+  every `kladde.*` module and returns `kladde.core`. It is committed so the
   package, Overleaf and the CLI need no Teal, and git diffs hide its content.
-- `mark2tex.sty` integrates Mark2TeX into LuaLaTeX by loading that bundle.
+- `kladde.sty` integrates Kladde into LuaLaTeX by loading that bundle.
 - `tests/` contains fixture tests, unit tests, golden snapshots, and LaTeX tests.
 - `scripts/` contains the bundler and development helpers.
 
@@ -1081,7 +1083,7 @@ golden input, the CommonMark examples, a fuzz corpus and the Markdown files in
 `PARSER_DIFF_EXTRA`. `PARSER_DIFF_MODE=tex` compares only warnings and TeX,
 `loose` also ignores blank lines.
 
-Edit the `.tl` files, never `mark2tex.lua`. Then regenerate the bundle and
+Edit the `.tl` files, never `kladde.lua`. Then regenerate the bundle and
 verify that it matches its sources:
 
 ```sh
@@ -1128,7 +1130,7 @@ make cli-texlua
 make cli-dist-check
 ```
 
-`make coverage` measures which lines of `src/mark2tex/*.tl` the unit, golden
+`make coverage` measures which lines of `src/kladde/*.tl` the unit, golden
 and a short fuzz run execute, without any extra dependency. It prints the
 lines never run per module, writes annotated listings to
 `tests/tmp/coverage/`, and fails below `COVERAGE_MIN` (99.5 percent).

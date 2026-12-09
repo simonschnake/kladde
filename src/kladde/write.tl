@@ -17,11 +17,11 @@ elements:
 - text
 --]]
 
-local attributes = require("mark2tex.attributes")
-local comments = require("mark2tex.comments")
-local links = require("mark2tex.links")
-local nodes = require("mark2tex.nodes")
-local type Config = require("mark2tex.default_config")
+local attributes = require("kladde.attributes")
+local comments = require("kladde.comments")
+local links = require("kladde.links")
+local nodes = require("kladde.nodes")
+local type Config = require("kladde.default_config")
 
 local type Block = nodes.Block
 local type Inline = nodes.Inline
@@ -533,7 +533,7 @@ write_blocks = function(ast: {Block}, config: Config, nested: boolean, comment_t
 	-- Every block starts with a newline; drop the one before the first block.
 	local result = comments.restore(table.concat(out.parts):sub(2), comment_tokens)
 	if not nested and any_block_links(ast) then
-		result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{mark2tex}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
+		result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
 	end
 	return result
 end

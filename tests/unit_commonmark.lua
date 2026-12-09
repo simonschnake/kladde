@@ -1,14 +1,14 @@
 -- CommonMark constructs adopted where they do not conflict with LaTeX.
-local parse = require("mark2tex.parse")
-local parse_inlines = require("mark2tex.parse_inlines")
-local parse_blocks = require("mark2tex.parse_blocks")
-local links = require("mark2tex.links")
-local lecture = require("mark2tex.lecture")
-local write = require("mark2tex.write")
-local mark2tex = require("mark2tex")
+local parse = require("kladde.parse")
+local parse_inlines = require("kladde.parse_inlines")
+local parse_blocks = require("kladde.parse_blocks")
+local links = require("kladde.links")
+local lecture = require("kladde.lecture")
+local write = require("kladde.write")
+local kladde = require("kladde")
 local helpers = require("tests.helpers")
 
-local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{mark2tex}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
+local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
 
 -- The first node of a type anywhere in a parsed tree.
 local function find(nodes, node_type)
@@ -221,7 +221,7 @@ return function(unit)
 
 	function test_commonmark_lecture_breaks_and_setext()
 		-- Any thematic break separates slides; setext headings title them.
-		local config = assert(mark2tex.resolve_config({ profile = "slides" }))
+		local config = assert(kladde.resolve_config({ profile = "slides" }))
 		local function slides(source) return write(lecture.structure(parse(source, config), config), config) end
 		local expected = slides("# Slide one\n\nA\n\n---\n\nB")
 		unit.assertNotNil(expected:find("\\frametitle{Slide one}", 1, true))

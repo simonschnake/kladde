@@ -1,8 +1,8 @@
 -- Footnote syntax is protected before ordinary inline formatting is parsed.
-local nodes = require("mark2tex.nodes")
-local links = require("mark2tex.links")
-local placeholders = require("mark2tex.tokens")
-local type diagnostics = require("mark2tex.diagnostics")
+local nodes = require("kladde.nodes")
+local links = require("kladde.links")
+local placeholders = require("kladde.tokens")
+local type diagnostics = require("kladde.diagnostics")
 
 local type Inline = nodes.Inline
 local type Token = links.Token

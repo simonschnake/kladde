@@ -1,7 +1,7 @@
-local parse = require("mark2tex.parse")
-local parse_blocks = require("mark2tex.parse_blocks")
-local parse_inlines = require("mark2tex.parse_inlines")
-local default_config = require("mark2tex.default_config")
+local parse = require("kladde.parse")
+local parse_blocks = require("kladde.parse_blocks")
+local parse_inlines = require("kladde.parse_inlines")
+local default_config = require("kladde.default_config")
 local helpers = require("tests.helpers")
 
 return function(luaunit)

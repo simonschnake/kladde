@@ -1,4 +1,4 @@
-local default_config = require "mark2tex.default_config"
+local default_config = require "kladde.default_config"
 
 local type Config = default_config
 
@@ -12,10 +12,10 @@ end
 
 global kpse: Kpse
 
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require "mark2tex.lecture"
-local fu = require "mark2tex.fileutils"
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require "kladde.lecture"
+local fu = require "kladde.fileutils"
 local md5 = require("md5")
 
 local record core
@@ -203,7 +203,7 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 	for _, warning in ipairs(ast.warnings or {}) do
 		local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
 		if warning.message then
-			io.stderr:write("mark2tex warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
+			io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
 		else
 			local subject = warning.identifier and ("footnote " .. warning.identifier)
 				or warning.delimiter and ("delimiter " .. warning.delimiter) or ("environment " .. warning.environment)
@@ -211,7 +211,7 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 				subject = subject .. " (expected \\end{" .. warning.expected_end .. "}, found \\end{" .. warning.actual_end .. "})"
 			end
 			local action = warning.kind == "duplicate" and "; first definition used" or "; kept literal"
-			io.stderr:write("mark2tex warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
+			io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
 		end
 	end
 	if config.profile then ast = lecture.structure(ast, config) end

@@ -22,8 +22,8 @@ local function convert()
         end
     end
     config.standalone_learning_blocks = config.profile == "slides"
-    local mark2tex = dofile(directory .. "/mark2tex.lua")
-    return assert(mark2tex.convert(arg[1], config))
+    local kladde = dofile(directory .. "/kladde.lua")
+    return assert(kladde.convert(arg[1], config))
 end
 
 local success, result = pcall(convert)

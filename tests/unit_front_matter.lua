@@ -1,6 +1,6 @@
-local front_matter = require("mark2tex.front_matter")
-local parse = require("mark2tex.parse")
-local default_config = require("mark2tex.default_config")
+local front_matter = require("kladde.front_matter")
+local parse = require("kladde.parse")
+local default_config = require("kladde.default_config")
 local helpers = require("tests.helpers")
 
 return function(luaunit)

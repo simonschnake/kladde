@@ -26,7 +26,7 @@
 
   [ref]: https://example.org
 ..................................................
-\ifcsname hyper@normalise\endcsname\else\PackageError{mark2tex}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
+\ifcsname hyper@normalise\endcsname\else\PackageError{kladde}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
 \begin{enumerate}
 \item First item
 
@@ -61,7 +61,7 @@ E = mc^2
 3.14 is not a list item.
 
 \begin{itemize}
-\item Note\footnote{\label{mark2tex:footnote:b8ae30f184cb8d5ba9c34a3bdbb3a1cd:1}A footnote defined inside the item.}
+\item Note\footnote{\label{kladde:footnote:b8ae30f184cb8d5ba9c34a3bdbb3a1cd:1}A footnote defined inside the item.}
 \item \href{\detokenize{https://example.org}}{Linked}
 \end{itemize}
 

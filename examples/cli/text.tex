@@ -1,10 +1,10 @@
 % Im Repository ausführen:
-% mark2tex examples/cli/beispiel.md --template examples/cli/text.tex --title "Ein kurzer Text"
+% kladde examples/cli/beispiel.md --template examples/cli/text.tex --title "Ein kurzer Text"
 % Für ein Vorlesungshandout: --format handout --slide-level 2 --writing-margin
 % Mit -o DATEI.pdf lässt sich der Ausgabepfad festlegen.
 
 % Die CLI erzeugt diese Datei. Klassenoptionen brauchen sie vor \documentclass.
-\input{mark2tex-template.tex}
+\input{kladde-template.tex}
 \ifx\MarkTwoTeXFontSize\empty
   \PassOptionsToClass{11pt}{article}% Standard, wenn --font-size fehlt
 \else
@@ -14,7 +14,7 @@
 \documentclass{article}
 
 \usepackage[\MarkTwoTeXLanguage]{babel}% --language, z. B. ngerman oder english
-% --bibliography DATEI.bib oder $MARK2TEX_BIBLIOGRAPHY: lädt csquotes und biblatex
+% --bibliography DATEI.bib oder $KLADDE_BIBLIOGRAPHY: lädt csquotes und biblatex
 % mit --citation-style.
 \ifMarkTwoTeXHasBibliography
   \MarkTwoTeXBibliographySetup
@@ -26,7 +26,7 @@
   \geometry{margin=25mm}
 \fi
 \usepackage{amsmath,tabularx,booktabs,graphicx}
-\usepackage{mark2tex}
+\usepackage{kladde}
 \usepackage{hyperref}
 
 \ifMarkTwoTeXNumbered % --numbered

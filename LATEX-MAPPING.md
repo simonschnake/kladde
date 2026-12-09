@@ -1,6 +1,6 @@
 # From Markdown attributes to LaTeX
 
-Mark2TeX has one rule for everything Markdown has no syntax for: **a class
+Kladde has one rule for everything Markdown has no syntax for: **a class
 names a LaTeX construct.** Classes and key-value pairs use Pandoc's attribute
 syntax, `{#id .class key=value key="a value"}`, and they can stand on three
 things:
@@ -17,9 +17,9 @@ One key means the same everywhere:
 | --- | --- |
 | `on=SPEC` | the Beamer overlay specification `<SPEC>` after `\begin{frame}`, `\begin{name}` or `\name` |
 
-Mark2TeX does not know which environments or commands exist. It writes the
+Kladde does not know which environments or commands exist. It writes the
 name, and LaTeX decides. **A name that LaTeX does not know is defined in
-LaTeX** (in the template or a package), not in Mark2TeX:
+LaTeX** (in the template or a package), not in Kladde:
 
 ```latex
 \newenvironment{question}{\begin{alertblock}{Question}}{\end{alertblock}}
@@ -84,7 +84,7 @@ The fence line is the `\begin` line without `\begin`:
   written in Markdown.
 - The content of a div is Markdown.
 - Nested divs need longer fences: `:::` outside, `::::` inside.
-- Reserved classes are not environments, because Mark2TeX handles them
+- Reserved classes are not environments, because Kladde handles them
   itself: `slides`, `script`, `instructor`, `student` (visibility), `notes`,
   `footer` (slide annotations), `columns`, `column`, `figure` and `caption`
   (layout). A div may combine one environment with visibility classes:

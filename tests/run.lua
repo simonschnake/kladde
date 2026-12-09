@@ -108,8 +108,8 @@ local function load_luaunit()
 end
 
 package.path = "./?.lua;" .. package.path
--- Test the shipped bundle: loading it registers every mark2tex.* module.
-dofile("mark2tex.lua")
+-- Test the shipped bundle: loading it registers every kladde.* module.
+dofile("kladde.lua")
 
 local luaunit = load_luaunit()
 local helpers = require("tests.helpers")

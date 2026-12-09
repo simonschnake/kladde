@@ -1,8 +1,8 @@
--- Mark2TeX 0.2.0: Markdown-like fragments for LuaLaTeX.
--- Generated from src/mark2tex/*.tl by Teal 0.24.1 and scripts/bundle.lua.
+-- Kladde 0.2.0: Markdown-like fragments for LuaLaTeX.
+-- Generated from src/kladde/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
-package.preload["mark2tex.attributes"] = function(...)
+package.preload["kladde.attributes"] = function(...)
 	return assert(load([[
 
 
@@ -92,10 +92,10 @@ function attributes.overlay(spec)
 end
 
 return attributes
-]], "@src/mark2tex/attributes.tl"))(...)
+]], "@src/kladde/attributes.tl"))(...)
 end
 
-package.preload["mark2tex.autolinks"] = function(...)
+package.preload["kladde.autolinks"] = function(...)
 	return assert(load([[
 
 
@@ -145,13 +145,13 @@ function autolinks.match(source, position)
 end
 
 return autolinks
-]], "@src/mark2tex/autolinks.tl"))(...)
+]], "@src/kladde/autolinks.tl"))(...)
 end
 
-package.preload["mark2tex.comments"] = function(...)
+package.preload["kladde.comments"] = function(...)
 	return assert(load([[
 
-local spans = require("mark2tex.spans")
+local spans = require("kladde.spans")
 
 
 
@@ -262,12 +262,12 @@ function comments.restore(output, tokens)
 end
 
 return comments
-]], "@src/mark2tex/comments.tl"))(...)
+]], "@src/kladde/comments.tl"))(...)
 end
 
-package.preload["mark2tex.core"] = function(...)
+package.preload["kladde.core"] = function(...)
 	return assert(load([[
-local default_config = require("mark2tex.default_config")
+local default_config = require("kladde.default_config")
 
 
 
@@ -281,10 +281,10 @@ local default_config = require("mark2tex.default_config")
 
 
 
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
-local fu = require("mark2tex.fileutils")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local fu = require("kladde.fileutils")
 local md5 = require("md5")
 
 local core = {}
@@ -472,7 +472,7 @@ function core.convert(input_path, cfg)
    for _, warning in ipairs(ast.warnings or {}) do
       local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
       if warning.message then
-         io.stderr:write("mark2tex warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
+         io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
       else
          local subject = warning.identifier and ("footnote " .. warning.identifier) or
          warning.delimiter and ("delimiter " .. warning.delimiter) or ("environment " .. warning.environment)
@@ -480,7 +480,7 @@ function core.convert(input_path, cfg)
             subject = subject .. " (expected \\end{" .. warning.expected_end .. "}, found \\end{" .. warning.actual_end .. "})"
          end
          local action = warning.kind == "duplicate" and "; first definition used" or "; kept literal"
-         io.stderr:write("mark2tex warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
+         io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
       end
    end
    if config.profile then ast = lecture.structure(ast, config) end
@@ -499,10 +499,10 @@ function core.convert(input_path, cfg)
 end
 
 return core
-]], "@src/mark2tex/core.tl"))(...)
+]], "@src/kladde/core.tl"))(...)
 end
 
-package.preload["mark2tex.default_config"] = function(...)
+package.preload["kladde.default_config"] = function(...)
 	return assert(load([[
 
 
@@ -565,13 +565,13 @@ Config.header = {
 Config.paren_citation = "parencite"
 Config.citation = "cite"
 
-Config.save_dir = "mark2tex"
+Config.save_dir = "kladde"
 
 return Config
-]], "@src/mark2tex/default_config.tl"))(...)
+]], "@src/kladde/default_config.tl"))(...)
 end
 
-package.preload["mark2tex.delimiters"] = function(...)
+package.preload["kladde.delimiters"] = function(...)
 	return assert(load([[
 local delimiters = {}
 
@@ -597,14 +597,14 @@ function delimiters.find_unescaped(input, delimiter, start)
 end
 
 return delimiters
-]], "@src/mark2tex/delimiters.tl"))(...)
+]], "@src/kladde/delimiters.tl"))(...)
 end
 
-package.preload["mark2tex.diagnostics"] = function(...)
+package.preload["kladde.diagnostics"] = function(...)
 	return assert(load([[
 
-local delimiters = require("mark2tex.delimiters")
-local spans = require("mark2tex.spans")
+local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
 
 
 
@@ -641,7 +641,7 @@ local diagnostics = {}
 
 
 
-local links = require("mark2tex.links")
+local links = require("kladde.links")
 
 local function source_position(source, position)
    local prefix = source:sub(1, position - 1)
@@ -763,13 +763,13 @@ function diagnostics.collect(source)
 end
 
 return diagnostics
-]], "@src/mark2tex/diagnostics.tl"))(...)
+]], "@src/kladde/diagnostics.tl"))(...)
 end
 
-package.preload["mark2tex.divs"] = function(...)
+package.preload["kladde.divs"] = function(...)
 	return assert(load([[
-local nodes = require("mark2tex.nodes")
-local attributes = require("mark2tex.attributes")
+local nodes = require("kladde.nodes")
+local attributes = require("kladde.attributes")
 
 
 
@@ -1070,10 +1070,10 @@ overlay = slides and overlay(node.attributes) or nil, arguments = arguments, tit
 end
 
 return divs
-]], "@src/mark2tex/divs.tl"))(...)
+]], "@src/kladde/divs.tl"))(...)
 end
 
-package.preload["mark2tex.fileutils"] = function(...)
+package.preload["kladde.fileutils"] = function(...)
 	return assert(load([[
 local lfs = require("lfs")
 local md5 = require("md5")
@@ -1168,15 +1168,15 @@ function fileutils.getFirstLine(filePath)
 end
 
 return fileutils
-]], "@src/mark2tex/fileutils.tl"))(...)
+]], "@src/kladde/fileutils.tl"))(...)
 end
 
-package.preload["mark2tex.footnotes"] = function(...)
+package.preload["kladde.footnotes"] = function(...)
 	return assert(load([[
 
-local nodes = require("mark2tex.nodes")
-local links = require("mark2tex.links")
-local placeholders = require("mark2tex.tokens")
+local nodes = require("kladde.nodes")
+local links = require("kladde.links")
+local placeholders = require("kladde.tokens")
 
 
 
@@ -1296,10 +1296,10 @@ function footnotes.protect(
 end
 
 return footnotes
-]], "@src/mark2tex/footnotes.tl"))(...)
+]], "@src/kladde/footnotes.tl"))(...)
 end
 
-package.preload["mark2tex.front_matter"] = function(...)
+package.preload["kladde.front_matter"] = function(...)
 	return assert(load([[
 
 
@@ -1461,13 +1461,13 @@ function front_matter.split(source)
 end
 
 return front_matter
-]], "@src/mark2tex/front_matter.tl"))(...)
+]], "@src/kladde/front_matter.tl"))(...)
 end
 
-package.preload["mark2tex.lecture"] = function(...)
+package.preload["kladde.lecture"] = function(...)
 	return assert(load([[
 
-local comments = require("mark2tex.comments")
+local comments = require("kladde.comments")
 
 
 
@@ -1617,18 +1617,18 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
 end
 
 return lecture
-]], "@src/mark2tex/lecture.tl"))(...)
+]], "@src/kladde/lecture.tl"))(...)
 end
 
-package.preload["mark2tex.links"] = function(...)
+package.preload["kladde.links"] = function(...)
 	return assert(load([[
 
-local autolinks = require("mark2tex.autolinks")
-local delimiters = require("mark2tex.delimiters")
-local placeholders = require("mark2tex.tokens")
-local spans = require("mark2tex.spans")
-local nodes = require("mark2tex.nodes")
-local attributes = require("mark2tex.attributes")
+local autolinks = require("kladde.autolinks")
+local delimiters = require("kladde.delimiters")
+local placeholders = require("kladde.tokens")
+local spans = require("kladde.spans")
+local nodes = require("kladde.nodes")
+local attributes = require("kladde.attributes")
 
 
 
@@ -2051,15 +2051,15 @@ end
 links.protected_end = protected_end
 
 return links
-]], "@src/mark2tex/links.tl"))(...)
+]], "@src/kladde/links.tl"))(...)
 end
 
-package.preload["mark2tex.math"] = function(...)
+package.preload["kladde.math"] = function(...)
 	return assert(load([[
-local delimiters = require("mark2tex.delimiters")
-local spans = require("mark2tex.spans")
-local nodes = require("mark2tex.nodes")
-local placeholders = require("mark2tex.tokens")
+local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
+local nodes = require("kladde.nodes")
+local placeholders = require("kladde.tokens")
 
 
 
@@ -2252,13 +2252,13 @@ function math_parser.expand_tokens(ast, tokens)
 end
 
 return math_parser
-]], "@src/mark2tex/math.tl"))(...)
+]], "@src/kladde/math.tl"))(...)
 end
 
-package.preload["mark2tex.nodes"] = function(...)
+package.preload["kladde.nodes"] = function(...)
 	return assert(load([[
 
-local attributes = require("mark2tex.attributes")
+local attributes = require("kladde.attributes")
 
 
 
@@ -2791,18 +2791,18 @@ function nodes.literal(content)
 end
 
 return nodes
-]], "@src/mark2tex/nodes.tl"))(...)
+]], "@src/kladde/nodes.tl"))(...)
 end
 
-package.preload["mark2tex.parse"] = function(...)
+package.preload["kladde.parse"] = function(...)
 	return assert(load([[
-local parse_blocks = require("mark2tex.parse_blocks")
-local parse_inlines = require("mark2tex.parse_inlines")
-local diagnostics = require("mark2tex.diagnostics")
-local comments = require("mark2tex.comments")
-local divs = require("mark2tex.divs")
-local front_matter = require("mark2tex.front_matter")
-local nodes = require("mark2tex.nodes")
+local parse_blocks = require("kladde.parse_blocks")
+local parse_inlines = require("kladde.parse_inlines")
+local diagnostics = require("kladde.diagnostics")
+local comments = require("kladde.comments")
+local divs = require("kladde.divs")
+local front_matter = require("kladde.front_matter")
+local nodes = require("kladde.nodes")
 
 local md5 = require("md5")
 
@@ -3002,7 +3002,7 @@ local function parse(str, config, source_id)
       if definition == nil then return nil end
       if context.seen[identifier] then return nodes.footnote(nil, context.seen[identifier], true) end
       context.count = context.count + 1
-      local label = "mark2tex:footnote:" .. fingerprint .. ":" .. context.count
+      local label = "kladde:footnote:" .. fingerprint .. ":" .. context.count
       context.seen[identifier] = label
       local blocks = collect_definitions(parse_blocks(normalize_input(definition), false, true), context, warnings, true)
       return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
@@ -3021,16 +3021,16 @@ message = "unused link definition [" .. entry.label .. "]; omitted", }
 end
 
 return parse
-]], "@src/mark2tex/parse.tl"))(...)
+]], "@src/kladde/parse.tl"))(...)
 end
 
-package.preload["mark2tex.parse_blocks"] = function(...)
+package.preload["kladde.parse_blocks"] = function(...)
 	return assert(load([[
 local lpeg = require("lpeg")
-local nodes = require("mark2tex.nodes")
-local links = require("mark2tex.links")
-local spans = require("mark2tex.spans")
-local comments = require("mark2tex.comments")
+local nodes = require("kladde.nodes")
+local links = require("kladde.links")
+local spans = require("kladde.spans")
+local comments = require("kladde.comments")
 
 
 
@@ -3853,18 +3853,18 @@ local function parse_blocks(str, lecture_profile, nested, lines)
 end
 
 return parse_blocks
-]], "@src/mark2tex/parse_blocks.tl"))(...)
+]], "@src/kladde/parse_blocks.tl"))(...)
 end
 
-package.preload["mark2tex.parse_inlines"] = function(...)
+package.preload["kladde.parse_inlines"] = function(...)
 	return assert(load([[
 local lpeg = require("lpeg")
-local nodes = require("mark2tex.nodes")
-local math_parser = require("mark2tex.math")
-local links = require("mark2tex.links")
-local footnotes = require("mark2tex.footnotes")
-local placeholders = require("mark2tex.tokens")
-local spans = require("mark2tex.spans")
+local nodes = require("kladde.nodes")
+local math_parser = require("kladde.math")
+local links = require("kladde.links")
+local footnotes = require("kladde.footnotes")
+local placeholders = require("kladde.tokens")
+local spans = require("kladde.spans")
 
 
 
@@ -4110,18 +4110,18 @@ resolve_reference = options.resolve_reference, })
 end
 
 return parse_inlines
-]], "@src/mark2tex/parse_inlines.tl"))(...)
+]], "@src/kladde/parse_inlines.tl"))(...)
 end
 
-package.preload["mark2tex.spans"] = function(...)
+package.preload["kladde.spans"] = function(...)
 	return assert(load([[
 
 
 
 
 
-local delimiters = require("mark2tex.delimiters")
-local placeholders = require("mark2tex.tokens")
+local delimiters = require("kladde.delimiters")
+local placeholders = require("kladde.tokens")
 
 local spans = {}
 
@@ -4290,10 +4290,10 @@ function spans.line_fence_end(source, position)
 end
 
 return spans
-]], "@src/mark2tex/spans.tl"))(...)
+]], "@src/kladde/spans.tl"))(...)
 end
 
-package.preload["mark2tex.tokens"] = function(...)
+package.preload["kladde.tokens"] = function(...)
 	return assert(load([[
 
 
@@ -4327,10 +4327,10 @@ function tokens.make(prefix, index)
 end
 
 return tokens
-]], "@src/mark2tex/tokens.tl"))(...)
+]], "@src/kladde/tokens.tl"))(...)
 end
 
-package.preload["mark2tex.write"] = function(...)
+package.preload["kladde.write"] = function(...)
 	return assert(load([[
 
 
@@ -4351,10 +4351,10 @@ package.preload["mark2tex.write"] = function(...)
 
 
 
-local attributes = require("mark2tex.attributes")
-local comments = require("mark2tex.comments")
-local links = require("mark2tex.links")
-local nodes = require("mark2tex.nodes")
+local attributes = require("kladde.attributes")
+local comments = require("kladde.comments")
+local links = require("kladde.links")
+local nodes = require("kladde.nodes")
 
 
 
@@ -4867,7 +4867,7 @@ write_blocks = function(ast, config, nested, comment_tokens)
 
    local result = comments.restore(table.concat(out.parts):sub(2), comment_tokens)
    if not nested and any_block_links(ast) then
-      result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{mark2tex}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
+      result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
    end
    return result
 end
@@ -4877,7 +4877,7 @@ local function write(ast, config, nested)
 end
 
 return write
-]], "@src/mark2tex/write.tl"))(...)
+]], "@src/kladde/write.tl"))(...)
 end
 
-return require("mark2tex.core")
+return require("kladde.core")

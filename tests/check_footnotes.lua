@@ -3,7 +3,7 @@ local file = assert(io.open('tests/latex-smoke/main.aux', 'r'))
 local aux = file:read('*a')
 file:close()
 local numbers = {}
-for number in aux:gmatch('\\newlabel{mark2tex:footnote:[^}]+}{{(%d+)}') do
+for number in aux:gmatch('\\newlabel{kladde:footnote:[^}]+}{{(%d+)}') do
     numbers[#numbers + 1] = tonumber(number)
 end
 table.sort(numbers)

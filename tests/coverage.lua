@@ -1,28 +1,28 @@
 -- Line coverage for the Teal sources, without dependencies.
 --
 --   texlua tests/coverage.lua run SCRIPT [ARGS...]   run a script, record lines
---   texlua tests/coverage.lua report [MINIMUM]       the modules in src/mark2tex/
+--   texlua tests/coverage.lua report [MINIMUM]       the modules in src/kladde/
 --   texlua tests/coverage.lua report-cli [MINIMUM]   the CLI in src/cli/
 --
 -- A report prints the lines never run, writes annotated listings and fails
 -- below MINIMUM percent.
 --
 -- The bundle compiles every module under the chunk name of its Teal source,
--- and Teal keeps line numbers, so a line hook sees src/mark2tex/<module>.tl
--- lines directly. mark2tex-cli.lua is the generated CLI plus a shebang line,
--- so its lines are one further down than in src/cli/mark2tex-cli.tl.
+-- and Teal keeps line numbers, so a line hook sees src/kladde/<module>.tl
+-- lines directly. kladde-cli.lua is the generated CLI plus a shebang line,
+-- so its lines are one further down than in src/cli/kladde-cli.tl.
 -- Executable lines come from texluac's listing of the generated Lua in
 -- build/teal/ (make teal-check writes it), which includes functions that
 -- never ran.
 --
 -- Hits accumulate in tests/tmp/coverage.hits until the file is removed. With
--- MARK2TEX_COVERAGE_DIR set, every process writes a file of its own there
+-- KLADDE_COVERAGE_DIR set, every process writes a file of its own there
 -- instead, for the CLI's parallel and nested processes (see make coverage-cli).
 
 local HITS = "tests/tmp/coverage.hits"
 local CLI_HITS = "tests/tmp/coverage-cli"
 local LISTINGS = "tests/tmp/coverage"
-local PREFIX = "src/mark2tex/"
+local PREFIX = "src/kladde/"
 
 local mode = arg[1]
 
@@ -60,7 +60,7 @@ end
 
 if mode == "run" then
 	local script = assert(arg[2], "usage: coverage.lua run SCRIPT [ARGS...]")
-	local directory = os.getenv("MARK2TEX_COVERAGE_DIR")
+	local directory = os.getenv("KLADDE_COVERAGE_DIR")
 	local hits = directory and {} or load_hits({ HITS })
 	-- Cache per source string: debug.getinfo is the expensive part.
 	local module_of, offset_of = {}, {}
@@ -70,7 +70,7 @@ if mode == "run" then
 		if module == nil then
 			module = source:match("^@.-" .. PREFIX:gsub("%p", "%%%0") .. "([%w_]+)%.tl$") or false
 			offset_of[source] = 0
-			if not module and (source:match("^@.-mark2tex%-cli%.lua$") or source:match("^@.-/mark2tex$")) then
+			if not module and (source:match("^@.-kladde%-cli%.lua$") or source:match("^@.-/kladde$")) then
 				module, offset_of[source] = "cli", 1
 			end
 			module_of[source] = module
@@ -173,7 +173,7 @@ if mode == "report-cli" then
 	local files = shell_lines("ls " .. CLI_HITS .. "/*.hits 2>/dev/null")
 	hits = load_hits(files)
 	assert(next(hits), "no CLI data in " .. CLI_HITS .. "; run make coverage-cli")
-	modules[1] = { name = "cli", source = "src/cli/mark2tex-cli.tl" }
+	modules[1] = { name = "cli", source = "src/cli/kladde-cli.tl" }
 else
 	hits = load_hits({ HITS })
 	assert(next(hits), HITS .. " has no data; run the tests through coverage.lua run first")

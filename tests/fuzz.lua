@@ -15,14 +15,14 @@ if arg and arg[1] == "--corpus" then
 	CORPUS = arg[2]
 	arg = { table.unpack(arg, 3) }
 end
--- Test the shipped bundle: loading it registers every mark2tex.* module.
-dofile("mark2tex.lua")
+-- Test the shipped bundle: loading it registers every kladde.* module.
+dofile("kladde.lua")
 
 local lfs = require("lfs")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
-local core = require("mark2tex.core")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local core = require("kladde.core")
 
 local SAMPLES = tonumber(arg and arg[1]) or 300
 local SEED = tonumber(arg and arg[2]) or 20261128
@@ -37,7 +37,7 @@ local VARIANTS = {
 	{ name = "slides-h1-hide-level-1", config = { profile = "slides", h1 = "hide", slide_level = 1 } },
 }
 
--- Errors that mark2tex raises on purpose for malformed div fences.
+-- Errors that kladde raises on purpose for malformed div fences.
 local INTENDED_ERRORS = {
 	"unexpected div closing fence",
 	"columns needs at least two visible column blocks",
@@ -257,7 +257,7 @@ end
 -- input braces outside code do.
 -- Remove code spans and fences by the CommonMark rule (a run of n backticks
 -- closed by the next run of exactly n in the paragraph), written
--- independently of src/mark2tex/spans.tl so the two can be compared.
+-- independently of src/kladde/spans.tl so the two can be compared.
 -- A code fence on the line that starts at line: up to three spaces, then
 -- three or more backticks or tildes, closed by a later run of the same
 -- character at least as long. Returns the closing run's last index, or nil.

@@ -1,10 +1,10 @@
 -- Recognize links before math/formatting, keeping destinations opaque.
-local autolinks = require("mark2tex.autolinks")
-local delimiters = require("mark2tex.delimiters")
-local placeholders = require("mark2tex.tokens")
-local spans = require("mark2tex.spans")
-local nodes = require("mark2tex.nodes")
-local attributes = require("mark2tex.attributes")
+local autolinks = require("kladde.autolinks")
+local delimiters = require("kladde.delimiters")
+local placeholders = require("kladde.tokens")
+local spans = require("kladde.spans")
+local nodes = require("kladde.nodes")
+local attributes = require("kladde.attributes")
 
 local type Match = autolinks.Match
 local type Inline = nodes.Inline
