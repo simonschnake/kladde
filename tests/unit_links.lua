@@ -1,9 +1,9 @@
-local parse = require("mark2tex.parse")
-local parse_inlines = require("mark2tex.parse_inlines")
-local links = require("mark2tex.links")
+local parse = require("kladde.parse")
+local parse_inlines = require("kladde.parse_inlines")
+local links = require("kladde.links")
 local helpers = require("tests.helpers")
 
-local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{mark2tex}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
+local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
 
 return function(unit)
 	function test_links_parse_formatted_label_and_opaque_destination()

@@ -1,6 +1,6 @@
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local default_config = require("mark2tex.default_config")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local default_config = require("kladde.default_config")
 
 local helpers = {
 	TEST_DIR = "tests",

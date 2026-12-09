@@ -1,7 +1,7 @@
 -- Paragraphs are blocks of their own: inline constructs end with them.
 
 local helpers = require("tests.helpers")
-local parse_blocks = require("mark2tex.parse_blocks")
+local parse_blocks = require("kladde.parse_blocks")
 
 local function tex(markdown)
 	return helpers.strip_newlines_at_start_and_end(helpers.transform(markdown))

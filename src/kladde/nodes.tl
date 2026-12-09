@@ -1,6 +1,6 @@
-local type comments = require("mark2tex.comments")
-local attributes = require("mark2tex.attributes")
-local type Issue = require("mark2tex.issue")
+local type comments = require("kladde.comments")
+local attributes = require("kladde.attributes")
+local type Issue = require("kladde.issue")
 
 -- The AST has two stages. parse_blocks (and divs) produce RawBlock nodes whose
 -- text is still unparsed; parse turns them into Block nodes holding Inline

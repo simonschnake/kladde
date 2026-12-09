@@ -1,10 +1,10 @@
-# Mark2TeX Projektstatus
+# Kladde Projektstatus
 
 Stand: 8. Dezember 2026. Die genaue Syntax und Installation stehen in README.md.
 
 ## Aktueller Stand
 
-Mark2TeX ist ein LuaLaTeX-Paket für einen bewusst LaTeX-nahen Markdown-Subset,
+Kladde ist ein LuaLaTeX-Paket für einen bewusst LaTeX-nahen Markdown-Subset,
 ergänzt um eine texlua-CLI, die aus einer einzelnen Markdown-Datei ein PDF baut.
 Die Implementierung ist in Module für Block- und Inline-Parsing, Mathematik,
 Links, Fußnoten, Fenced Divs, Vorlesungslayout, Kommentare, Diagnosen,
@@ -32,13 +32,13 @@ erhalten.
 
 ### Teal
 
-- Alle Module in `src/mark2tex/` sind in Teal geschrieben; dort liegt kein
+- Alle Module in `src/kladde/` sind in Teal geschrieben; dort liegt kein
   generiertes Lua mehr. `make teal-gen` baut daraus ein einziges Bundle
-  `mark2tex.lua`, das alle Module per `package.preload` registriert. Nur das
+  `kladde.lua`, das alle Module per `package.preload` registriert. Nur das
   Bundle ist committet (als `linguist-generated`, ohne Diff-Anzeige). Paket
-  und Overleaf-ZIP bestehen zur Laufzeit aus `mark2tex.sty` und
-  `mark2tex.lua` und brauchen kein Teal. Die CLI in `src/cli/mark2tex-cli.tl`
-  wird ebenso nach `mark2tex-cli.lua` übersetzt und committet. Das ganze
+  und Overleaf-ZIP bestehen zur Laufzeit aus `kladde.sty` und
+  `kladde.lua` und brauchen kein Teal. Die CLI in `src/cli/kladde-cli.tl`
+  wird ebenso nach `kladde-cli.lua` übersetzt und committet. Das ganze
   Projekt ist damit in einer Sprache geschrieben; Python wird nicht mehr
   gebraucht.
 - Teal 0.24.1 ist gepinnt. Ohne `tl` im `PATH` wird es per texlua nach
@@ -55,7 +55,7 @@ erhalten.
 
 ### CLI und Vorlesungen
 
-- `--bibliography DATEI.bib` (wiederholbar) bzw. `MARK2TEX_BIBLIOGRAPHY` für
+- `--bibliography DATEI.bib` (wiederholbar) bzw. `KLADDE_BIBLIOGRAPHY` für
   eine Standarddatei: Das Literaturverzeichnis erscheint nur, wenn das
   Dokument zitiert; `--citation-style` wählt den biblatex-Stil,
   `--no-bibliography` ignoriert die Standarddatei. Eigene Templates nutzen
@@ -63,16 +63,16 @@ erhalten.
   `\MarkTwoTeXBibliographySetup` und `\MarkTwoTeXHasCitations` (das Dokument
   zitiert).
 - Ein Kopfblock am Anfang der Markdown-Datei (Pandoc-Stil, kleine
-  YAML-Teilmenge in `src/mark2tex/front_matter.tl`) setzt Titel, Autor, Datum,
+  YAML-Teilmenge in `src/kladde/front_matter.tl`) setzt Titel, Autor, Datum,
   Format, Layout und Literatur; die Kommandozeile hat Vorrang, Pfade gelten
   relativ zur Datei. `\mdinput` überspringt den Block. Im Watch-Modus wird er
   vor jedem LaTeX-Lauf neu gelesen.
-- `mark2tex notes.md` baut ein PDF ohne eigenes LaTeX-Projekt. Die CLI ist
+- `kladde notes.md` baut ein PDF ohne eigenes LaTeX-Projekt. Die CLI ist
   ein texlua-Skript (macOS und Linux); Installation per `make install-cli`
   aus dem Checkout oder mit dem TeX-Live-Archiv, das Skript und Templates
-  unter `scripts/mark2tex/` bzw. `tex/latex/mark2tex/` mitbringt.
+  unter `scripts/kladde/` bzw. `tex/latex/kladde/` mitbringt.
 - Standard-Templates: ein Ordner mit `template.yaml` in
-  `~/.config/mark2tex/templates` (oder `$MARK2TEX_TEMPLATES`) nennt die
+  `~/.config/kladde/templates` (oder `$KLADDE_TEMPLATES`) nennt die
   LaTeX-Datei je Format, TeX- und Schriftpfade und Voreinstellungen;
   `template: NAME` im Kopfblock oder `--template NAME` wählt ihn,
   `--templates` listet sie.
@@ -86,7 +86,7 @@ erhalten.
 - Eigene vollständige LaTeX-Templates können CLI-Optionen auswerten;
   Beispiele liegen in `examples/cli/`.
 - latexmk baut in einem dauerhaften Build-Verzeichnis je PDF unter
-  `~/.cache/mark2tex/builds/` und nur, wenn sich eine aufgezeichnete Eingabe
+  `~/.cache/kladde/builds/` und nur, wenn sich eine aufgezeichnete Eingabe
   geändert hat. `--watch` nutzt `latexmk -pvc` und reagiert auch auf
   Template, eingebundene Dateien, `.bib` und Titelbild. Eine Sperre
   verhindert parallele Builds desselben PDFs; verwaiste oder 30 Tage alte
@@ -113,7 +113,7 @@ erhalten.
 
 Eine Regel für alles, wofür Markdown keine Syntax hat: **Eine Klasse nennt
 ein LaTeX-Konstrukt.** Attribute in Pandoc-Syntax (`{#id .klasse key=wert}`)
-werden in `src/mark2tex/attributes.tl` gelesen; `LATEX-MAPPING.md` beschreibt
+werden in `src/kladde/attributes.tl` gelesen; `LATEX-MAPPING.md` beschreibt
 die Regel vollständig.
 
 - Überschriften auf Folienebene: Klassen und Schlüssel-Wert-Paare werden
@@ -126,7 +126,7 @@ die Regel vollständig.
   (`::: alertblock {Frage}`, `::: {.block on="2-"} {Lösung}`). Argumente in
   `[…]`/`{…}` sind LaTeX, sonstiger Text ist ein Markdown-Pflichtargument.
   Reservierte Klassen (Sichtbarkeit, `notes`, `footer`, `columns`, `column`,
-  `figure`, `caption`) bleiben Mark2TeX-eigen; `columns`/`column` nehmen
+  `figure`, `caption`) bleiben Kladde-eigen; `columns`/`column` nehmen
   Argumente wie eine Umgebung.
 - Spans sind Kommandos: `[Text]{.alert on=2-}` → `\alert<2->{Text}`;
   `[a]{b}` ohne Klasse bleibt Text.

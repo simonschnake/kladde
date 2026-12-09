@@ -2,12 +2,12 @@
 \RequirePackage{ifluatex}
 \ifluatex
 \else
-  \PackageError{mark2tex}{LuaTeX is required for this package!}{}
+  \PackageError{kladde}{LuaTeX is required for this package!}{}
 \fi
-\ProvidesPackage{mark2tex}[2026/08/06 v0.2.0 Markdown-like fragments for LuaLaTeX]
+\ProvidesPackage{kladde}[2026/08/06 v0.2.0 Markdown-like fragments for LuaLaTeX]
 
 \RequirePackage{kvoptions}
-\SetupKeyvalOptions{family=mark2tex,prefix=marktotex@}
+\SetupKeyvalOptions{family=kladde,prefix=kladde@}
 \DeclareStringOption{citation}
 \DeclareStringOption{paren-citation}
 \DeclareStringOption{save-dir}
@@ -21,10 +21,10 @@
 \DeclareStringOption{subtitles}
 \DeclareBoolOption[false]{verbose}
 \ProcessKeyvalOptions*
-\ifmarktotex@verbose
-  \def\marktotex@verbosevalue{true}
+\ifkladde@verbose
+  \def\kladde@verbosevalue{true}
 \else
-  \def\marktotex@verbosevalue{false}
+  \def\kladde@verbosevalue{false}
 \fi
 
 \ProvideDocumentEnvironment{MarkTwoTeXDozent}{}{}{}
@@ -40,17 +40,17 @@
 
 
 \begin{luacode*}
-  local mark2tex_path = kpse.find_file("mark2tex.lua", "lua") or kpse.find_file("mark2tex.lua")
-  if not mark2tex_path then
-    tex.error("mark2tex.lua not found", { "Install the Mark2TeX Lua files where Kpathsea can find them." })
+  local kladde_path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")
+  if not kladde_path then
+    tex.error("kladde.lua not found", { "Install the Kladde Lua files where Kpathsea can find them." })
     return
   end
 
-  -- mark2tex.lua bundles every Lua module and returns mark2tex.core.
-  local mark2tex = dofile(mark2tex_path)
+  -- kladde.lua bundles every Lua module and returns kladde.core.
+  local kladde = dofile(kladde_path)
   local cfg = {}
   local includeonly_paths = nil
-  cfg.verbose = token.get_macro("marktotex@verbosevalue") == "true"
+  cfg.verbose = token.get_macro("kladde@verbosevalue") == "true"
 
   -- Read option macros as data, without interpolating them into Lua source.
   for option, key in pairs({
@@ -66,7 +66,7 @@
     code = "code",
     subtitles = "subtitles",
   }) do
-    local value = token.get_macro("marktotex@" .. option)
+    local value = token.get_macro("kladde@" .. option)
     if value and value ~= "" then
       cfg[key] = value
     end
@@ -77,7 +77,7 @@
     for heading in (cfg.header .. ","):gmatch("(.-),") do
       heading = heading:match("^%s*(.-)%s*$")
       if heading == "" then
-        tex.error("Invalid mark2tex header option", { "Provide a comma-separated list of command names without empty entries." })
+        tex.error("Invalid kladde header option", { "Provide a comma-separated list of command names without empty entries." })
         return
       end
       headings[#headings + 1] = heading
@@ -85,9 +85,9 @@
     cfg.header = headings
   end
 
-  local resolved, config_error = mark2tex.resolve_config(cfg)
+  local resolved, config_error = kladde.resolve_config(cfg)
   if not resolved then
-    tex.error("Invalid mark2tex options", { config_error })
+    tex.error("Invalid kladde options", { config_error })
     return
   end
 
@@ -103,7 +103,7 @@
     return value:match("^%s*(.-)%s*$")
   end
 
-  function mark2tex_includeonly(paths)
+  function kladde_includeonly(paths)
     includeonly_paths = {}
     local output_paths = {}
 
@@ -112,7 +112,7 @@
       if path ~= "" then
         includeonly_paths[path] = true
         output_paths[#output_paths + 1] = strip_tex_extension(
-          tex_escape_path(mark2tex.get_output_path(path, cfg))
+          tex_escape_path(kladde.get_output_path(path, cfg))
         )
       end
     end
@@ -120,16 +120,16 @@
     tex.sprint("\\includeonly{" .. table.concat(output_paths, ",") .. "}")
   end
 
-  function mark2tex_input(path, include_mode)
+  function kladde_input(path, include_mode)
     if include_mode and includeonly_paths and not includeonly_paths[path] then
-      local output_path = tex_escape_path(mark2tex.get_output_path(path, cfg))
+      local output_path = tex_escape_path(kladde.get_output_path(path, cfg))
       tex.sprint("\\include{" .. strip_tex_extension(output_path) .. "}")
       return
     end
 
-    local output_path, err = mark2tex.convert(path, cfg)
+    local output_path, err = kladde.convert(path, cfg)
     if not output_path then
-      tex.error("Mark2TeX failed to convert " .. path, { err or "unknown error" })
+      tex.error("Kladde failed to convert " .. path, { err or "unknown error" })
       return
     end
 
@@ -143,11 +143,11 @@
 \end{luacode*}
 
 \newcommand{\mdinput}[1]{
-  \luaexec{mark2tex_input("#1", false)}
+  \luaexec{kladde_input("#1", false)}
 }
 \newcommand{\mdinclude}[1]{
-  \luaexec{mark2tex_input("#1", true)}
+  \luaexec{kladde_input("#1", true)}
 }
 \newcommand{\mdincludeonly}[1]{
-  \luaexec{mark2tex_includeonly("#1")}
+  \luaexec{kladde_includeonly("#1")}
 }

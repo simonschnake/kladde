@@ -1,5 +1,5 @@
-local core = require("mark2tex.core")
-local default_config = require("mark2tex.default_config")
+local core = require("kladde.core")
+local default_config = require("kladde.default_config")
 
 return function(luaunit)
 	function test_config_overrides_do_not_mutate_defaults()

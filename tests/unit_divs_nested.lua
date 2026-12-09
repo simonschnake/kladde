@@ -1,9 +1,9 @@
 -- Div fences inside list items and blockquotes.
 
-local core = require("mark2tex.core")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
+local core = require("kladde.core")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
 local helpers = require("tests.helpers")
 
 local function tex(markdown, overrides)

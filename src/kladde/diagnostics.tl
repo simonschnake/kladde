@@ -1,6 +1,6 @@
-local type ParserIssue = require("mark2tex.issue")
-local delimiters = require("mark2tex.delimiters")
-local spans = require("mark2tex.spans")
+local type ParserIssue = require("kladde.issue")
+local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
 
 local enum WarningCategory
 	"math-delimiter"
@@ -37,7 +37,7 @@ local record OpenEnvironment
 	position: integer
 end
 
-local links = require("mark2tex.links")
+local links = require("kladde.links")
 
 local function source_position(source: string, position: integer): integer, integer
 	local prefix = source:sub(1, position - 1)

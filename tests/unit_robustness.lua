@@ -1,7 +1,7 @@
 -- Regressions found by tests/fuzz.lua.
 local helpers = require("tests.helpers")
 
-local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{mark2tex}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
+local guard = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n"
 
 local function output(source)
 	return (helpers.transform(source):gsub("^\n+", ""):gsub("\n+$", ""))

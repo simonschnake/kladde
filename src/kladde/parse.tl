@@ -1,14 +1,14 @@
-local parse_blocks = require("mark2tex.parse_blocks")
-local parse_inlines = require("mark2tex.parse_inlines")
-local diagnostics = require("mark2tex.diagnostics")
-local comments = require("mark2tex.comments")
-local divs = require("mark2tex.divs")
-local front_matter = require("mark2tex.front_matter")
-local nodes = require("mark2tex.nodes")
-local type links = require("mark2tex.links")
+local parse_blocks = require("kladde.parse_blocks")
+local parse_inlines = require("kladde.parse_inlines")
+local diagnostics = require("kladde.diagnostics")
+local comments = require("kladde.comments")
+local divs = require("kladde.divs")
+local front_matter = require("kladde.front_matter")
+local nodes = require("kladde.nodes")
+local type links = require("kladde.links")
 local md5 = require("md5")
 
-local type Config = require("mark2tex.default_config")
+local type Config = require("kladde.default_config")
 local type Inline = nodes.Inline
 local type RawBlock = nodes.RawBlock
 local type Block = nodes.Block
@@ -204,7 +204,7 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 		if definition == nil then return nil end
 		if context.seen[identifier] then return nodes.footnote(nil, context.seen[identifier], true) end
 		context.count = context.count + 1
-		local label = "mark2tex:footnote:" .. fingerprint .. ":" .. context.count
+		local label = "kladde:footnote:" .. fingerprint .. ":" .. context.count
 		context.seen[identifier] = label
 		local blocks = collect_definitions(parse_blocks(normalize_input(definition), false, true), context, warnings, true)
 		return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)

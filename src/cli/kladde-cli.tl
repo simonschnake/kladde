@@ -1,4 +1,4 @@
--- Compile a Markdown file to PDF with Mark2TeX, LuaLaTeX and latexmk.
+-- Compile a Markdown file to PDF with Kladde, LuaLaTeX and latexmk.
 --
 -- It replaced an earlier Python CLI.
 --
@@ -10,7 +10,7 @@
 -- notices changes to every input.
 
 local lfs = require("lfs")
-local type FrontMatter = require("mark2tex.front_matter")
+local type FrontMatter = require("kladde.front_matter")
 
 local VERSION = "0.2.0"
 
@@ -40,23 +40,23 @@ local SLIDE_FOOTER = [[\setbeamertemplate{footline}{%
 -- Loaded by the generated content file inside the LuaLaTeX run. It converts
 -- the source with the same settings the CLI passes and inputs the result.
 -- \MarkTwoTeXHasCitations tells the end of the document whether to print the
--- bibliography: Mark2TeX's \cite and \parencite or any raw biblatex command.
+-- bibliography: Kladde's \cite and \parencite or any raw biblatex command.
 local CONTENT_LOADER = [[
-local settings = dofile("mark2tex-settings.lua")
-local path = kpse.find_file("mark2tex.lua", "lua") or kpse.find_file("mark2tex.lua")
+local settings = dofile("kladde-settings.lua")
+local path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")
 if not path then
-  tex.error("mark2tex.lua not found", { "Install the Mark2TeX Lua files where Kpathsea can find them." })
+  tex.error("kladde.lua not found", { "Install the Kladde Lua files where Kpathsea can find them." })
   return
 end
-local mark2tex = dofile(path)
+local kladde = dofile(path)
 -- Record the fragment as written before anything reads it. latexmk then treats
 -- it as generated and does not run LuaLaTeX again just because it changed.
 if kpse.record_output_file then
-  kpse.record_output_file(mark2tex.get_output_path(settings.source, settings.config))
+  kpse.record_output_file(kladde.get_output_path(settings.source, settings.config))
 end
-local output, err = mark2tex.convert(settings.source, settings.config)
+local output, err = kladde.convert(settings.source, settings.config)
 if not output then
-  tex.error("Mark2TeX failed to convert " .. settings.source, { err or "unknown error" })
+  tex.error("Kladde failed to convert " .. settings.source, { err or "unknown error" })
   return
 end
 local file = io.open(output, "rb")
@@ -106,7 +106,7 @@ local record Options
 	slide_level: string
 	h1: string
 	speaker_notes: boolean
-	-- Bibliography: $MARK2TEX_BIBLIOGRAPHY, the front matter, then --bibliography.
+	-- Bibliography: $KLADDE_BIBLIOGRAPHY, the front matter, then --bibliography.
 	bibliography: {string}
 	document_bibliography: {string}
 	no_bibliography: boolean
@@ -124,15 +124,15 @@ local record Options
 	bibliography_files: {string}
 end
 
-local BIBLIOGRAPHY_VARIABLE = "MARK2TEX_BIBLIOGRAPHY"
+local BIBLIOGRAPHY_VARIABLE = "KLADDE_BIBLIOGRAPHY"
 
 local USAGE = [[
-usage: mark2tex SOURCE [options]
-       mark2tex --clean SOURCE [-o FILE | --format ... --instructor]
-       mark2tex --clean-all
+usage: kladde SOURCE [options]
+       kladde --clean SOURCE [-o FILE | --format ... --instructor]
+       kladde --clean-all
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
-$XDG_CACHE_HOME/mark2tex (default ~/.cache/mark2tex), one directory per
+$XDG_CACHE_HOME/kladde (default ~/.cache/kladde), one directory per
 output PDF. Directories whose source is gone or that have not been used for
 30 days are removed automatically.
 
@@ -157,7 +157,7 @@ title-image, toc, numbered, writing-margin, no-footer, slide-level, h1,
 bibliography, no-bibliography, citation-style.
 
 A standard template is a folder with a template.yaml in
-$MARK2TEX_TEMPLATES or ~/.config/mark2tex/templates. It names a LaTeX file
+$KLADDE_TEMPLATES or ~/.config/kladde/templates. It names a LaTeX file
 per format (text, handout, slides), TeX and font search folders (texinputs,
 fonts; $NAME and ${NAME} come from the environment, and a folder under an
 unset variable is left out) and defaults for the keys above:
@@ -192,8 +192,8 @@ options:
   --instructor             build the instructor edition (--audience instructor)
   --speaker-notes          show presenter notes on a second screen
   --bibliography FILE      cite from this .bib file; repeatable, added to
-                           the files in $MARK2TEX_BIBLIOGRAPHY
-  --no-bibliography        ignore $MARK2TEX_BIBLIOGRAPHY
+                           the files in $KLADDE_BIBLIOGRAPHY
+  --no-bibliography        ignore $KLADDE_BIBLIOGRAPHY
   --citation-style STYLE   biblatex style (default: numeric)
   --log-file FILE          copy the LaTeX log to a .log file
   --watch                  rebuild whenever an input changes
@@ -206,7 +206,7 @@ options:
 ]]
 
 local function fail(message: string)
-	io.stderr:write("mark2tex: ", message, "\n")
+	io.stderr:write("kladde: ", message, "\n")
 	os.exit(2)
 end
 
@@ -298,7 +298,7 @@ end
 
 -- Copy beside the destination, then rename, so readers never see half a PDF.
 local function publish(source: string, destination: string)
-	local temporary = ("%s/.mark2tex-%d-%s.tmp"):format(directory_of(destination), math.random(1 << 30), hex(sha2.digest256(destination)):sub(1, 8))
+	local temporary = ("%s/.kladde-%d-%s.tmp"):format(directory_of(destination), math.random(1 << 30), hex(sha2.digest256(destination)):sub(1, 8))
 	write_file(temporary, read_file(source))
 	local ok, err = os.rename(temporary, destination)
 	if not ok then
@@ -414,7 +414,7 @@ local function parse_arguments(arguments: {string}): Options
 		elseif flags[argument] then
 			(options as {string: boolean})[flags[argument]] = true
 		elseif argument == "--version" then
-			print("mark2tex " .. VERSION)
+			print("kladde " .. VERSION)
 			os.exit(0)
 		elseif argument == "-h" or argument == "--help" then
 			io.write(USAGE)
@@ -462,7 +462,7 @@ local function extension_of(path: string): string
 	return (path:match("%.([^./]+)$") or ""):lower()
 end
 
--- The .bib files for this build: $MARK2TEX_BIBLIOGRAPHY, then --bibliography.
+-- The .bib files for this build: $KLADDE_BIBLIOGRAPHY, then --bibliography.
 local function bibliography_files(options: Options): {string}
 	local entries: {string} = {}
 	if not options.no_bibliography then
@@ -563,7 +563,7 @@ local function validate(options: Options)
 	end
 end
 
--- Follow symlinks, so a link such as ~/.local/bin/mark2tex finds the files
+-- Follow symlinks, so a link such as ~/.local/bin/kladde finds the files
 -- installed next to the script it points to.
 local function resolve_links(path: string): string
 	for _ = 1, 32 do
@@ -578,8 +578,8 @@ local function resolve_links(path: string): string
 	fail("too many symbolic links: " .. path)
 end
 
--- The directory holding this script. In a checkout it also holds mark2tex.sty,
--- mark2tex.lua and templates/; installed, Kpathsea finds those.
+-- The directory holding this script. In a checkout it also holds kladde.sty,
+-- kladde.lua and templates/; installed, Kpathsea finds those.
 local function script_directory(): string
 	return directory_of(resolve_links(absolute(arg[0])))
 end
@@ -595,7 +595,7 @@ local function template_file(root: string, name: string): string
 	fail("built-in template not found: " .. name)
 end
 
-local QUIET_VARIABLE = "MARK2TEX_VARIANT_CHILD"
+local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
 
 -- The settings a front matter block may give: the option field and its kind
 -- (and, for lists, the name their values are checked under).
@@ -611,17 +611,17 @@ local FRONT_MATTER: {string: {string}} = {
 	["no-bibliography"] = { "no_bibliography", "flag" }, bibliography = { "document_bibliography", "paths" },
 }
 
--- The parser's front matter module, from the Mark2TeX bundle beside the
+-- The parser's front matter module, from the Kladde bundle beside the
 -- script or in the TeX tree, so the CLI reads blocks exactly as \mdinput does.
 local function front_matter_module(root: string): FrontMatter
-	local bundle = root .. "/mark2tex.lua"
+	local bundle = root .. "/kladde.lua"
 	if not is_file(bundle) then
 		kpse.set_program_name("luatex")
-		bundle = kpse.find_file("mark2tex.lua", "lua")
-		if not bundle then fail("mark2tex.lua not found beside the CLI or in the TeX tree") end
+		bundle = kpse.find_file("kladde.lua", "lua")
+		if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
 	end
 	dofile(bundle)
-	return require("mark2tex.front_matter")
+	return require("kladde.front_matter")
 end
 
 -- A --template value that names a standard template, not a file or folder.
@@ -650,7 +650,7 @@ local function apply_settings(options: Options, metadata: {string: FrontMatter.V
 		if not entry then
 			-- The children of a build of several variants leave this to the parent.
 			if not os.getenv(QUIET_VARIABLE) then
-				io.stderr:write(("mark2tex: %s: key %s is not used\n"):format(where, key))
+				io.stderr:write(("kladde: %s: key %s is not used\n"):format(where, key))
 			end
 		elseif entry[2] == "flag" then
 			if not value is boolean then wrong("true or false") end
@@ -694,16 +694,16 @@ local function apply_front_matter(options: Options, root: string)
 	apply_settings(options, metadata, directory_of(source), source .. ": front matter")
 end
 
-local TEMPLATES_VARIABLE = "MARK2TEX_TEMPLATES"
+local TEMPLATES_VARIABLE = "KLADDE_TEMPLATES"
 
--- Where standard templates live: the folders in $MARK2TEX_TEMPLATES, then
--- ${XDG_CONFIG_HOME:-~/.config}/mark2tex/templates. Each template is a
+-- Where standard templates live: the folders in $KLADDE_TEMPLATES, then
+-- ${XDG_CONFIG_HOME:-~/.config}/kladde/templates. Each template is a
 -- folder with a template.yaml.
 local function template_directories(): {string}
 	local directories: {string} = {}
 	for entry in (os.getenv(TEMPLATES_VARIABLE) or ""):gmatch("[^:]+") do directories[#directories + 1] = absolute(entry) end
 	local config = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
-	directories[#directories + 1] = absolute(config) .. "/mark2tex/templates"
+	directories[#directories + 1] = absolute(config) .. "/kladde/templates"
 	return directories
 end
 
@@ -910,19 +910,19 @@ end
 --
 -- One directory per output PDF, so changing the title or another option only
 -- rewrites document.tex and latexmk rebuilds in place. Each directory holds
---   mark2tex-build  the source and output paths; its mtime marks the last use
---   mark2tex-lock/  while a build or watch runs, with the owner's PID inside;
+--   kladde-build  the source and output paths; its mtime marks the last use
+--   kladde-lock/  while a build or watch runs, with the owner's PID inside;
 --                   it appears by rename, so it never lacks the PID file
 -- Directories without the marker are never touched.
 
-local MARKER = "mark2tex-build"
-local LOCK = "mark2tex-lock"
+local MARKER = "kladde-build"
+local LOCK = "kladde-lock"
 local MAX_AGE = 30 * 24 * 60 * 60
 
 local function builds_directory(): string
 	local base = os.getenv("XDG_CACHE_HOME")
 	if not base or base == "" then base = (os.getenv("HOME") or "/tmp") .. "/.cache" end
-	return absolute(base) .. "/mark2tex/builds"
+	return absolute(base) .. "/kladde/builds"
 end
 
 local function build_directory(options: Options): string
@@ -989,7 +989,7 @@ local function acquire_lock(build: string, output: string)
 		local holder = lock_holder(build)
 		if holder then
 			pcall(remove_tree, staging)
-			fail(("another mark2tex process (PID %s) is building %s"):format(holder, output))
+			fail(("another kladde process (PID %s) is building %s"):format(holder, output))
 		end
 		remove_tree(lock)
 	end
@@ -1081,11 +1081,11 @@ end
 local function stage_bibliography(build: string, options: Options): {string}
 	local resources: {string} = {}
 	for index, path in ipairs(options.bibliography_files) do
-		resources[index] = ("mark2tex-bibliography-%d.bib"):format(index)
+		resources[index] = ("kladde-bibliography-%d.bib"):format(index)
 		link_file(path, build .. "/" .. resources[index])
 	end
 	for name in lfs.dir(build) do
-		local index = tonumber(name:match("^mark2tex%-bibliography%-(%d+)%.bib$"))
+		local index = tonumber(name:match("^kladde%-bibliography%-(%d+)%.bib$"))
 		if index and index > #resources then remove_file(build .. "/" .. name) end
 	end
 	return resources
@@ -1098,7 +1098,7 @@ local function stage_builtin(build: string, options: Options, root: string, reso
 		local size = tonumber(options.font_size)
 		body = ("\\fontsize{%dpt}{%gpt}\\selectfont"):format(size, size * 1.5)
 	end
-	update_file(build .. "/common.tex", render(read_file(template_file(root, "mark2tex-common.tex")), { BODY = body }))
+	update_file(build .. "/common.tex", render(read_file(template_file(root, "kladde-common.tex")), { BODY = body }))
 
 	local footer = slides and SLIDE_FOOTER or ""
 	if options.no_footer then
@@ -1112,28 +1112,28 @@ local function stage_builtin(build: string, options: Options, root: string, reso
 		TOC = options.toc and "\\tableofcontents\\clearpage" or "",
 		TITLE = latex_text(options.title or ""), AUTHOR = latex_text(options.author), DATE = latex_text(options.date),
 		TITLEPAGE = options.title and (slides and "\\begin{frame}\\titlepage\\end{frame}" or "\\maketitle") or "",
-		FRAGMENT = "mark2tex-content", FOOTER = footer,
+		FRAGMENT = "kladde-content", FOOTER = footer,
 		NOTES = options.speaker_notes and "\\setbeameroption{show notes on second screen=right}" or "",
-		-- Without biblatex, \parencite (Mark2TeX's [@key]) falls back to \cite, so
+		-- Without biblatex, \parencite (Kladde's [@key]) falls back to \cite, so
 		-- the document still compiles and shows the citation as unresolved.
 		BIBLIOGRAPHY = #resources > 0 and bibliography_setup(options, resources)
 			or "\\ProvideDocumentCommand{\\parencite}{o m}{\\IfValueTF{#1}{\\cite[#1]{#2}}{\\cite{#2}}}",
 		PRINTBIBLIOGRAPHY = #resources == 0 and "" or (slides and PRINT_SLIDE_BIBLIOGRAPHY or PRINT_BIBLIOGRAPHY),
 	}
-	local template = read_file(template_file(root, slides and "mark2tex-slides.tex" or "mark2tex-article.tex"))
+	local template = read_file(template_file(root, slides and "kladde-slides.tex" or "kladde-article.tex"))
 	update_file(build .. "/document.tex", render(template, values))
-	remove_file(build .. "/mark2tex-template.tex")
+	remove_file(build .. "/kladde-template.tex")
 end
 
--- The template becomes document.tex through a symlink; mark2tex-template.tex
+-- The template becomes document.tex through a symlink; kladde-template.tex
 -- carries the CLI settings as \MarkTwoTeX... macros and \ifMarkTwoTeX... switches.
 local function stage_custom(build: string, options: Options, resources: {string})
 	local image_name = ""
 	for _, extension in ipairs({ "png", "jpg", "jpeg", "pdf" }) do
-		remove_file(build .. "/mark2tex-title-image." .. extension)
+		remove_file(build .. "/kladde-title-image." .. extension)
 	end
 	if options.title_image then
-		image_name = "mark2tex-title-image." .. extension_of(options.title_image)
+		image_name = "kladde-title-image." .. extension_of(options.title_image)
 		link_file(options.title_image, build .. "/" .. image_name)
 	end
 	local values: {{string}} = {
@@ -1141,7 +1141,7 @@ local function stage_custom(build: string, options: Options, resources: {string}
 		{ "Date", latex_text(options.date) }, { "Format", options.format }, { "Paper", options.paper },
 		{ "Language", options.language }, { "FontSize", options.font_size or "" },
 		{ "SlideLevel", options.slide_level or "2" }, { "TitleImage", image_name },
-		{ "Content", "\\input{mark2tex-content}" }, { "CitationStyle", options.citation_style },
+		{ "Content", "\\input{kladde-content}" }, { "CitationStyle", options.citation_style },
 		{ "BibliographySetup", #resources > 0 and bibliography_setup(options, resources) or "" },
 	}
 	local switches: {{string | boolean}} = {
@@ -1161,7 +1161,7 @@ local function stage_custom(build: string, options: Options, resources: {string}
 		if entry[2] then lines[#lines + 1] = "\\MarkTwoTeX" .. name .. "true" end
 	end
 	lines[#lines + 1] = "\\newcommand{\\MarkTwoTeXHideDozent}{}"
-	update_file(build .. "/mark2tex-template.tex", table.concat(lines, "\n") .. "\n")
+	update_file(build .. "/kladde-template.tex", table.concat(lines, "\n") .. "\n")
 	link_file(options.custom_template, build .. "/document.tex")
 	remove_file(build .. "/common.tex")
 end
@@ -1183,10 +1183,10 @@ local function stage(build: string, options: Options, root: string)
 	end
 	if options.instructor then config.audience = "instructor" end
 	if options.h1 then config.h1 = options.h1 end
-	update_file(build .. "/mark2tex-settings.lua",
+	update_file(build .. "/kladde-settings.lua",
 		"return " .. lua_literal({ source = options.source, config = config } as {string: any}) .. "\n")
-	update_file(build .. "/mark2tex-content-loader.lua", CONTENT_LOADER)
-	update_file(build .. "/mark2tex-content.tex", "\\directlua{dofile('mark2tex-content-loader.lua')}\n")
+	update_file(build .. "/kladde-content-loader.lua", CONTENT_LOADER)
+	update_file(build .. "/kladde-content.tex", "\\directlua{dofile('kladde-content-loader.lua')}\n")
 end
 
 -- latexmk runs in the build directory, so inherited relative entries are made
@@ -1276,7 +1276,7 @@ local function build_once(build: string, options: Options): integer
 	copy_log(build, options.log_file)
 	if status ~= 0 or not is_file(build .. "/document.pdf") then
 		if not options.verbose then print_log_tail(build) end
-		io.stderr:write("mark2tex: LaTeX compilation failed\n")
+		io.stderr:write("kladde: LaTeX compilation failed\n")
 		return 1
 	end
 	publish(build .. "/document.pdf", options.output)
@@ -1295,7 +1295,7 @@ local record Invocation
 	output: string
 	template: string
 end
-local INVOCATION = "mark2tex-invocation.lua"
+local INVOCATION = "kladde-invocation.lua"
 
 -- Replace this process with latexmk -pvc; the hooks below run after each pass.
 -- Before every LaTeX run, --hook-stage reads the front matter again, so a new
@@ -1312,7 +1312,7 @@ local function watch(build: string, options: Options, arguments: {string})
 		cwd = lfs.currentdir(), arguments = arguments, output = options.output,
 		template = options.custom_template or "",
 	} as {string: any}) .. "\n")
-	update_file(build .. "/mark2tex.latexmkrc", table.concat({
+	update_file(build .. "/kladde.latexmkrc", table.concat({
 		"$lualatex = " .. perl_string(hook("--hook-stage", build) .. " && lualatex %O %S") .. ";",
 		"$success_cmd = " .. perl_string(hook("--hook-success", build, options.output, options.log_file)) .. ";",
 		"$failure_cmd = " .. perl_string(hook("--hook-failure", build, options.log_file)) .. ";",
@@ -1322,7 +1322,7 @@ local function watch(build: string, options: Options, arguments: {string})
 	assert(lfs.chdir(build))
 	local command: {string} = {}
 	for _, part in ipairs(latexmk_command(options)) do command[#command + 1] = part end
-	for _, part in ipairs({ "-r", "mark2tex.latexmkrc", "-pvc", "-view=none" }) do command[#command + 1] = part end
+	for _, part in ipairs({ "-r", "kladde.latexmkrc", "-pvc", "-view=none" }) do command[#command + 1] = part end
 	if not options.verbose then command[#command + 1] = "-silent" end
 	command[#command + 1] = "-interaction=nonstopmode"
 	command[#command + 1] = "document.tex"
@@ -1342,7 +1342,7 @@ local function run_hook(arguments: {string}): integer
 		-- The output names the build directory, and the template's directory is
 		-- on the search path latexmk started with.
 		if options.output ~= saved.output or (options.custom_template or "") ~= saved.template then
-			fail("the output PDF or the template changed; restart mark2tex --watch to use it")
+			fail("the output PDF or the template changed; restart kladde --watch to use it")
 		end
 		stage(build, options, root)
 		return 0
@@ -1357,7 +1357,7 @@ local function run_hook(arguments: {string}): integer
 	elseif arguments[1] == "--hook-failure" and arguments[2] then
 		copy_log(arguments[2], arguments[3])
 		print_log_tail(arguments[2])
-		io.stderr:write("mark2tex: LaTeX compilation failed; waiting for changes\n")
+		io.stderr:write("kladde: LaTeX compilation failed; waiting for changes\n")
 		return 0
 	end
 	fail("invalid hook call")
@@ -1394,7 +1394,7 @@ local function run_variants(arguments: {string}, options: Options, root: string)
 	if options.watch then
 		-- A shell runs the watches and stops them all on Ctrl-C or SIGTERM. Its
 		-- background jobs ignore SIGINT, so the trap sends them SIGTERM, by PID:
-		-- kill 0 could reach whoever started mark2tex.
+		-- kill 0 could reach whoever started kladde.
 		local script_lines = { "pids=", "trap 'trap - INT TERM; kill $pids 2>/dev/null' INT TERM" }
 		for _, command in ipairs(commands) do
 			script_lines[#script_lines + 1] = command .. " </dev/null & pids=\"$pids $!\""
@@ -1461,7 +1461,7 @@ end
 
 local ok, result = pcall(main, arg as {string})
 if not ok then
-	io.stderr:write("mark2tex: ", tostring(result), "\n")
+	io.stderr:write("kladde: ", tostring(result), "\n")
 	os.exit(1)
 end
 os.exit(result as integer)

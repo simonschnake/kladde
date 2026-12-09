@@ -1,5 +1,5 @@
 % Im Repository ausführen:
-% mark2tex examples/cli/beispiel.md --format slides --template examples/cli/vorlesung.tex --title "Wärmekapazität"
+% kladde examples/cli/beispiel.md --format slides --template examples/cli/vorlesung.tex --title "Wärmekapazität"
 % Dieselbe Markdown-Datei ergibt mit --format handout und text.tex ein Handout.
 %
 % --slide-level 2     ## beginnt eine Folie (Vorgabe, zulässig: 1 bis 6).
@@ -9,13 +9,13 @@
 % Diese Optionen steuern die Markdown-Umwandlung in der CLI.
 
 \documentclass[aspectratio=169,t]{beamer}% Seitenverhältnis und Ausrichtung
-\input{mark2tex-template.tex}% Wird beim CLI-Aufruf erzeugt.
+\input{kladde-template.tex}% Wird beim CLI-Aufruf erzeugt.
 \usepackage[\MarkTwoTeXLanguage]{babel}% --language
-\ifMarkTwoTeXHasBibliography% --bibliography oder $MARK2TEX_BIBLIOGRAPHY
+\ifMarkTwoTeXHasBibliography% --bibliography oder $KLADDE_BIBLIOGRAPHY
   \MarkTwoTeXBibliographySetup
 \fi
 \usepackage{amsmath,tabularx,booktabs}
-\usepackage{mark2tex}
+\usepackage{kladde}
 \usetheme{default}% Hier kann ein anderes Beamer-Theme stehen.
 
 % Mit --instructor (auch --dozent) erscheinen die Inhalte.

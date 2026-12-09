@@ -1,9 +1,9 @@
--- End-to-end tests for the texlua CLI (mark2tex-cli.lua).
+-- End-to-end tests for the texlua CLI (kladde-cli.lua).
 --
 --   texlua tests/cli_texlua.lua [--group NAME] [COMMAND]
 --
--- COMMAND is the CLI to test, such as an installed mark2tex; by default the
--- checkout's mark2tex-cli.lua. Needs latexmk, LuaLaTeX and Poppler
+-- COMMAND is the CLI to test, such as an installed kladde; by default the
+-- checkout's kladde-cli.lua. Needs latexmk, LuaLaTeX and Poppler
 -- (pdftotext, pdfinfo, pdfimages), and a POSIX shell for the process checks.
 --
 -- The tests form groups that run in parallel, each in its own process with a
@@ -33,11 +33,11 @@ do
 		end
 	end
 end
-cli = cli or root .. "/mark2tex-cli.lua"
+cli = cli or root .. "/kladde-cli.lua"
 if cli:sub(1, 1) ~= "/" then cli = lfs.currentdir() .. "/" .. cli end
 
 -- A personal default bibliography must not change what the tests see.
-os.setenv("MARK2TEX_BIBLIOGRAPHY", nil)
+os.setenv("KLADDE_BIBLIOGRAPHY", nil)
 
 local function quote(value)
 	return "'" .. value:gsub("'", "'\\''") .. "'"
@@ -55,14 +55,14 @@ if not only then
 	local texlua = arg[-1] or "texlua"
 	-- Biber unpacks itself below TMPDIR on its first run, which takes seconds.
 	-- Do it once here, so the groups share a warm copy of their own.
-	local _, made = sh("mktemp -d " .. quote((os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/mark2tex-cli-biber.XXXXXX"))
+	local _, made = sh("mktemp -d " .. quote((os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/kladde-cli-biber.XXXXXX"))
 	local biber_tmp = made:gsub("%s+$", "")
 	sh("TMPDIR=" .. quote(biber_tmp) .. " biber --version >/dev/null 2>&1")
 	-- Open pipes rather than "&" jobs: a shell starts those with SIGINT
 	-- ignored, which the Ctrl-C test would inherit.
 	local pipes = {}
 	for _, name in ipairs(GROUPS) do
-		pipes[name] = assert(io.popen(("MARK2TEX_TEST_BIBER_TMP=%s %s %s --group %s %s 2>&1"):format(
+		pipes[name] = assert(io.popen(("KLADDE_TEST_BIBER_TMP=%s %s %s --group %s %s 2>&1"):format(
 			quote(biber_tmp), quote(texlua), quote(arg[0]), name, quote(cli))))
 	end
 	local passed, total, failed_groups = 0, 0, {}
@@ -101,13 +101,13 @@ local function exists(path)
 end
 
 local work = os.getenv("TMPDIR") or "/tmp"
-local status, output = sh("mktemp -d " .. quote(work:gsub("/$", "") .. "/mark2tex-cli-test.XXXXXX"))
+local status, output = sh("mktemp -d " .. quote(work:gsub("/$", "") .. "/kladde-cli-test.XXXXXX"))
 assert(status == 0, output)
 work = output:gsub("%s+$", "")
 -- XDG_CACHE_HOME also marks this group's processes for tex_processes().
 -- Biber unpacks itself below TMPDIR; a test TMPDIR keeps interrupted runs away
 -- from the user's copy. The group runner passes one it has already warmed.
-local tmp = os.getenv("MARK2TEX_TEST_BIBER_TMP")
+local tmp = os.getenv("KLADDE_TEST_BIBER_TMP")
 if not tmp then
 	tmp = work .. "/tmp"
 	assert(lfs.mkdir(tmp))
@@ -116,7 +116,7 @@ local marker = "XDG_CACHE_HOME=" .. work .. "/cache"
 local env = "cd " .. quote(work) .. " && XDG_CACHE_HOME=" .. quote(work .. "/cache")
 	.. " TMPDIR=" .. quote(tmp) .. " "
 
-local function mark2tex(arguments)
+local function kladde(arguments)
 	return sh(env .. quote(cli) .. " " .. arguments)
 end
 
@@ -173,7 +173,7 @@ group("basics")
 
 test("builds a PDF beside the source", function()
 	write(source, "# Notes\n\nFirst version with $x^2$.\n")
-	local code, out = mark2tex("notes.md --title 'Notes & more'")
+	local code, out = kladde("notes.md --title 'Notes & more'")
 	assert(code == 0, out)
 	assert(out:find(pdf, 1, true), "PDF path missing from output:\n" .. out)
 	local text = pdf_text(pdf)
@@ -182,14 +182,14 @@ test("builds a PDF beside the source", function()
 end)
 
 test("reuses an up-to-date build", function()
-	local code, out = mark2tex("notes.md --title 'Notes & more' --verbose")
+	local code, out = kladde("notes.md --title 'Notes & more' --verbose")
 	assert(code == 0, out)
 	assert(not out:find("Run number", 1, true), "LuaLaTeX ran again:\n" .. out)
 end)
 
 test("rebuilds after the source changes", function()
 	write(source, "# Notes\n\nSecond version.\n")
-	local code, out = mark2tex("notes.md --title 'Notes & more' --verbose")
+	local code, out = kladde("notes.md --title 'Notes & more' --verbose")
 	assert(code == 0, out)
 	assert(pdf_text(pdf):find("Second version", 1, true))
 	-- The regenerated fragment must not count as a changed input.
@@ -198,7 +198,7 @@ test("rebuilds after the source changes", function()
 end)
 
 test("builds slides into their own file", function()
-	local code, out = mark2tex("notes.md --format slides --instructor")
+	local code, out = kladde("notes.md --format slides --instructor")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/notes-slides-dozent.pdf"):find("Second version", 1, true))
 end)
@@ -206,7 +206,7 @@ end)
 test("keeps the previous PDF when LaTeX fails", function()
 	local before = pdf_text(pdf)
 	write(source, "# Notes\n\n$\\undefinedmacro$\n")
-	local code, out = mark2tex("notes.md --title 'Notes & more'")
+	local code, out = kladde("notes.md --title 'Notes & more'")
 	assert(code == 1, "expected exit code 1, got " .. tostring(code))
 	assert(out:find(":4: Undefined control seq", 1, true), "error with line number missing:\n" .. out)
 	assert(pdf_text(pdf) == before, "PDF changed after a failed build")
@@ -226,16 +226,16 @@ test("rejects invalid arguments", function()
 		"notes.md --bibliography refs.bib --no-bibliography", "notes.md --log-file notes.txt",
 		"notes.md --unknown", "notes.md other.md", "--hook-unknown",
 	}) do
-		local code, out = mark2tex(arguments)
+		local code, out = kladde(arguments)
 		assert(code == 2, arguments .. ": expected exit code 2, got " .. tostring(code) .. "\n" .. out)
 	end
 end)
 
 test("prints its version and usage", function()
-	local code, out = mark2tex("--version")
-	assert(code == 0 and out:match("^mark2tex %d+%.%d+%.%d+\n$"), out)
-	code, out = mark2tex("--help")
-	assert(code == 0 and out:find("usage: mark2tex SOURCE", 1, true), out)
+	local code, out = kladde("--version")
+	assert(code == 0 and out:match("^kladde %d+%.%d+%.%d+\n$"), out)
+	code, out = kladde("--help")
+	assert(code == 0 and out:find("usage: kladde SOURCE", 1, true), out)
 end)
 
 test("expands ~ and .. in paths", function()
@@ -249,8 +249,8 @@ end)
 test("runs through a chain of symbolic links", function()
 	assert(lfs.mkdir(work .. "/bin"))
 	assert(sh("ln -s " .. quote(cli) .. " " .. quote(work .. "/bin/first") .. " && ln -s first "
-		.. quote(work .. "/bin/mark2tex")) == 0)
-	local code, out = sh(env .. quote(work .. "/bin/mark2tex") .. " notes.md -o linked.pdf")
+		.. quote(work .. "/bin/kladde")) == 0)
+	local code, out = sh(env .. quote(work .. "/bin/kladde") .. " notes.md -o linked.pdf")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/linked.pdf"):find("Tilde path", 1, true))
 end)
@@ -259,22 +259,22 @@ end)
 test("finds the built-in templates through kpathsea", function()
 	local lonely = work .. "/lonely"
 	assert(lfs.mkdir(lonely))
-	assert(sh("cp " .. quote(root .. "/mark2tex-cli.lua") .. " " .. quote(lonely)) == 0)
-	local lonely_cli = quote(lonely .. "/mark2tex-cli.lua")
+	assert(sh("cp " .. quote(root .. "/kladde-cli.lua") .. " " .. quote(lonely)) == 0)
+	local lonely_cli = quote(lonely .. "/kladde-cli.lua")
 	local search = "TEXINPUTS=" .. quote(root .. "/templates:" .. root .. ":") .. " LUAINPUTS=" .. quote(root .. ":") .. " "
 	local code, out = sh(env .. search .. lonely_cli .. " notes.md -o lonely.pdf")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/lonely.pdf"):find("Tilde path", 1, true))
-	-- Reading front matter loads mark2tex.lua through kpathsea as well.
+	-- Reading front matter loads kladde.lua through kpathsea as well.
 	write(work .. "/lonely.md", "---\ntitle: Found the bundle\n---\n\nText.\n")
 	code, out = sh(env .. search .. lonely_cli .. " lonely.md -o lonely-front.pdf")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/lonely-front.pdf"):find("Found the bundle", 1, true))
 	-- Without them on the search path the build stops before LaTeX, unless a
 	-- TeX installation provides the package.
-	if sh("kpsewhich mark2tex-article.tex >/dev/null") ~= 0 then
+	if sh("kpsewhich kladde-article.tex >/dev/null") ~= 0 then
 		code, out = sh(env .. "TEXINPUTS= " .. lonely_cli .. " notes.md -o lonely.pdf")
-		assert(code == 2 and out:find("built-in template not found: mark2tex-", 1, true), out)
+		assert(code == 2 and out:find("built-in template not found: kladde-", 1, true), out)
 	end
 end)
 
@@ -282,17 +282,17 @@ test("keeps the previous PDF when it cannot be replaced", function()
 	local locked = work .. "/locked output"
 	assert(lfs.mkdir(locked))
 	local output = locked .. "/notes.pdf"
-	assert(mark2tex("notes.md -o " .. quote(output)) == 0)
+	assert(kladde("notes.md -o " .. quote(output)) == 0)
 	write(source, "# Notes\n\nUnpublished.\n")
 	assert(sh("chmod 555 " .. quote(locked)) == 0)
 	local writable = sh("test -w " .. quote(locked)) == 0 -- as root, chmod does not stop us
-	local code, out = mark2tex("notes.md -o " .. quote(output))
+	local code, out = kladde("notes.md -o " .. quote(output))
 	sh("chmod 755 " .. quote(locked))
 	if not writable then
-		assert(code == 1 and out:find("mark2tex: ", 1, true), "expected a failed publish:\n" .. out)
+		assert(code == 1 and out:find("kladde: ", 1, true), "expected a failed publish:\n" .. out)
 		assert(pdf_text(output):find("Tilde path", 1, true), "the previous PDF was lost")
 	end
-	code, out = mark2tex("notes.md -o " .. quote(output))
+	code, out = kladde("notes.md -o " .. quote(output))
 	assert(code == 0, out)
 	assert(pdf_text(output):find("Unpublished", 1, true))
 end)
@@ -400,7 +400,7 @@ write(lecture, LECTURE)
 write(lecture_dir .. "/images/sample.png", RED)
 
 local function lecture_build(arguments)
-	return mark2tex(quote(lecture) .. " --language english " .. arguments)
+	return kladde(quote(lecture) .. " --language english " .. arguments)
 end
 
 group("layout")
@@ -506,7 +506,7 @@ test("writes --log-file when LaTeX fails", function()
 	local broken = lecture_dir .. "/broken.md"
 	local log = work .. "/failure.log"
 	write(broken, LECTURE .. "\n\\UnknownCalibrationCommand\n")
-	local code, out = mark2tex(quote(broken) .. " --log-file " .. quote(log))
+	local code, out = kladde(quote(broken) .. " --log-file " .. quote(log))
 	assert(code == 1, out)
 	assert(out:find("Build files:", 1, true), out)
 	local file = assert(io.open(log, "rb"))
@@ -540,7 +540,7 @@ Second line.
 test("renders a CommonMark document with links and a linked image", function()
 	local commonmark = lecture_dir .. "/commonmark.md"
 	write(commonmark, COMMONMARK)
-	local code, out = mark2tex(quote(commonmark) .. " --language english")
+	local code, out = kladde(quote(commonmark) .. " --language english")
 	assert(code == 0, out)
 	local output = lecture_dir .. "/commonmark.pdf"
 	local text = pdf_text(output)
@@ -561,7 +561,7 @@ write(lecture_dir .. "/cited.md", "# Sources\n\nAs @turing1950 asked [@turing195
 write(lecture_dir .. "/plain.md", "# Plain\n\nNo citation here.\n")
 
 local function cited_build(file, arguments, environment)
-	local prefix = environment and ("MARK2TEX_BIBLIOGRAPHY=" .. quote(environment) .. " ") or ""
+	local prefix = environment and ("KLADDE_BIBLIOGRAPHY=" .. quote(environment) .. " ") or ""
 	return sh(env .. prefix .. quote(cli) .. " " .. quote(lecture_dir .. "/" .. file)
 		.. " --language english " .. arguments)
 end
@@ -609,9 +609,9 @@ assert(lfs.mkdir(layout_dir))
 local layout = layout_dir .. "/layout.tex"
 local LAYOUT = [[
 \documentclass[aspectratio=169]{beamer}
-\input{mark2tex-template.tex}
+\input{kladde-template.tex}
 \input{header.tex}
-\usepackage{mark2tex}
+\usepackage{kladde}
 \MarkTwoTeXBibliographySetup
 \MarkTwoTeXHideDozent
 \ifMarkTwoTeXSpeakerNotes
@@ -727,7 +727,7 @@ end)
 
 -- Build directories ----------------------------------------------------------
 
-local builds = work .. "/cache/mark2tex/builds"
+local builds = work .. "/cache/kladde/builds"
 
 local function build_dirs()
 	local found = {}
@@ -741,7 +741,7 @@ end
 -- The build directory whose marker names this output PDF.
 local function build_dir_for(output)
 	for _, path in ipairs(build_dirs()) do
-		local file = io.open(path .. "/mark2tex-build")
+		local file = io.open(path .. "/kladde-build")
 		local marker = file and file:read("a") or ""
 		if file then file:close() end
 		if marker:find(output, 1, true) then return path end
@@ -752,34 +752,34 @@ group("build-directories")
 
 test("keeps one build directory per output PDF", function()
 	write(source, "# Notes\n\nKeyed by output.\n")
-	assert(mark2tex("notes.md --title A") == 0)
+	assert(kladde("notes.md --title A") == 0)
 	local before = #build_dirs()
-	local code, out = mark2tex("notes.md --title B --verbose")
+	local code, out = kladde("notes.md --title B --verbose")
 	assert(code == 0, out)
 	assert(#build_dirs() == before, "a title change created another build directory")
 	assert(pdf_text(pdf):find("B", 1, true))
 end)
 
 test("takes over the lock of a dead process", function()
-	local lock = build_dir_for(pdf) .. "/mark2tex-lock"
+	local lock = build_dir_for(pdf) .. "/kladde-lock"
 	assert(lfs.mkdir(lock))
 	write(lock .. "/pid", "999999\n")
-	local code, out = mark2tex("notes.md")
+	local code, out = kladde("notes.md")
 	assert(code == 0, out)
 	assert(not exists(lock), "lock left behind after a build")
 	-- A removal cut short leaves the directory without its PID file.
 	assert(lfs.mkdir(lock))
-	code, out = mark2tex("notes.md")
+	code, out = kladde("notes.md")
 	assert(code == 0, out)
 	assert(not exists(lock), "lock left behind after a build")
 end)
 
 test("removes build directories whose source is gone", function()
 	write(work .. "/gone.md", "# Gone\n")
-	assert(mark2tex("gone.md") == 0)
+	assert(kladde("gone.md") == 0)
 	local gone = assert(build_dir_for(work .. "/gone.pdf"))
 	os.remove(work .. "/gone.md")
-	local code, out = mark2tex("notes.md --verbose")
+	local code, out = kladde("notes.md --verbose")
 	assert(code == 0, out)
 	assert(out:find("Removed unused build files for [^\n]*/gone%.md\n"), out)
 	assert(not exists(gone), "build directory of a deleted source survived")
@@ -787,26 +787,26 @@ end)
 
 test("removes build directories unused for 30 days", function()
 	write(work .. "/old.md", "# Old\n")
-	assert(mark2tex("old.md") == 0)
+	assert(kladde("old.md") == 0)
 	local old = assert(build_dir_for(work .. "/old.pdf"))
-	assert(sh("touch -t 202001010000 " .. quote(old .. "/mark2tex-build")) == 0)
-	assert(mark2tex("notes.md") == 0)
+	assert(sh("touch -t 202001010000 " .. quote(old .. "/kladde-build")) == 0)
+	assert(kladde("notes.md") == 0)
 	assert(not exists(old), "old build directory survived")
 end)
 
 test("keeps build directories locked by a running process", function()
 	write(work .. "/busy.md", "# Busy\n")
-	assert(mark2tex("busy.md") == 0)
+	assert(kladde("busy.md") == 0)
 	local busy = assert(build_dir_for(work .. "/busy.pdf"))
 	os.remove(work .. "/busy.md")
 	local _, pid = sh("sleep 60 >/dev/null 2>&1 & echo $!")
 	pid = pid:match("(%d+)%s*$")
-	assert(lfs.mkdir(busy .. "/mark2tex-lock"))
-	write(busy .. "/mark2tex-lock/pid", pid .. "\n")
+	assert(lfs.mkdir(busy .. "/kladde-lock"))
+	write(busy .. "/kladde-lock/pid", pid .. "\n")
 	local ok, err = pcall(function()
-		assert(mark2tex("notes.md") == 0)
+		assert(kladde("notes.md") == 0)
 		assert(exists(busy), "pruned a locked build directory")
-		local code, out = mark2tex("--clean-all")
+		local code, out = kladde("--clean-all")
 		assert(code == 0, out)
 		assert(out:find("1 in use were kept", 1, true), out)
 		assert(exists(busy), "--clean-all removed a locked build directory")
@@ -817,41 +817,41 @@ test("keeps build directories locked by a running process", function()
 end)
 
 test("--clean removes the build directory of one output", function()
-	assert(mark2tex("notes.md") == 0)
+	assert(kladde("notes.md") == 0)
 	local notes = assert(build_dir_for(pdf))
-	local code, out = mark2tex("--clean notes.md")
+	local code, out = kladde("--clean notes.md")
 	assert(code == 0, out)
 	assert(not exists(notes), "--clean left the build directory")
 	assert(exists(pdf), "--clean removed the PDF")
-	code, out = mark2tex("--clean notes.md")
+	code, out = kladde("--clean notes.md")
 	assert(code == 0 and out:find("No build files", 1, true), out)
 end)
 
 test("--clean-all removes every unused build directory", function()
-	local code, out = mark2tex("--clean-all")
+	local code, out = kladde("--clean-all")
 	assert(code == 0, out)
 	assert(#build_dirs() == 0, "build directories left: " .. table.concat(build_dirs(), ", "))
 end)
 
 group("updates")
 
-test("rebuilds after Mark2TeX itself changes", function()
+test("rebuilds after Kladde itself changes", function()
 	-- A copy of the checkout, so the test never edits the real files.
 	local checkout = work .. "/checkout"
 	assert(lfs.mkdir(checkout) and lfs.mkdir(checkout .. "/templates"))
-	local code, out = sh("cp -p " .. quote(root .. "/mark2tex-cli.lua") .. " " .. quote(root .. "/mark2tex.lua")
-		.. " " .. quote(root .. "/mark2tex.sty") .. " " .. quote(checkout) .. " && cp "
+	local code, out = sh("cp -p " .. quote(root .. "/kladde-cli.lua") .. " " .. quote(root .. "/kladde.lua")
+		.. " " .. quote(root .. "/kladde.sty") .. " " .. quote(checkout) .. " && cp "
 		.. quote(root) .. "/templates/*.tex " .. quote(checkout .. "/templates"))
 	assert(code == 0, out)
 	write(source, "# Notes\n\nUpdated tool.\n")
 	local function build()
-		return sh(env .. quote(checkout .. "/mark2tex-cli.lua") .. " notes.md -o copy.pdf --verbose")
+		return sh(env .. quote(checkout .. "/kladde-cli.lua") .. " notes.md -o copy.pdf --verbose")
 	end
 	code, out = build()
 	assert(code == 0, out)
 	code, out = build()
 	assert(code == 0 and not out:find("Run number", 1, true), "unchanged build ran LuaLaTeX:\n" .. out)
-	for _, file in ipairs({ "/mark2tex.lua", "/templates/mark2tex-common.tex" }) do
+	for _, file in ipairs({ "/kladde.lua", "/templates/kladde-common.tex" }) do
 		local handle = assert(io.open(checkout .. file, "ab"))
 		handle:write(file:find("%.lua$") and "\n-- changed\n" or "\n% changed\n")
 		handle:close()
@@ -905,7 +905,7 @@ test("Ctrl-C stops the whole build", function()
 	assert(not exists(pdf), "a PDF was published after Ctrl-C")
 	-- The interrupted run may not have recorded the source yet.
 	write(source, "# Notes\n\nAfter the interruption.\n")
-	local after_code, after_out = mark2tex("notes.md")
+	local after_code, after_out = kladde("notes.md")
 	assert(after_code == 0, "the build after Ctrl-C failed:\n" .. after_out)
 	assert(pdf_text(pdf):find("After the interruption", 1, true))
 end)
@@ -919,10 +919,10 @@ test("watch rebuilds on changes and survives errors", function()
 	local pid = out:match("(%d+)%s*$")
 	local ok, err = pcall(function()
 		assert(wait_for(function() return pdf_text(pdf):find("Watch one", 1, true) end, 60), "first build missing")
-		local busy_code, busy_out = mark2tex("notes.md")
-		assert(busy_code == 2 and busy_out:find("another mark2tex process", 1, true),
+		local busy_code, busy_out = kladde("notes.md")
+		assert(busy_code == 2 and busy_out:find("another kladde process", 1, true),
 			"second build of a watched output was not refused:\n" .. busy_out)
-		local clean_code, clean_out = mark2tex("--clean notes.md")
+		local clean_code, clean_out = kladde("--clean notes.md")
 		assert(clean_code == 2 and clean_out:find("in use by PID", 1, true), "--clean removed a watched build:\n" .. clean_out)
 		write(source, "# Notes\n\nWatch two.\n")
 		assert(wait_for(function() return pdf_text(pdf):find("Watch two", 1, true) end, 30), "change not picked up")
@@ -1008,11 +1008,11 @@ test("reports bad front matter and unused keys", function()
 		{ "---\ntemplate: missing.tex\n---\n", "template not found: " .. paper_dir .. "/missing.tex" },
 	}) do
 		write(bad, case[1] .. "\nText.\n")
-		local code, out = mark2tex(quote(bad))
+		local code, out = kladde(quote(bad))
 		assert(code == 2 and out:find(case[2], 1, true), case[1] .. ":\n" .. out)
 	end
 	write(bad, "---\ntitle: Fine\ntitel: typo\n---\n\nText.\n")
-	local code, out = mark2tex(quote(bad))
+	local code, out = kladde(quote(bad))
 	assert(code == 0 and out:find("front matter: key titel is not used", 1, true), out)
 end)
 
@@ -1037,7 +1037,7 @@ test("watch follows the front matter", function()
 			local file = io.open(work .. "/watch4.err")
 			local text = file and file:read("a") or ""
 			if file then file:close() end
-			return text:find("restart mark2tex --watch", 1, true)
+			return text:find("restart kladde --watch", 1, true)
 		end, 30), "no request to restart")
 	end)
 	sh("kill -TERM " .. pid)
@@ -1080,7 +1080,7 @@ local VARIANTS = { "-handout", "-handout-dozent", "-slides", "-slides-dozent" }
 
 test("builds every combination of formats and audiences", function()
 	write(course, COURSE)
-	local code, out = mark2tex(quote(course) .. " --language english")
+	local code, out = kladde(quote(course) .. " --language english")
 	assert(code == 0, out)
 	for _, suffix in ipairs(VARIANTS) do
 		local text = pdf_text(course_dir .. "/course" .. suffix .. ".pdf")
@@ -1094,14 +1094,14 @@ test("builds every combination of formats and audiences", function()
 end)
 
 test("takes formats and audiences from the command line", function()
-	local code, out = mark2tex(quote(course) .. " --language english --format text --format slides --audience student")
+	local code, out = kladde(quote(course) .. " --language english --format text --format slides --audience student")
 	assert(code == 0, out)
 	assert(exists(course_dir .. "/course.pdf") and out:find("(text, student)", 1, true), out)
-	code, out = mark2tex(quote(course) .. " --language english --format text,handout --instructor")
+	code, out = kladde(quote(course) .. " --language english --format text,handout --instructor")
 	assert(code == 0 and out:find("(handout, instructor)", 1, true), out)
 	assert(pdf_text(course_dir .. "/course-dozent.pdf"):find("Instructor only", 1, true))
 	-- One format and audience is a single build, with its strict checks.
-	code, out = mark2tex(quote(course) .. " --format slides --audience student --toc")
+	code, out = kladde(quote(course) .. " --format slides --audience student --toc")
 	assert(code == 2 and out:find("apply to text and handout", 1, true), out)
 	for _, case in ipairs({
 		{ "-o " .. quote(work .. "/one.pdf"), "-o names one PDF" },
@@ -1110,7 +1110,7 @@ test("takes formats and audiences from the command line", function()
 		{ "--audience teacher", "--audience expects one of student, instructor" },
 		{ "--format handout,poster", "--format expects one of text, handout, slides" },
 	}) do
-		code, out = mark2tex(quote(course) .. " " .. case[1])
+		code, out = kladde(quote(course) .. " " .. case[1])
 		assert(code == 2 and out:find(case[2], 1, true), case[1] .. ":\n" .. out)
 	end
 end)
@@ -1119,7 +1119,7 @@ test("reports a failing variant and builds the others", function()
 	local broken = course_dir .. "/broken.md"
 	-- \pause exists in Beamer only, so the handout fails.
 	write(broken, "---\nformat: [handout, slides]\n---\n\n## Slide\n\nFirst \\pause second.\n")
-	local code, out = mark2tex(quote(broken) .. " --language english")
+	local code, out = kladde(quote(broken) .. " --language english")
 	assert(code == 1, out)
 	assert(out:find("(handout, student)", 1, true) and out:find("LaTeX compilation failed", 1, true), out)
 	assert(exists(course_dir .. "/broken-slides.pdf"), out)
@@ -1127,7 +1127,7 @@ test("reports a failing variant and builds the others", function()
 end)
 
 test("cleans every variant", function()
-	local code, out = mark2tex("--clean " .. quote(course))
+	local code, out = kladde("--clean " .. quote(course))
 	assert(code == 0, out)
 	local _, removed = out:gsub("Removed ", "")
 	assert(removed == 4, out)
@@ -1175,9 +1175,9 @@ assert(lfs.mkdir(templates) and lfs.mkdir(house) and lfs.mkdir(style_dir))
 write(style_dir .. "/house-header.tex", "\\newcommand{\\HouseMark}{House layout}\n")
 write(house .. "/article.tex", [[
 \documentclass{article}
-\input{mark2tex-template.tex}
+\input{kladde-template.tex}
 \input{house-header.tex}
-\usepackage{mark2tex}
+\usepackage{kladde}
 \begin{document}
 \HouseMark: \MarkTwoTeXTitle\ by \MarkTwoTeXAuthor.
 \MarkTwoTeXContent
@@ -1193,7 +1193,7 @@ write(house .. "/template.yaml", table.concat({
 	"author: House Author",
 	"title: House Title",
 }, "\n") .. "\n")
-local with_templates = env .. "MARK2TEX_TEMPLATES=" .. quote(templates) .. " HOUSE_STYLE=" .. quote(style_dir) .. " "
+local with_templates = env .. "KLADDE_TEMPLATES=" .. quote(templates) .. " HOUSE_STYLE=" .. quote(style_dir) .. " "
 local function templated(arguments)
 	return sh(with_templates .. quote(cli) .. " " .. arguments)
 end
@@ -1227,7 +1227,7 @@ test("reports missing and incomplete standard templates", function()
 	assert(code == 2 and out:find("template nowhere not found", 1, true) and out:find(templates, 1, true), out)
 	code, out = templated("plain-housed.md --template house --format slides")
 	assert(code == 2 and out:find("template house has no slides layout", 1, true), out)
-	code, out = mark2tex("plain-housed.md --template " .. quote(style_dir))
+	code, out = kladde("plain-housed.md --template " .. quote(style_dir))
 	assert(code == 2 and out:find("template folder with a template.yaml", 1, true), out)
 	local broken = templates .. "/broken"
 	assert(lfs.mkdir(broken))
@@ -1246,8 +1246,8 @@ test("extends another standard template", function()
 	-- A wider variant replaces the text layout and keeps the rest of house.
 	local wide = templates .. "/wide"
 	assert(lfs.mkdir(wide))
-	write(wide .. "/article.tex", "\\documentclass{article}\n\\input{mark2tex-template.tex}\n\\input{house-header.tex}\n"
-		.. "\\usepackage{mark2tex}\n\\begin{document}\nWide layout with \\HouseMark: \\MarkTwoTeXTitle\\ by \\MarkTwoTeXAuthor.\n"
+	write(wide .. "/article.tex", "\\documentclass{article}\n\\input{kladde-template.tex}\n\\input{house-header.tex}\n"
+		.. "\\usepackage{kladde}\n\\begin{document}\nWide layout with \\HouseMark: \\MarkTwoTeXTitle\\ by \\MarkTwoTeXAuthor.\n"
 		.. "\\MarkTwoTeXContent\n\\end{document}\n")
 	write(wide .. "/template.yaml", "extends: house\ntext: article.tex\n")
 	write(work .. "/wide.md", "Wide text.\n")
@@ -1274,7 +1274,7 @@ end)
 test("lists the standard templates", function()
 	local code, out = templated("--templates")
 	assert(code == 0 and out:find("house%s+House style for tests"), out)
-	code, out = sh(env .. "MARK2TEX_TEMPLATES=" .. quote(work .. "/none") .. " XDG_CONFIG_HOME=" .. quote(work .. "/none")
+	code, out = sh(env .. "KLADDE_TEMPLATES=" .. quote(work .. "/none") .. " XDG_CONFIG_HOME=" .. quote(work .. "/none")
 		.. " " .. quote(cli) .. " --templates")
 	assert(code == 0 and out:find("No standard templates", 1, true), out)
 end)

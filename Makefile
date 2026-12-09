@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := dist
 
 LUA ?= lua
-PACKAGE ?= mark2tex
+PACKAGE ?= kladde
 VERSION ?= 0.2.0
 REVISION ?= 2
 DIST_DIR ?= dist
@@ -21,7 +21,7 @@ test:
 # make test runs a short fuzz pass; make fuzz runs a long one.
 TEST_FUZZ_SAMPLES ?= 2000
 
-# Line coverage of src/mark2tex/*.tl from the unit, golden and a short fuzz
+# Line coverage of src/kladde/*.tl from the unit, golden and a short fuzz
 # run; annotated listings land in tests/tmp/coverage/. Fails below COVERAGE_MIN.
 COVERAGE_MIN ?= 99.5
 coverage: teal-check
@@ -32,7 +32,7 @@ coverage: teal-check
 	$(TEXLUA) tests/coverage.lua report $(COVERAGE_MIN)
 
 # Line coverage of the CLI from its end-to-end suite. A texlua shim first in
-# PATH sends every run of mark2tex-cli.lua through tests/coverage.lua: the
+# PATH sends every run of kladde-cli.lua through tests/coverage.lua: the
 # shebang, the watch hooks and nested processes all find texlua there.
 COVERAGE_CLI_MIN ?= 98
 COVERAGE_BIN := $(CURDIR)/tests/tmp/coverage-bin
@@ -41,10 +41,10 @@ coverage-cli: teal-check
 	mkdir -p "$(COVERAGE_BIN)" "$(CURDIR)/tests/tmp/coverage-cli"; \
 	find "$(CURDIR)/tests/tmp/coverage-cli" -name '*.hits' -type f -exec rm -f {} +; \
 	{ echo '#!/bin/sh'; \
-	  echo 'case "$$1" in */mark2tex-cli.lua|*/mark2tex) exec "'"$$real"'" "$(CURDIR)/tests/coverage.lua" run "$$@";; esac'; \
+	  echo 'case "$$1" in */kladde-cli.lua|*/kladde) exec "'"$$real"'" "$(CURDIR)/tests/coverage.lua" run "$$@";; esac'; \
 	  echo 'exec "'"$$real"'" "$$@"'; } > "$(COVERAGE_BIN)/texlua"; \
 	chmod +x "$(COVERAGE_BIN)/texlua"; \
-	PATH="$(COVERAGE_BIN):$$PATH" MARK2TEX_COVERAGE_DIR="$(CURDIR)/tests/tmp/coverage-cli" \
+	PATH="$(COVERAGE_BIN):$$PATH" KLADDE_COVERAGE_DIR="$(CURDIR)/tests/tmp/coverage-cli" \
 		"$$real" tests/cli_texlua.lua; \
 	"$$real" tests/coverage.lua report-cli $(COVERAGE_CLI_MIN)
 
@@ -57,10 +57,10 @@ PARSER_DIFF_EXTRA ?=
 PARSER_DIFF_MODE ?=
 parser-diff: teal-check
 	@mkdir -p tests/tmp
-	@git show $(PARSER_BASE):mark2tex.lua > tests/tmp/parser-base.lua
+	@git show $(PARSER_BASE):kladde.lua > tests/tmp/parser-base.lua
 	@$(TEXLUA) tests/fuzz.lua --corpus tests/tmp/parser-diff-corpus 3000
 	@$(TEXLUA) tests/parser_diff.lua record tests/tmp/parser-base.lua tests/tmp/parser-base.record $(PARSER_DIFF_EXTRA)
-	@$(TEXLUA) tests/parser_diff.lua record mark2tex.lua tests/tmp/parser-new.record $(PARSER_DIFF_EXTRA)
+	@$(TEXLUA) tests/parser_diff.lua record kladde.lua tests/tmp/parser-new.record $(PARSER_DIFF_EXTRA)
 	@$(TEXLUA) tests/parser_diff.lua compare tests/tmp/parser-base.record tests/tmp/parser-new.record $(PARSER_DIFF_MODE)
 
 # Accept intended output changes into tests/golden/ (review the diff first).
@@ -93,10 +93,10 @@ TL := $(TEXLUA) $(TEAL_LOCAL)
 TEAL_PREREQUISITE := $(TEAL_LOCAL)
 endif
 endif
-TEAL_SOURCES := $(filter-out %.d.tl,$(wildcard src/mark2tex/*.tl))
-# The texlua CLI is compiled on its own, not bundled into mark2tex.lua, and
+TEAL_SOURCES := $(filter-out %.d.tl,$(wildcard src/kladde/*.tl))
+# The texlua CLI is compiled on its own, not bundled into kladde.lua, and
 # made an executable texlua script.
-CLI_SOURCE := src/cli/mark2tex-cli.tl
+CLI_SOURCE := src/cli/kladde-cli.tl
 cli_gen = $(TEAL_GEN) -o "$(TEAL_BUILD_DIR)/cli.lua" $(CLI_SOURCE) >/dev/null; \
 	{ printf '%s\n' '\#!/usr/bin/env texlua'; cat "$(TEAL_BUILD_DIR)/cli.lua"; } > "$(1)"
 # Compiler settings (include path, gen target) live in tlconfig.lua.
@@ -111,7 +111,7 @@ $(TEAL_LOCAL): scripts/bootstrap-teal.sh
 
 # Per-module Lua is an intermediate build product; only the bundle is committed.
 TEAL_BUILD_DIR := build/teal
-TEAL_MODULES := $(patsubst src/mark2tex/%.tl,$(TEAL_BUILD_DIR)/%.lua,$(TEAL_SOURCES))
+TEAL_MODULES := $(patsubst src/kladde/%.tl,$(TEAL_BUILD_DIR)/%.lua,$(TEAL_SOURCES))
 
 # $(call teal_bundle,output.lua): compile every Teal module into $(TEAL_BUILD_DIR)
 # and combine them into one bundle (see scripts/bundle.lua).
@@ -123,20 +123,20 @@ teal_bundle = mkdir -p $(TEAL_BUILD_DIR); \
 
 # Regenerate the committed bundle after changing a Teal source.
 teal-gen: teal-version
-	@set -e; $(call teal_bundle,mark2tex.lua); echo "Wrote mark2tex.lua"
-	@set -e; mkdir -p $(TEAL_BUILD_DIR); $(call cli_gen,mark2tex-cli.lua); chmod +x mark2tex-cli.lua; echo "Wrote mark2tex-cli.lua"
+	@set -e; $(call teal_bundle,kladde.lua); echo "Wrote kladde.lua"
+	@set -e; mkdir -p $(TEAL_BUILD_DIR); $(call cli_gen,kladde-cli.lua); chmod +x kladde-cli.lua; echo "Wrote kladde-cli.lua"
 
 # Fail when the committed bundle does not match the Teal sources.
 teal-check: teal-version
 	@set -e; $(call teal_bundle,$(TEAL_BUILD_DIR)/bundle-check.lua); \
-	if ! cmp -s mark2tex.lua "$(TEAL_BUILD_DIR)/bundle-check.lua"; then \
-		diff -u mark2tex.lua "$(TEAL_BUILD_DIR)/bundle-check.lua" | head -40; \
-		echo "mark2tex.lua is out of date; run 'make teal-gen'." >&2; exit 1; \
+	if ! cmp -s kladde.lua "$(TEAL_BUILD_DIR)/bundle-check.lua"; then \
+		diff -u kladde.lua "$(TEAL_BUILD_DIR)/bundle-check.lua" | head -40; \
+		echo "kladde.lua is out of date; run 'make teal-gen'." >&2; exit 1; \
 	fi; \
 	$(call cli_gen,$(TEAL_BUILD_DIR)/cli-check.lua); \
-	if ! cmp -s mark2tex-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua"; then \
-		diff -u mark2tex-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua" | head -40; \
-		echo "mark2tex-cli.lua is out of date; run 'make teal-gen'." >&2; exit 1; \
+	if ! cmp -s kladde-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua"; then \
+		diff -u kladde-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua" | head -40; \
+		echo "kladde-cli.lua is out of date; run 'make teal-gen'." >&2; exit 1; \
 	fi
 
 latex-smoke:
@@ -145,9 +145,9 @@ latex-smoke:
 	grep -Eq '^INPUT (\./)?content\.md$$' tests/latex-smoke/main.fls
 	grep -Eq '^INPUT (\./)?chapter\.md$$' tests/latex-smoke/main.fls
 	! grep -Eq '^INPUT (\./)?excluded\.md$$' tests/latex-smoke/main.fls
-	grep -Fq '\subsection{Smoke}' tests/latex-smoke/mark2tex-output/content_*.tex
-	grep -Fq '\textbf{single}' tests/latex-smoke/mark2tex-output/content_*.tex
-	grep -Fq '\textit{group}' tests/latex-smoke/mark2tex-output/content_*.tex
+	grep -Fq '\subsection{Smoke}' tests/latex-smoke/kladde-output/content_*.tex
+	grep -Fq '\textbf{single}' tests/latex-smoke/kladde-output/content_*.tex
+	grep -Fq '\textit{group}' tests/latex-smoke/kladde-output/content_*.tex
 	$(LUA) tests/check_links_pdf.lua
 	$(LUA) tests/check_footnotes.lua
 
@@ -167,19 +167,19 @@ lecture-handout lecture-slides lecture-blocks:
 cli-texlua:
 	$(TEXLUA) tests/cli_texlua.lua
 
-# Link the CLI from this checkout as $(BINDIR)/mark2tex. The script finds
-# mark2tex.sty, mark2tex.lua and templates/ beside its link target.
+# Link the CLI from this checkout as $(BINDIR)/kladde. The script finds
+# kladde.sty, kladde.lua and templates/ beside its link target.
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
-install-cli: mark2tex-cli.lua
+install-cli: kladde-cli.lua
 	@mkdir -p "$(BINDIR)"
-	@ln -sf "$(CURDIR)/mark2tex-cli.lua" "$(BINDIR)/mark2tex"
-	@echo "Linked $(BINDIR)/mark2tex -> $(CURDIR)/mark2tex-cli.lua"
+	@ln -sf "$(CURDIR)/kladde-cli.lua" "$(BINDIR)/kladde"
+	@echo "Linked $(BINDIR)/kladde -> $(CURDIR)/kladde-cli.lua"
 
 uninstall-cli:
-	@if [ -L "$(BINDIR)/mark2tex" ] && [ "$$(readlink "$(BINDIR)/mark2tex")" = "$(CURDIR)/mark2tex-cli.lua" ]; then \
-		rm "$(BINDIR)/mark2tex"; echo "Removed $(BINDIR)/mark2tex"; \
-	else echo "$(BINDIR)/mark2tex is not a link to this checkout; left alone."; fi
+	@if [ -L "$(BINDIR)/kladde" ] && [ "$$(readlink "$(BINDIR)/kladde")" = "$(CURDIR)/kladde-cli.lua" ]; then \
+		rm "$(BINDIR)/kladde"; echo "Removed $(BINDIR)/kladde"; \
+	else echo "$(BINDIR)/kladde is not a link to this checkout; left alone."; fi
 
 # Install the TeX Live archive into a TEXMFHOME under dist/ and run the CLI
 # tests against the installed command, outside this checkout's search paths.
@@ -189,10 +189,10 @@ cli-dist-check: $(DIST_ARCHIVE)
 	check="$(CLI_DIST_CHECK_DIR)"; \
 	mkdir -p "$$check/bin"; \
 	xz -dc "$(DIST_ARCHIVE)" | tar -C "$$check" -xf -; \
-	ln -sf "$$check/texmf-dist/scripts/mark2tex/mark2tex-cli.lua" "$$check/bin/mark2tex"; \
+	ln -sf "$$check/texmf-dist/scripts/kladde/kladde-cli.lua" "$$check/bin/kladde"; \
 	export TEXMFHOME="$$check/texmf-dist" TEXINPUTS= LUAINPUTS=; \
-	"$$check/bin/mark2tex" --version; \
-	$(TEXLUA) "$(CURDIR)/tests/cli_texlua.lua" "$$check/bin/mark2tex"
+	"$$check/bin/kladde" --version; \
+	$(TEXLUA) "$(CURDIR)/tests/cli_texlua.lua" "$$check/bin/kladde"
 
 dist: teal-check
 	$(MAKE) test
@@ -201,21 +201,21 @@ dist: teal-check
 overleaf-zip: $(OVERLEAF_ARCHIVE)
 
 
-$(DIST_ARCHIVE): mark2tex.sty mark2tex.lua mark2tex-cli.lua $(wildcard templates/*.tex) README.md LICENSE
-	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/mark2tex"
-	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/scripts/mark2tex"
-	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/mark2tex"
+$(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex) README.md LICENSE
+	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde"
+	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde"
+	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde"
 	@mkdir -p "$(DIST_BUILD_DIR)/tlpkg/tlpobj"
-	@cp mark2tex.sty "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/mark2tex/"
-	@cp mark2tex.lua mark2tex-cli.lua "$(DIST_BUILD_DIR)/texmf-dist/scripts/mark2tex/"
-	@cp templates/*.tex "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/mark2tex/"
-	@cp README.md LICENSE "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/mark2tex/"
+	@cp kladde.sty "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
+	@cp kladde.lua kladde-cli.lua "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde/"
+	@cp templates/*.tex "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
+	@cp README.md LICENSE "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde/"
 	@{ \
 		echo "name $(PACKAGE)"; \
 		echo "category Package"; \
 		echo "revision $(REVISION)"; \
 		echo "shortdesc Markdown-like fragments for LuaLaTeX documents"; \
-		echo "longdesc Mark2TeX reads Markdown-like .md files during LuaLaTeX compilation,"; \
+		echo "longdesc Kladde reads Markdown-like .md files during LuaLaTeX compilation,"; \
 		echo "longdesc converts the supported LaTeX-oriented subset to TeX, and inputs"; \
 		echo "longdesc the generated file back into the document."; \
 		echo "depend latex"; \
@@ -236,10 +236,10 @@ $(DIST_ARCHIVE): mark2tex.sty mark2tex.lua mark2tex-cli.lua $(wildcard templates
 	@COPYFILE_DISABLE=1 tar -C "$(DIST_BUILD_DIR)" -cf - texmf-dist tlpkg | xz -9e > "$(DIST_ARCHIVE)"
 	@echo "Built $(DIST_ARCHIVE)"
 
-$(OVERLEAF_ARCHIVE): mark2tex.sty mark2tex.lua README.md LICENSE
+$(OVERLEAF_ARCHIVE): kladde.sty kladde.lua README.md LICENSE
 	@mkdir -p "$(OVERLEAF_BUILD_DIR)"
-	@cp mark2tex.sty mark2tex.lua README.md LICENSE "$(OVERLEAF_BUILD_DIR)/"
-	@cd "$(OVERLEAF_BUILD_DIR)" && zip -qr "$(abspath $(OVERLEAF_ARCHIVE))" mark2tex.sty mark2tex.lua README.md LICENSE
+	@cp kladde.sty kladde.lua README.md LICENSE "$(OVERLEAF_BUILD_DIR)/"
+	@cd "$(OVERLEAF_BUILD_DIR)" && zip -qr "$(abspath $(OVERLEAF_ARCHIVE))" kladde.sty kladde.lua README.md LICENSE
 	@echo "Built $(OVERLEAF_ARCHIVE)"
 
 tlmgr-install-dry-run: dist

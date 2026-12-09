@@ -242,10 +242,10 @@ pythontex-files-*/
 # xcolor
 *.xcp
 
-## Mark2TeX generated files
-/mark2tex/
+## Kladde generated files
+/kladde/
 /tests/tmp/
-/tests/latex-smoke/mark2tex-output/
+/tests/latex-smoke/kladde-output/
 /tests/latex-smoke/*.aux
 /tests/latex-smoke/*.log
 /tests/latex-smoke/*.pdf
@@ -322,7 +322,7 @@ TSWLatexianTemp*
 # Local editor metadata
 .obsidian/
 
-/tests/lecture/mark2tex/
+/tests/lecture/kladde/
 /tests/lecture/fonts/
 /tests/lecture/tex-cache/
 /tests/latex-smoke/tex-cache/
@@ -334,4 +334,4 @@ TSWLatexianTemp*
 # Left behind by the former Python CLI; safe to delete
 *.egg-info/
 __pycache__/
-.mark2tex-cache/
+.kladde-cache/

@@ -4,7 +4,7 @@
 --   texlua tests/parser_diff.lua record BUNDLE OUTPUT [EXTRA_DIR]
 --   texlua tests/parser_diff.lua compare BASE NEW [tex | loose]
 --
--- record loads BUNDLE (any mark2tex.lua, e.g. one from git) and writes, for
+-- record loads BUNDLE (any kladde.lua, e.g. one from git) and writes, for
 -- every input, the raw block list in the classic, lecture and nested modes
 -- and the TeX output in the six golden profiles. The corpus: the golden
 -- inputs (examples/ and tests/), the CommonMark spec examples, the fuzz
@@ -78,13 +78,13 @@ end
 
 assert(mode == "record" and arg[2] and arg[3], "usage: parser_diff.lua record BUNDLE OUTPUT [EXTRA_DIR] | compare BASE NEW")
 dofile(arg[2])
-local parse_blocks = require("mark2tex.parse_blocks")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
-local core = require("mark2tex.core")
-local comments = require("mark2tex.comments")
-local ok_front, front_matter = pcall(require, "mark2tex.front_matter")
+local parse_blocks = require("kladde.parse_blocks")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local core = require("kladde.core")
+local comments = require("kladde.comments")
+local ok_front, front_matter = pcall(require, "kladde.front_matter")
 
 local VARIANTS = {
 	{ name = "default", config = {} },

@@ -1,12 +1,12 @@
 local lpeg = require("lpeg")
-local nodes = require("mark2tex.nodes")
-local math_parser = require("mark2tex.math")
-local links = require("mark2tex.links")
-local footnotes = require("mark2tex.footnotes")
-local placeholders = require("mark2tex.tokens")
-local spans = require("mark2tex.spans")
+local nodes = require("kladde.nodes")
+local math_parser = require("kladde.math")
+local links = require("kladde.links")
+local footnotes = require("kladde.footnotes")
+local placeholders = require("kladde.tokens")
+local spans = require("kladde.spans")
 
-local type diagnostics = require("mark2tex.diagnostics")
+local type diagnostics = require("kladde.diagnostics")
 local type Issue = diagnostics.Issue
 local type Inline = nodes.Inline
 

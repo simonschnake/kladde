@@ -1,7 +1,7 @@
-local nodes = require("mark2tex.nodes")
-local attributes = require("mark2tex.attributes")
-local type diagnostics = require("mark2tex.diagnostics")
-local type Config = require("mark2tex.default_config")
+local nodes = require("kladde.nodes")
+local attributes = require("kladde.attributes")
+local type diagnostics = require("kladde.diagnostics")
+local type Config = require("kladde.default_config")
 
 local type RawBlock = nodes.RawBlock
 local type Issue = diagnostics.Issue

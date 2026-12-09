@@ -1,15 +1,15 @@
-local mark2tex = require("mark2tex")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
-local files = require("mark2tex.fileutils")
+local kladde = require("kladde")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local files = require("kladde.fileutils")
 
 local source = "tests/lecture/lecture.md"
 
 local function render(markdown, profile, audience, options)
 	local config = options or {}
 	config.profile, config.slide_audience = profile, audience
-	config = assert(mark2tex.resolve_config(config))
+	config = assert(kladde.resolve_config(config))
 	local ast = parse(markdown, config)
 	return write(profile and lecture.structure(ast, config) or ast, config)
 end
@@ -147,7 +147,7 @@ Restricted
 ::::
 :::
 ]=]
-		local config = assert(mark2tex.resolve_config({ profile = "slides", audience = "instructor" }))
+		local config = assert(kladde.resolve_config({ profile = "slides", audience = "instructor" }))
 		local ast = parse(markdown, config, "lecture.md")
 		assertions.assertEquals(#ast.warnings, 2)
 		assertions.assertEquals(ast.warnings[1].category, "div-fence")
@@ -215,7 +215,7 @@ Still visible. <!-- dozent -->
 ---
 
 <!-- title: Old title -->
-<!-- mark2tex: slide-title="Legacy title" -->
+<!-- kladde: slide-title="Legacy title" -->
 
 Continuation.
 ]=]
@@ -375,13 +375,13 @@ Nächster Inhalt.
 	end
 
 	function test_lecture_output_paths_and_validation()
-		local classic = assert(mark2tex.get_output_path(source))
-		local slides = assert(mark2tex.get_output_path(source, { profile = "slides" }))
-		local handout = assert(mark2tex.get_output_path(source, { profile = "handout" }))
+		local classic = assert(kladde.get_output_path(source))
+		local slides = assert(kladde.get_output_path(source, { profile = "slides" }))
+		local handout = assert(kladde.get_output_path(source, { profile = "handout" }))
 		assertions.assertEquals(slides, (classic:gsub("%.tex$", "-slides-2.tex")))
-		assertions.assertEquals(assert(mark2tex.get_output_path(source, { profile = "slides", slide_audience = "dozent" })), (classic:gsub("%.tex$", "-slides-2-dozent.tex")))
-		assertions.assertEquals(mark2tex.get_output_path(source, { profile = "handout", slide_audience = "dozent" }), nil)
+		assertions.assertEquals(assert(kladde.get_output_path(source, { profile = "slides", slide_audience = "dozent" })), (classic:gsub("%.tex$", "-slides-2-dozent.tex")))
+		assertions.assertEquals(kladde.get_output_path(source, { profile = "handout", slide_audience = "dozent" }), nil)
 		assertions.assertEquals(handout, (classic:gsub("%.tex$", "-handout-2.tex")))
-		assertions.assertEquals(mark2tex.get_output_path(source, { profile = "slides", slide_level = 7 }), nil)
+		assertions.assertEquals(kladde.get_output_path(source, { profile = "slides", slide_level = 7 }), nil)
 	end
 end

@@ -59,6 +59,6 @@ Config.header = {
 Config.paren_citation = "parencite"
 Config.citation = "cite"
 
-Config.save_dir = "mark2tex"
+Config.save_dir = "kladde"
 
 return Config

@@ -1,10 +1,10 @@
 -- Edge cases and error paths that make coverage (tests/coverage.lua) showed
 -- no other test reaching.
 
-local core = require("mark2tex.core")
-local parse = require("mark2tex.parse")
-local fileutils = require("mark2tex.fileutils")
-local default_config = require("mark2tex.default_config")
+local core = require("kladde.core")
+local parse = require("kladde.parse")
+local fileutils = require("kladde.fileutils")
+local default_config = require("kladde.default_config")
 local lfs = require("lfs")
 local helpers = require("tests.helpers")
 

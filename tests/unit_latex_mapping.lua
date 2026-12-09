@@ -1,13 +1,13 @@
 -- The general mapping from Markdown attributes to LaTeX (LATEX-MAPPING.md):
 -- heading attributes are frame options, a div class is an environment, a span
 -- class is a command, on= is an overlay everywhere.
-local mark2tex = require("mark2tex")
-local parse = require("mark2tex.parse")
-local write = require("mark2tex.write")
-local lecture = require("mark2tex.lecture")
+local kladde = require("kladde")
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
 
 local function render(markdown, options)
-	local config = assert(mark2tex.resolve_config(options or {}))
+	local config = assert(kladde.resolve_config(options or {}))
 	local ast = parse(markdown, config)
 	return write(config.profile and lecture.structure(ast, config) or ast, config)
 end
@@ -82,10 +82,10 @@ return function(assertions)
 		local output = slides("## Title\n### Subsection\n\nText\n")
 		lacks(output, "\\framesubtitle")
 		has(output, "\\textbf{Subsection}")
-		local config, problem = mark2tex.resolve_config({ subtitles = "true" })
+		local config, problem = kladde.resolve_config({ subtitles = "true" })
 		assertions.assertEquals(config, nil)
 		assertions.assertEquals(problem, "subtitles requires the slides profile")
-		assertions.assertEquals(select(2, mark2tex.resolve_config({ profile = "slides", subtitles = "yes" })),
+		assertions.assertEquals(select(2, kladde.resolve_config({ profile = "slides", subtitles = "yes" })),
 			"subtitles must be true or false")
 	end
 
@@ -198,7 +198,7 @@ return function(assertions)
 	end
 
 	function test_arguments_on_a_visibility_div_warn()
-		local config = assert(mark2tex.resolve_config({ profile = "slides" }))
+		local config = assert(kladde.resolve_config({ profile = "slides" }))
 		local ast = parse("## S\n\n::: slides {x}\nText\n:::\n", config)
 		assertions.assertEquals(ast.warnings[1].message, "arguments after a div that is no LaTeX environment are ignored")
 		has(write(lecture.structure(ast, config), config), "Text")
@@ -217,7 +217,7 @@ return function(assertions)
 	end
 
 	function test_config_rejects_unknown_code()
-		local config, problem = mark2tex.resolve_config({ code = "minted" })
+		local config, problem = kladde.resolve_config({ code = "minted" })
 		assertions.assertEquals(config, nil)
 		assertions.assertEquals(problem, "code must be verbatim or listings")
 	end
