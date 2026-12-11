@@ -164,6 +164,8 @@ local function cell_length(list: {nodes.Any}): integer
 	return length
 end
 
+local COLUMN_LETTERS: {string: string} = { left = "l", default = "l", center = "c", right = "r" }
+
 -- The column specification of a tabulary (see write_table). A column whose
 -- cells are all short is l, c or r: it never wraps. The others are L, C or R:
 -- tabulary sets them at their natural width while the table fits the line
@@ -187,7 +189,8 @@ local function table_columns(ast: nodes.Table): string
 
 	local columns: {string} = {}
 	for index, align in ipairs(ast.alignments) do
-		columns[index] = (compact[index] and text_columns > 0) and align or align:upper()
+		local letter = COLUMN_LETTERS[align] or "l"
+		columns[index] = (compact[index] and text_columns > 0) and letter or letter:upper()
 	end
 	return "@{}" .. table.concat(columns) .. "@{}"
 end
@@ -258,7 +261,7 @@ local function write_header(ast: nodes.Header, out: Buffer, config: Config)
 	emit(out, "\n\\", config.header[level], "{")
 	walk_nodes(ast.content, out, config)
 	emit(out, "}")
-	if ast.id then emit(out, "\\label{", ast.id, "}") end
+	if ast.attr and ast.attr.id then emit(out, "\\label{", ast.attr.id, "}") end
 end
 
 -- Alignment is t unless the heading chose one; fragile when code needs it.
@@ -270,18 +273,31 @@ local function write_note(blocks: {Block}, config: Config): string
 	return (text:match("^%s*(.-)%s*$"))
 end
 
+-- The frame options a heading's attributes give: every class that selects
+-- nothing, then the key=value pairs (see LATEX-MAPPING.md).
+local function frame_options(attr: attributes.Attributes): {string}
+	local options: {string} = {}
+	for _, class in ipairs(attr and attr.classes or {}) do
+		if not attributes.visibility[class] then options[#options + 1] = class end
+	end
+	for _, pair in ipairs(attr and attr.pairs or {}) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
+	return options
+end
+
 local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Config)
+	local given = frame_options(ast.attr)
 	local options: {string} = {}
 	local aligned, fragile = false, false
-	for _, option in ipairs(ast.options or {}) do
+	for _, option in ipairs(given) do
 		if ALIGNMENTS[option] then aligned = true end
 		if option == "fragile" then fragile = true end
 	end
 	if not aligned then options[1] = "t" end
-	for _, option in ipairs(ast.options or {}) do options[#options + 1] = option end
+	for _, option in ipairs(given) do options[#options + 1] = option end
 	if not fragile and has_verbatim(ast.content) then options[#options + 1] = "fragile" end
-	if ast.id then options[#options + 1] = "label=" .. ast.id end
-	emit(out, "\n\\begin{frame}", attributes.overlay(ast.overlay), "[", table.concat(options, ","), "]\n")
+	local id = ast.attr and ast.attr.id
+	if id then options[#options + 1] = "label=" .. id end
+	emit(out, "\n\\begin{frame}", attributes.overlay(ast.attr and ast.attr.overlay), "[", table.concat(options, ","), "]\n")
 	if ast.title then
 		emit(out, "\\frametitle{")
 		walk_nodes(ast.title, out, config)
@@ -355,12 +371,10 @@ local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buf
 	end
 end
 
-local function write_image(ast: nodes.Image, out: Buffer)
-	emit(out, "\n\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
-end
-
-local function write_inline_image(ast: nodes.InlineImage, out: Buffer)
-	emit(out, "\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+-- An image block starts on a line of its own; an inline image does not.
+local function write_image(ast: nodes.Image | nodes.InlineImage, out: Buffer)
+	emit(out, ast is nodes.Image and "\n" or "", "\\adjustbox{", attributes.size_keys({ width = ast.width, height = ast.height }),
+		"max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_list(ast: nodes.List, out: Buffer, config: Config)
@@ -511,7 +525,7 @@ write_inline = function(node: Inline, out: Buffer, config: Config)
 	elseif node is nodes.Literal then write_literal(node, out)
 	elseif node is nodes.Other then walk_nodes(node.content, out, config)
 	elseif node is nodes.LineBreak then emit(out, "\\\\\n")
-	elseif node is nodes.InlineImage then write_inline_image(node, out)
+	elseif node is nodes.InlineImage then write_image(node, out)
 	elseif node is nodes.Span then write_span(node, out, config)
 	end
 end

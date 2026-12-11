@@ -336,7 +336,8 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 				-- The "!" was copied as a character of its own.
 				output[#output] = nil
 				local braces = source:match("^{([^}\n]*)}", match.finish + 1)
-				local size, problem: string, string
+				local size: attributes.Size
+				local problem: string
 				if braces then size, problem = attributes.image_size(braces) end
 				if problem then
 					local image_error: ImageError = { line = options.line_at and options.line_at(index - 1),

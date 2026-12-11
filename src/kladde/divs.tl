@@ -101,9 +101,17 @@ local function environment(text: string): string
 	return nil
 end
 
+-- Whether attributes select content for a format or audience.
+local function visibility_class(attr: attributes.Attributes): boolean
+	for _, class in ipairs(attr.classes) do
+		if attributes.visibility[class] then return true end
+	end
+	return false
+end
+
 local function has_fence(blocks: {RawBlock}): boolean
 	for _, block in ipairs(blocks) do
-		if block is nodes.DivFence or (block is nodes.RawHeader and block.classes and #block.classes > 0) then return true end
+		if block is nodes.DivFence or (block is nodes.RawHeader and block.attr and visibility_class(block.attr)) then return true end
 	end
 	return false
 end
@@ -202,7 +210,7 @@ function divs.select(
 		if block.type ~= "div_fence" then
 			if block is nodes.RawHeader and (not hidden_level or block.level <= hidden_level) then
 				hidden_level = nil
-				for _, class in ipairs(block.classes or {}) do
+				for _, class in ipairs(block.attr and block.attr.classes or {}) do
 					if enabled[class] == false then hidden_level = block.level end
 				end
 			end
@@ -312,7 +320,8 @@ function divs.select(
 							local parsed = attributes.parse(node.attributes:sub(2, -2))
 							local size, problem = attributes.size(parsed and parsed.pairs or {})
 							if problem then fail("figure " .. problem, node.line) end
-							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. (size or "") .. "max width=\\linewidth}")
+							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{"
+								.. (size and attributes.size_keys(size) or "") .. "max width=\\linewidth}")
 						elseif class == "caption" then
 							if not parent or parent.layout ~= "figure" or parent.caption then
 								fail("expected one caption in figure", node.line)

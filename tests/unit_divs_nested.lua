@@ -16,6 +16,14 @@ end
 local INSTRUCTOR = { audience = "instructor" }
 
 return function(luaunit)
+	-- Likewise an item of nothing but a heading for the other audience.
+	function test_an_item_of_a_hidden_heading_disappears()
+		luaunit.assertEquals(tex("- keep\n- # Hidden {.instructor}\n"), "\\begin{itemize}\n\\item keep\n\\end{itemize}")
+		luaunit.assertStrContains(tex("- keep\n- # Hidden {.instructor}\n", INSTRUCTOR), "Hidden")
+		-- A class that selects nothing keeps the item.
+		luaunit.assertStrContains(tex("- keep\n- # Shown {.note}\n"), "Shown")
+	end
+
 	-- An item of nothing but a hidden div goes, bullet and all.
 	function test_an_instructor_only_list_item_disappears_for_students()
 		local markdown = "- For everyone\n- ::: instructor\n  Instructor only\n  :::\n- Also for everyone\n"

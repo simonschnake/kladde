@@ -536,11 +536,13 @@ end
 
 local function table_alignment(separator: string): string
 	if separator:match("^:.*:$") then
-		return "c"
+		return "center"
 	elseif separator:match(":$") then
-		return "r"
+		return "right"
+	elseif separator:match("^:") then
+		return "left"
 	end
-	return "l"
+	return "default"
 end
 
 local raw_table_line = #((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1
@@ -605,12 +607,12 @@ local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
 grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0
 	* P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
 	function(_: string, position: integer, path: string, braces: string | integer): integer, RawBlock
-		local size = ""
+		local size: attribute_lists.Size = {}
 		if braces is string then
 			size = attribute_lists.image_size(braces)
 			if not size then return nil end
 		end
-		return position, { type = "image", path = path, size = size }
+		return position, { type = "image", path = path, width = size.width, height = size.height }
 	end)
 
 local lecture: Grammar = {}

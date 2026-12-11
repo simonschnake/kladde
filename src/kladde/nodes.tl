@@ -100,8 +100,9 @@ end
 -- An image inside text; standalone image lines are Image blocks.
 local record InlineImage is NodeBase where self.type == "inline_image"
 	path: string
-	-- adjustbox keys from {width=... height=...}, each ending in a comma, or "".
-	size: string
+	-- The size from {width=... height=...} as written (60%, 3cm), or nil.
+	width: string
+	height: string
 end
 
 local type Inline = Text | Bold | Italic | Strikethrough | Verbatim | LatexCmd
@@ -127,7 +128,8 @@ end
 local record Image is NodeBase where self.type == "image"
 	path: string
 	-- As for InlineImage.
-	size: string
+	width: string
+	height: string
 end
 
 local record SlideBreak is NodeBase where self.type == "slide_break"
@@ -155,12 +157,11 @@ end
 -- Raw blocks (before inline parsing)
 --------------------
 
+-- attr: the {#id .class key=value on=...} after the title, or nil. Visibility
+-- classes select the heading; at slide level the writer makes the others and
+-- the pairs frame options.
 local record RawHeader is NodeBase where self.type == "header"
-	id: string
-	classes: {string}
-	-- Frame options from the attributes: classes that select nothing, then key=value.
-	options: {string}
-	overlay: string
+	attr: attributes.Attributes
 	level: integer
 	content: string
 	indented: boolean
@@ -193,6 +194,7 @@ local record RawBlockquote is NodeBase where self.type == "blockquote"
 	blocks: {RawBlock}
 end
 
+-- alignments: "left", "center", "right" or "default", one per column.
 local record RawTable is NodeBase where self.type == "table"
 	headers: {string}
 	alignments: {string}
@@ -248,9 +250,7 @@ local record Paragraph is NodeBase where self.type == "paragraph"
 end
 
 local record Header is NodeBase where self.type == "header"
-	id: string
-	options: {string}
-	overlay: string
+	attr: attributes.Attributes
 	level: integer
 	content: {Inline}
 	indented: boolean
@@ -277,10 +277,9 @@ local record Table is NodeBase where self.type == "table"
 end
 
 -- Lecture structure (lecture.structure).
+-- attr: the attributes of the slide's heading (see RawHeader), or nil.
 local record SlideFrame is NodeBase where self.type == "slide_frame"
-	id: string
-	options: {string}
-	overlay: string
+	attr: attributes.Attributes
 	content: {Block}
 	title: {Inline}
 	subtitle: {Inline}
@@ -506,20 +505,7 @@ function nodes.header(level: integer, content: string): RawHeader
 	if not title or not title:find("%S") then return header end
 	local parsed = attributes.parse(text)
 	if not parsed then return header end
-	-- Visibility classes select the heading; all other classes and key=value
-	-- pairs are frame options for a heading at slide level.
-	local classes: {string} = {}
-	local options: {string} = {}
-	for _, class in ipairs(parsed.classes) do
-		if attributes.visibility[class] then
-			classes[#classes + 1] = class
-		else
-			options[#options + 1] = class
-		end
-	end
-	for _, pair in ipairs(parsed.pairs) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
-	header.content, header.id, header.classes = title, parsed.id, classes
-	header.options, header.overlay = options, parsed.overlay
+	header.content, header.attr = title, parsed
 	return header
 end
 
@@ -617,8 +603,8 @@ function nodes.line_break(): LineBreak
 	return { type = "line_break" }
 end
 
-function nodes.inline_image(path: string, size?: string): InlineImage
-	return { type = "inline_image", path = path, size = size or "" }
+function nodes.inline_image(path: string, size?: attributes.Size): InlineImage
+	return { type = "inline_image", path = path, width = size and size.width, height = size and size.height }
 end
 
 function nodes.literal(content: string): Literal

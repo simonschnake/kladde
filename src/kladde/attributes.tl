@@ -17,8 +17,15 @@ local record Attributes
 	overlay: string
 end
 
+-- An image or figure size as written: "60%" or a length such as "3cm".
+local record Size
+	width: string
+	height: string
+end
+
 local record attributes
 	type Attributes = Attributes
+	type Size = Size
 	visibility: {string: boolean}
 	reserved_divs: {string: boolean}
 end
@@ -81,47 +88,50 @@ end
 
 local length_units: {string: boolean} = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
 
--- A size value in Markdown as TeX: a length in one of length_units, or a
--- percentage of relative_to (60% is 0.6\linewidth). nil for anything else.
-local function size_value(value: string, relative_to: string): string
-	local number, unit = value:match("^(%d*%.?%d+)(%a*)$")
-	if not number then
-		number = value:match("^(%d*%.?%d+)%%$")
-		if not number then return nil end
-		local fraction = string.format("%.4f", tonumber(number) / 100):gsub("0+$", ""):gsub("%.$", "")
-		return fraction .. relative_to
-	end
-	if length_units[unit] then return value end
-	return nil
+-- Whether value is a size: a length in one of length_units or a percentage.
+local function is_size(value: string): boolean
+	local unit = value:match("^%d*%.?%d+(%a*)$")
+	if unit then return length_units[unit] == true end
+	return value:match("^%d*%.?%d+%%$") ~= nil
 end
 
 local size_hint = "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in"
 
--- The adjustbox keys for width= and height= (each optional), or nil and a
--- message naming the first value that is not a size. Percentages are of
--- \linewidth for a width and \textheight for a height. With both, the image
--- keeps its aspect ratio and fits inside them.
-function attributes.size(pairs_list: {{string}}): string, string
-	local width, height: string, string
+-- The width= and height= of pairs_list as written (each may be nil), or nil
+-- and a message naming the first value that is not a size.
+function attributes.size(pairs_list: {{string}}): Size, string
+	local size: Size = {}
 	for _, pair in ipairs(pairs_list) do
 		local key, value = pair[1], pair[2]
 		if key == "width" or key == "height" then
-			local tex = size_value(value, key == "width" and "\\linewidth" or "\\textheight")
-			if not tex then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
-			if key == "width" then width = tex else height = tex end
+			if not is_size(value) then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
+			if key == "width" then size.width = value else size.height = value end
 		end
 	end
+	return size
+end
+
+-- A size as adjustbox keys, each ending in a comma: percentages are of
+-- \linewidth for a width and \textheight for a height; with both, the
+-- image keeps its aspect ratio and fits inside them. LaTeX, used by the
+-- writer (and, until figures are typed nodes, by divs).
+function attributes.size_keys(size: Size): string
+	local function tex(value: string, relative_to: string): string
+		local percent = value:match("^(%d*%.?%d+)%%$")
+		if not percent then return value end
+		return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
+	end
 	local keys = ""
-	if width then keys = keys .. "width=" .. width .. "," end
-	if height then keys = keys .. "height=" .. height .. "," end
-	if width and height then keys = keys .. "keepaspectratio," end
+	if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
+	if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+	if size.width and size.height then keys = keys .. "keepaspectratio," end
 	return keys
 end
 
--- The size keys of an image's {...}, text being the part between the braces.
+-- The size of an image's {...}, text being the part between the braces.
 -- nil and nil when text is no attribute list (it stays text, as {x} does);
 -- nil and a message for attributes an image cannot take.
-function attributes.image_size(text: string): string, string
+function attributes.image_size(text: string): Size, string
 	local parsed = attributes.parse(text)
 	if not parsed then return nil, nil end
 	if parsed.id or #parsed.classes > 0 or parsed.overlay then
@@ -132,9 +142,9 @@ function attributes.image_size(text: string): string, string
 			return nil, "image attribute " .. pair[1] .. "= is not supported; only width= and height= are"
 		end
 	end
-	local keys, problem = attributes.size(parsed.pairs)
+	local size, problem = attributes.size(parsed.pairs)
 	if problem then return nil, "image attribute " .. problem end
-	return keys
+	return size
 end
 
 -- The overlay specification as Beamer writes it, or "".

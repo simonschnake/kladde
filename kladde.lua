@@ -23,7 +23,14 @@ package.preload["kladde.attributes"] = function(...)
 
 
 
+
+
+
+
+
+
 local attributes = {}
+
 
 
 
@@ -88,39 +95,42 @@ end
 local length_units = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
 
 
-
-local function size_value(value, relative_to)
-   local number, unit = value:match("^(%d*%.?%d+)(%a*)$")
-   if not number then
-      number = value:match("^(%d*%.?%d+)%%$")
-      if not number then return nil end
-      local fraction = string.format("%.4f", tonumber(number) / 100):gsub("0+$", ""):gsub("%.$", "")
-      return fraction .. relative_to
-   end
-   if length_units[unit] then return value end
-   return nil
+local function is_size(value)
+   local unit = value:match("^%d*%.?%d+(%a*)$")
+   if unit then return length_units[unit] == true end
+   return value:match("^%d*%.?%d+%%$") ~= nil
 end
 
 local size_hint = "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in"
 
 
 
-
-
 function attributes.size(pairs_list)
-   local width, height
+   local size = {}
    for _, pair in ipairs(pairs_list) do
       local key, value = pair[1], pair[2]
       if key == "width" or key == "height" then
-         local tex = size_value(value, key == "width" and "\\linewidth" or "\\textheight")
-         if not tex then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
-         if key == "width" then width = tex else height = tex end
+         if not is_size(value) then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
+         if key == "width" then size.width = value else size.height = value end
       end
    end
+   return size
+end
+
+
+
+
+
+function attributes.size_keys(size)
+   local function tex(value, relative_to)
+      local percent = value:match("^(%d*%.?%d+)%%$")
+      if not percent then return value end
+      return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
+   end
    local keys = ""
-   if width then keys = keys .. "width=" .. width .. "," end
-   if height then keys = keys .. "height=" .. height .. "," end
-   if width and height then keys = keys .. "keepaspectratio," end
+   if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
+   if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+   if size.width and size.height then keys = keys .. "keepaspectratio," end
    return keys
 end
 
@@ -138,9 +148,9 @@ function attributes.image_size(text)
          return nil, "image attribute " .. pair[1] .. "= is not supported; only width= and height= are"
       end
    end
-   local keys, problem = attributes.size(parsed.pairs)
+   local size, problem = attributes.size(parsed.pairs)
    if problem then return nil, "image attribute " .. problem end
-   return keys
+   return size
 end
 
 
@@ -1012,9 +1022,17 @@ local function environment(text)
    return nil
 end
 
+
+local function visibility_class(attr)
+   for _, class in ipairs(attr.classes) do
+      if attributes.visibility[class] then return true end
+   end
+   return false
+end
+
 local function has_fence(blocks)
    for _, block in ipairs(blocks) do
-      if block.type == "div_fence" or (block.type == "header" and block.classes and #block.classes > 0) then return true end
+      if block.type == "div_fence" or (block.type == "header" and block.attr and visibility_class(block.attr)) then return true end
    end
    return false
 end
@@ -1113,7 +1131,7 @@ line = at_line, column = 1, }
       if block.type ~= "div_fence" then
          if block.type == "header" and (not hidden_level or block.level <= hidden_level) then
             hidden_level = nil
-            for _, class in ipairs(block.classes or {}) do
+            for _, class in ipairs(block.attr and block.attr.classes or {}) do
                if enabled[class] == false then hidden_level = block.level end
             end
          end
@@ -1223,7 +1241,8 @@ line = at_line, column = 1, }
                      local parsed = attributes.parse(node.attributes:sub(2, -2))
                      local size, problem = attributes.size(parsed and parsed.pairs or {})
                      if problem then fail("figure " .. problem, node.line) end
-                     tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. (size or "") .. "max width=\\linewidth}")
+                     tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" ..
+                     (size and attributes.size_keys(size) or "") .. "max width=\\linewidth}")
                   elseif class == "caption" then
                      if not parent or parent.layout ~= "figure" or parent.caption then
                         fail("expected one caption in figure", node.line)
@@ -1824,6 +1843,7 @@ local comments = require("kladde.comments")
 
 
 
+
 local lecture = {}
 
 local function slide_paragraph()
@@ -1875,12 +1895,12 @@ end
 function lecture.structure(ast, config)
    local output = { comments = ast.comments }
    local body = {}
-   local title_id
    local title = nil
    local subtitle = nil
    local subtitle_id = nil
-   local options = nil
-   local overlay = nil
+
+
+   local frame_attr = nil
    local has_content, pending_pause = false, false
 
    local footer = nil
@@ -1896,13 +1916,13 @@ function lecture.structure(ast, config)
             output[#output + 1] = annotations
          end
       elseif title or has_content then
-         local frame = { type = "slide_frame", content = body, title = title, id = title_id,
-subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = overlay, footer = footer, notes = notes, }
+         local frame = { type = "slide_frame", content = body, title = title, attr = frame_attr,
+subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, }
          nodes.source_lines[frame] = title_line or (body[1] and nodes.source_lines[body[1]])
          output[#output + 1] = frame
       end
-      body, title, title_id, footer, notes, title_line = {}, nil, nil, nil, {}, nil
-      subtitle, subtitle_id, options, overlay = nil, nil, nil, nil
+      body, title, frame_attr, footer, notes, title_line = {}, nil, nil, nil, {}, nil
+      subtitle, subtitle_id = nil, nil
       has_content, pending_pause, section_only = false, false, false
    end
 
@@ -1926,14 +1946,15 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
          notes[#notes + 1] = node.content
       elseif node.type == "header" and not node.indented and node.level <= config.slide_level then
          finish()
-         title, title_id, title_line = node.content, node.id, nodes.source_lines[node]
+         title, title_line = node.content, nodes.source_lines[node]
          if handout then output[#output + 1] = node end
          section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
-         if not section_only then options, overlay = node.options, node.overlay end
+         frame_attr = node.attr
+         if section_only and node.attr then frame_attr = { id = node.attr.id, classes = {}, pairs = {} } end
       elseif config.subtitles and not handout and node.type == "header" and not node.indented and node.level == config.slide_level + 1 and
          title and not section_only and not subtitle and not has_content then
 
-         subtitle, subtitle_id = node.content, node.id
+         subtitle, subtitle_id = node.content, node.attr and node.attr.id
       elseif node.type == "slide_break" then
          finish()
          if handout then output[#output + 1] = slide_paragraph() end
@@ -1957,7 +1978,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
          end
          local block = node
          if node.type == "header" then
-            local subheading = { type = "slide_subheading", id = node.id, content = node.content }
+            local subheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
             nodes.source_lines[subheading] = nodes.source_lines[node]
             block = subheading
          end
@@ -2314,7 +2335,8 @@ function links.protect(source, parse_label, options)
 
             output[#output] = nil
             local braces = source:match("^{([^}\n]*)}", match.finish + 1)
-            local size, problem
+            local size
+            local problem
             if braces then size, problem = attributes.image_size(braces) end
             if problem then
                local image_error = { line = options.line_at and options.line_at(index - 1),
@@ -3157,7 +3179,6 @@ local attributes = require("kladde.attributes")
 
 
 
-
 local nodes = {}
 
 
@@ -3341,20 +3362,7 @@ function nodes.header(level, content)
    if not title or not title:find("%S") then return header end
    local parsed = attributes.parse(text)
    if not parsed then return header end
-
-
-   local classes = {}
-   local options = {}
-   for _, class in ipairs(parsed.classes) do
-      if attributes.visibility[class] then
-         classes[#classes + 1] = class
-      else
-         options[#options + 1] = class
-      end
-   end
-   for _, pair in ipairs(parsed.pairs) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
-   header.content, header.id, header.classes = title, parsed.id, classes
-   header.options, header.overlay = options, parsed.overlay
+   header.content, header.attr = title, parsed
    return header
 end
 
@@ -3453,7 +3461,7 @@ function nodes.line_break()
 end
 
 function nodes.inline_image(path, size)
-   return { type = "inline_image", path = path, size = size or "" }
+   return { type = "inline_image", path = path, width = size and size.width, height = size and size.height }
 end
 
 function nodes.literal(content)
@@ -3706,7 +3714,7 @@ add_inline_nodes = function(ast, warnings, context, disabled)
                }
             end
             for index = #alignments + 1, #cells do
-               alignments[index] = "l"
+               alignments[index] = "default"
             end
          end
          local function parse_row(row)
@@ -3738,8 +3746,8 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          local parsed = { type = "table", headers = headers, alignments = alignments, rows = rows }
          block = parsed
       elseif element.type == "header" then
-         local parsed = { type = "header", level = element.level, indented = element.indented, id = element.id,
-options = element.options, overlay = element.overlay, content = parse_content(element.content, nodes.source_lines[element], nil, true), }
+         local parsed = { type = "header", level = element.level, indented = element.indented, attr = element.attr,
+content = parse_content(element.content, nodes.source_lines[element], nil, true), }
          block = parsed
       elseif element.type == "list" then
          local items = {}
@@ -4443,11 +4451,13 @@ end
 
 local function table_alignment(separator)
    if separator:match("^:.*:$") then
-      return "c"
+      return "center"
    elseif separator:match(":$") then
-      return "r"
+      return "right"
+   elseif separator:match("^:") then
+      return "left"
    end
-   return "l"
+   return "default"
 end
 
 local raw_table_line = #((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1
@@ -4512,12 +4522,12 @@ local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
 grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0 *
 P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
 function(_, position, path, braces)
-   local size = ""
+   local size = {}
    if type(braces) == "string" then
       size = attribute_lists.image_size(braces)
       if not size then return nil end
    end
-   return position, { type = "image", path = path, size = size }
+   return position, { type = "image", path = path, width = size.width, height = size.height }
 end)
 
 local lecture = {}
@@ -5567,6 +5577,8 @@ local function cell_length(list)
    return length
 end
 
+local COLUMN_LETTERS = { left = "l", default = "l", center = "c", right = "r" }
+
 
 
 
@@ -5590,7 +5602,8 @@ local function table_columns(ast)
 
    local columns = {}
    for index, align in ipairs(ast.alignments) do
-      columns[index] = (compact[index] and text_columns > 0) and align or align:upper()
+      local letter = COLUMN_LETTERS[align] or "l"
+      columns[index] = (compact[index] and text_columns > 0) and letter or letter:upper()
    end
    return "@{}" .. table.concat(columns) .. "@{}"
 end
@@ -5661,7 +5674,7 @@ local function write_header(ast, out, config)
    emit(out, "\n\\", config.header[level], "{")
    walk_nodes(ast.content, out, config)
    emit(out, "}")
-   if ast.id then emit(out, "\\label{", ast.id, "}") end
+   if ast.attr and ast.attr.id then emit(out, "\\label{", ast.attr.id, "}") end
 end
 
 
@@ -5673,18 +5686,31 @@ local function write_note(blocks, config)
    return (text:match("^%s*(.-)%s*$"))
 end
 
+
+
+local function frame_options(attr)
+   local options = {}
+   for _, class in ipairs(attr and attr.classes or {}) do
+      if not attributes.visibility[class] then options[#options + 1] = class end
+   end
+   for _, pair in ipairs(attr and attr.pairs or {}) do options[#options + 1] = pair[1] .. "=" .. pair[2] end
+   return options
+end
+
 local function write_slide_frame(ast, out, config)
+   local given = frame_options(ast.attr)
    local options = {}
    local aligned, fragile = false, false
-   for _, option in ipairs(ast.options or {}) do
+   for _, option in ipairs(given) do
       if ALIGNMENTS[option] then aligned = true end
       if option == "fragile" then fragile = true end
    end
    if not aligned then options[1] = "t" end
-   for _, option in ipairs(ast.options or {}) do options[#options + 1] = option end
+   for _, option in ipairs(given) do options[#options + 1] = option end
    if not fragile and has_verbatim(ast.content) then options[#options + 1] = "fragile" end
-   if ast.id then options[#options + 1] = "label=" .. ast.id end
-   emit(out, "\n\\begin{frame}", attributes.overlay(ast.overlay), "[", table.concat(options, ","), "]\n")
+   local id = ast.attr and ast.attr.id
+   if id then options[#options + 1] = "label=" .. id end
+   emit(out, "\n\\begin{frame}", attributes.overlay(ast.attr and ast.attr.overlay), "[", table.concat(options, ","), "]\n")
    if ast.title then
       emit(out, "\\frametitle{")
       walk_nodes(ast.title, out, config)
@@ -5758,12 +5784,10 @@ local function write_lecture_annotations(ast, out, config)
    end
 end
 
-local function write_image(ast, out)
-   emit(out, "\n\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
-end
 
-local function write_inline_image(ast, out)
-   emit(out, "\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+local function write_image(ast, out)
+   emit(out, ast.type == "image" and "\n" or "", "\\adjustbox{", attributes.size_keys({ width = ast.width, height = ast.height }),
+   "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_list(ast, out, config)
@@ -5914,7 +5938,7 @@ write_inline = function(node, out, config)
    elseif node.type == "literal" then write_literal(node, out)
    elseif node.type == "other" then walk_nodes(node.content, out, config)
    elseif node.type == "line_break" then emit(out, "\\\\\n")
-   elseif node.type == "inline_image" then write_inline_image(node, out)
+   elseif node.type == "inline_image" then write_image(node, out)
    elseif node.type == "span" then write_span(node, out, config)
    end
 end

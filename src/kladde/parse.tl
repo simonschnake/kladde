@@ -125,7 +125,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 					}
 				end
 				for index = #alignments + 1, #cells do
-					alignments[index] = "l"
+					alignments[index] = "default"
 				end
 			end
 			local function parse_row(row: {string}): {{Inline}}
@@ -157,8 +157,8 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			local parsed: nodes.Table = { type = "table", headers = headers, alignments = alignments, rows = rows }
 			block = parsed
 		elseif element is nodes.RawHeader then
-			local parsed: nodes.Header = { type = "header", level = element.level, indented = element.indented, id = element.id,
-				options = element.options, overlay = element.overlay, content = parse_content(element.content, nodes.source_lines[element], nil, true) }
+			local parsed: nodes.Header = { type = "header", level = element.level, indented = element.indented, attr = element.attr,
+				content = parse_content(element.content, nodes.source_lines[element], nil, true) }
 			block = parsed
 		elseif element is nodes.RawList then
 			local items: {nodes.ListItem} = {}
