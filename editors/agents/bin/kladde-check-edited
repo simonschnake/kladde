@@ -47,7 +47,8 @@ case $1 in
 		file=$(sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 \
 			| sed 's|\\/|/|g; s|\\\\|\\|g')
 		{ [ -n "$file" ] && is_markdown "$file" && [ -f "$file" ]; } || exit 0
-		output=$(check "$file")
+		# Standard error too: a broken .kladde file is reported there.
+		output=$(check "$file" 2>&1)
 		if [ -n "$output" ]; then
 			printf 'kladde --check %s:\n%s\n' "$file" "$output" >&2
 			exit 2
