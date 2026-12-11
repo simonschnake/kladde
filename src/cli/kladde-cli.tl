@@ -11,6 +11,15 @@
 
 local lfs = require("lfs")
 local type FrontMatter = require("kladde.front_matter")
+-- The parser's kladde.lint (not required as a type: kladde.core declares
+-- its own kpse global).
+local type LintDiagnostic = record
+	severity: string
+end
+local type Lint = record
+	check: function(source: string, source_id: string): {LintDiagnostic}
+	format: function(diagnostic: LintDiagnostic, path: string): string
+end
 
 local VERSION = "0.2.0"
 
@@ -131,6 +140,7 @@ local USAGE = [[
 usage: kladde SOURCE [options]
        kladde --clean SOURCE [-o FILE | --format ... --instructor]
        kladde --clean-all
+       kladde --check SOURCE|- [--stdin-name NAME]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
 $XDG_CACHE_HOME/kladde (default ~/.cache/kladde), one directory per
@@ -202,6 +212,10 @@ options:
   --clean                  remove the build directory for this output
   --clean-all              remove every build directory not in use
   --templates              list the standard templates
+  --check SOURCE|-         print the parser's warnings and errors as
+                           FILE:LINE:COLUMN: error|warning: [category] text,
+                           build nothing; exit 1 on an error. - reads
+                           standard input; --stdin-name NAME names it
   --version                print the version
   -h, --help               print this help
 ]]
@@ -614,7 +628,7 @@ local FRONT_MATTER: {string: {string}} = {
 
 -- The parser's front matter module, from the Kladde bundle beside the
 -- script or in the TeX tree, so the CLI reads blocks exactly as \mdinput does.
-local function front_matter_module(root: string): FrontMatter
+local function load_bundle(root: string)
 	local bundle = root .. "/kladde.lua"
 	if not is_file(bundle) then
 		kpse.set_program_name("luatex")
@@ -622,7 +636,58 @@ local function front_matter_module(root: string): FrontMatter
 		if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
 	end
 	dofile(bundle)
+end
+
+local function front_matter_module(root: string): FrontMatter
+	load_bundle(root)
 	return require("kladde.front_matter")
+end
+
+-- kladde --check SOURCE: print the parser's warnings and the error that
+-- would stop a conversion, one per line, without building anything. SOURCE
+-- - reads standard input; --stdin-name names it in the output. The status
+-- is 1 when there is an error.
+local function check(arguments: {string}, root: string): integer
+	local source, name: string, string
+	local index = 2
+	while index <= #arguments do
+		local argument = arguments[index]
+		local value = argument:match("^%-%-stdin%-name=(.*)$")
+		if argument == "--stdin-name" then
+			index = index + 1
+			name = arguments[index]
+			if not name then fail("--stdin-name expects a value") end
+		elseif value then
+			name = value
+		elseif argument:sub(1, 1) == "-" and argument ~= "-" then
+			fail("unknown option for --check: " .. argument)
+		elseif source then
+			fail("expected one source file, got " .. source .. " and " .. argument)
+		else
+			source = argument
+		end
+		index = index + 1
+	end
+	if not source then fail("--check expects a source file or -") end
+	local content: string
+	if source == "-" then
+		content = io.read("a")
+		name = name or "-"
+	else
+		local file = io.open(source, "rb")
+		if not file then fail("source file not found: " .. source) end
+		content = file:read("a")
+		file:close()
+		name = name or source
+	end
+	load_bundle(root)
+	local lint = (require as function(string): any)("kladde.lint") as Lint
+	local status = 0
+	for _, diagnostic in ipairs(lint.check(content, name)) do
+		io.write(lint.format(diagnostic, name), "\n")
+		if diagnostic.severity == "error" then status = 1 end
+	end
+	return status
 end
 
 -- A --template value that names a standard template, not a file or folder.
@@ -1435,6 +1500,7 @@ local function main(arguments: {string}): integer
 	math.randomseed(os.time())
 	local root = script_directory()
 	if arguments[1] == "--templates" and #arguments == 1 then return list_templates(root) end
+	if arguments[1] == "--check" then return check(arguments, root) end
 	local options = prepare(arguments, root)
 	if options.clean_all then return clean_all() end
 	if options.variants then return run_variants(arguments, options, root) end

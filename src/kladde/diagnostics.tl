@@ -150,6 +150,18 @@ local function environment_warnings(scanned: string, source: string, warnings: {
 	end
 end
 
+-- A warning as a sentence: its own message, or one made from its fields.
+function diagnostics.describe(issue: ParserIssue): string
+	if issue.message then return issue.message end
+	local subject = issue.identifier and ("footnote " .. issue.identifier)
+		or issue.delimiter and ("delimiter " .. issue.delimiter) or ("environment " .. issue.environment)
+	if issue.kind == "mismatched" then
+		subject = subject .. " (expected \\end{" .. issue.expected_end .. "}, found \\end{" .. issue.actual_end .. "})"
+	end
+	local action = issue.kind == "duplicate" and "; first definition used" or "; kept literal"
+	return issue.kind .. " " .. subject .. action
+end
+
 function diagnostics.collect(source: string): {Warning}
 	local warnings: {Warning} = {}
 	local scanned = links.mask_destinations(mask_code(source))

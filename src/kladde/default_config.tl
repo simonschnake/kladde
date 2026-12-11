@@ -46,6 +46,8 @@ local record Config
 	standalone_learning_blocks: boolean
 	document_id: string
 	verbose: boolean
+	-- Record div errors as issues of kind "error" and go on (kladde --check).
+	collect_errors: boolean
 end
 
 Config.header = {

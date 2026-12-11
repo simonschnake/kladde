@@ -340,6 +340,7 @@ local default_config = require("kladde.default_config")
 
 
 local parse = require("kladde.parse")
+local diagnostics = require("kladde.diagnostics")
 local write = require("kladde.write")
 local lecture = require("kladde.lecture")
 local fu = require("kladde.fileutils")
@@ -529,17 +530,7 @@ function core.convert(input_path, cfg)
    if not ok then return nil, ast end
    for _, warning in ipairs(ast.warnings or {}) do
       local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
-      if warning.message then
-         io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
-      else
-         local subject = warning.identifier and ("footnote " .. warning.identifier) or
-         warning.delimiter and ("delimiter " .. warning.delimiter) or ("environment " .. warning.environment)
-         if warning.kind == "mismatched" then
-            subject = subject .. " (expected \\end{" .. warning.expected_end .. "}, found \\end{" .. warning.actual_end .. "})"
-         end
-         local action = warning.kind == "duplicate" and "; first definition used" or "; kept literal"
-         io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
-      end
+      io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
    end
    if config.profile then ast = lecture.structure(ast, config) end
    local tex = write(ast, config)
@@ -565,6 +556,8 @@ package.preload["kladde.default_config"] = function(...)
 
 
 local Config = {}
+
+
 
 
 
@@ -812,6 +805,18 @@ local function environment_warnings(scanned, source, warnings)
    end
 end
 
+
+function diagnostics.describe(issue)
+   if issue.message then return issue.message end
+   local subject = issue.identifier and ("footnote " .. issue.identifier) or
+   issue.delimiter and ("delimiter " .. issue.delimiter) or ("environment " .. issue.environment)
+   if issue.kind == "mismatched" then
+      subject = subject .. " (expected \\end{" .. issue.expected_end .. "}, found \\end{" .. issue.actual_end .. "})"
+   end
+   local action = issue.kind == "duplicate" and "; first definition used" or "; kept literal"
+   return issue.kind .. " " .. subject .. action
+end
+
 function diagnostics.collect(source)
    local warnings = {}
    local scanned = links.mask_destinations(mask_code(source))
@@ -992,7 +997,15 @@ line = at_line, column = at_column, }
       warnings[#warnings + 1] = warning
    end
 
+
+
    local function fail(message, at_line)
+      if config and config.collect_errors then
+         local issue = { category = "div-fence", kind = "error", message = message,
+line = at_line, column = 1, }
+         warnings[#warnings + 1] = issue
+         return
+      end
       error((source_id or "Markdown") .. ":" .. at_line .. ": " .. message, 0)
    end
 
@@ -1037,7 +1050,10 @@ line = at_line, column = at_column, }
          end
          previous_fence_end = node.ending
          if node.attributes == "" then
-            if not parent then fail("unexpected div closing fence", node.line) end
+            if not parent then
+               fail("unexpected div closing fence", node.line)
+               goto continue
+            end
             if parent.length ~= node.length then
                warn("expected " .. parent.length .. " closing colons, found " .. node.length, node.line, node.column)
             end
@@ -1116,22 +1132,28 @@ line = at_line, column = at_column, }
                      local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
                      if slides then tex("\\begin{columns}" .. arguments) end
                   elseif class == "column" then
-                     if not parent or not parent.columns then fail("column requires columns", node.line) end
-                     node.layout = class
-                     local marker = tex("\\par")
-                     if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
-                     table.insert(parent.columns, marker)
+                     if not parent or not parent.columns then
+                        fail("column requires columns", node.line)
+                     else
+                        node.layout = class
+                        local marker = tex("\\par")
+                        if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
+                        table.insert(parent.columns, marker)
+                     end
                   elseif class == "figure" then
                      node.layout = class
                      local parsed = attributes.parse(node.attributes:sub(2, -2))
                      local size, problem = attributes.size(parsed and parsed.pairs or {})
                      if problem then fail("figure " .. problem, node.line) end
-                     tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. size .. "max width=\\linewidth}")
+                     tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. (size or "") .. "max width=\\linewidth}")
                   elseif class == "caption" then
-                     if not parent or parent.layout ~= "figure" or parent.caption then fail("expected one caption in figure", node.line) end
-                     parent.caption = true
-                     tex("\\end{adjustbox}\\par")
-                     node.visible = not slides
+                     if not parent or parent.layout ~= "figure" or parent.caption then
+                        fail("expected one caption in figure", node.line)
+                     else
+                        parent.caption = true
+                        tex("\\end{adjustbox}\\par")
+                        node.visible = not slides
+                     end
                   end
                end
                local name = nil
@@ -1154,9 +1176,12 @@ overlay = slides and overlay(node.attributes) or nil, arguments = arguments, tit
             stack[#stack + 1] = node
          end
       end
+      ::continue::
    end
-   local unclosed = stack[#stack]
-   if unclosed then fail("unclosed div fence (" .. unclosed.attributes .. ")", unclosed.line) end
+   for index = #stack, 1, -1 do
+      fail("unclosed div fence (" .. stack[index].attributes .. ")", stack[index].line)
+      if not (config and config.collect_errors) then break end
+   end
    return output
 end
 
@@ -2157,6 +2182,186 @@ links.protected_end = protected_end
 
 return links
 ]], "@src/kladde/links.tl"))(...)
+end
+
+package.preload["kladde.lint"] = function(...)
+	return assert(load([[
+
+
+
+
+
+
+
+
+
+local parse = require("kladde.parse")
+local write = require("kladde.write")
+local lecture = require("kladde.lecture")
+local core = require("kladde.core")
+local diagnostics = require("kladde.diagnostics")
+local front_matter = require("kladde.front_matter")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local lint = {}
+
+
+
+
+local FORMATS = { text = true, handout = true, slides = true }
+
+local function list(value)
+   if type(value) == "string" then return { value } end
+   if type(value) == "table" then return value end
+   return {}
+end
+
+
+
+
+local function variants(source, metadata)
+   local formats = {}
+   for _, format in ipairs(list(metadata and metadata.format)) do
+      if FORMATS[format] then formats[#formats + 1] = format end
+   end
+   if #formats == 0 then formats = { "text" } end
+   local audiences = { "student" }
+   if source:find("instructor", 1, true) or source:find("student", 1, true) then
+      audiences[2] = "instructor"
+   end
+   local result = {}
+   for _, format in ipairs(formats) do
+      for _, audience in ipairs(audiences) do
+         local config = { audience = audience, collect_errors = true }
+         if format ~= "text" then
+            config.profile = format
+            config.slide_level = metadata and metadata["slide-level"]
+            if format == "slides" then config.h1 = metadata and metadata.h1 end
+         end
+         result[#result + 1] = config
+      end
+   end
+   return result
+end
+
+
+local function from_error(text, source_id)
+   local message = text
+   local prefix = source_id .. ":"
+   if text:sub(1, #prefix) == prefix then message = text:sub(#prefix + 1) end
+   local line, rest = message:match("^(%d+):%s*(.*)$")
+   if line then message = rest else message = message:gsub("^%s+", "") end
+   local category = "error"
+   local named, after = message:match("^(front matter): (.*)$")
+   if named then category, message = "front-matter", after end
+   return { line = math.tointeger(tonumber(line)) or 1, column = 1, severity = "error",
+category = category, message = message, }
+end
+
+
+local function locate(source, text, nth)
+   local position = 0
+   for _ = 1, nth do
+      position = source:find(text, position + 1, true)
+      if not position then return nil end
+   end
+   local prefix = source:sub(1, position - 1)
+   local _, newlines = prefix:gsub("\n", "")
+   return newlines + 1, position - ((prefix:match(".*()\n")) or 0)
+end
+
+
+local function position_of(source, warning)
+   if warning.line then return warning.line, warning.column or 1 end
+   if warning.category == "footnote" and warning.identifier and warning.identifier ~= "inline" then
+      local reference = "[^" .. warning.identifier .. "]"
+      if warning.kind == "duplicate" then
+         local line = locate(source, "\n" .. reference .. ":", 2)
+         if line then return line + 1, 1 end
+      end
+      local line, column = locate(source, reference, 1)
+      if line then return line, column end
+   elseif warning.category == "link" and warning.message then
+      local label = warning.message:match("%[(.-)%]")
+      local line = label and locate(source, "[" .. label .. "]:", 1)
+      if line then return line, 1 end
+   end
+   return 1, 1
+end
+
+function lint.check(source, source_id)
+   source_id = source_id or "Markdown"
+   local metadata = front_matter.split((source:gsub("\r\n", "\n")))
+   local result = {}
+   local seen = {}
+   local function add(diagnostic)
+      local key = table.concat({ tostring(diagnostic.line), tostring(diagnostic.column),
+diagnostic.severity, diagnostic.category, diagnostic.message, }, "\0")
+      if seen[key] then return end
+      seen[key] = true
+      result[#result + 1] = diagnostic
+   end
+
+   for _, overrides in ipairs(variants(source, metadata)) do
+      local config, config_error = core.resolve_config(overrides)
+      if not config then
+         add({ line = 1, column = 1, severity = "error", category = "front-matter", message = config_error })
+         config = core.resolve_config({ audience = overrides.audience, collect_errors = true })
+      end
+      local ok, document = pcall(parse, source, config, source_id)
+      if not ok then
+         add(from_error(tostring(document), source_id))
+      else
+         local failed = false
+         for _, warning in ipairs(document.warnings or {}) do
+            local line, column = position_of(source, warning)
+            failed = failed or warning.kind == "error"
+            add({ line = line, column = column,
+severity = warning.kind == "error" and "error" or "warning",
+category = warning.category, message = diagnostics.describe(warning), })
+         end
+
+
+         if not failed then
+            local written, failure = pcall(function()
+               if config.profile then document = lecture.structure(document, config) end
+               return write(document, config)
+            end)
+            if not written then add(from_error(tostring(failure), source_id)) end
+         end
+      end
+   end
+
+   table.sort(result, function(a, b)
+      if a.line ~= b.line then return a.line < b.line end
+      if a.column ~= b.column then return a.column < b.column end
+
+      if a.severity ~= b.severity then return a.severity == "error" end
+      return a.message < b.message
+   end)
+   return result
+end
+
+
+function lint.format(diagnostic, path)
+   return string.format("%s:%d:%d: %s: [%s] %s", path, diagnostic.line, diagnostic.column,
+   diagnostic.severity, diagnostic.category, (diagnostic.message:gsub("\n", " ")))
+end
+
+return lint
+]], "@src/kladde/lint.tl"))(...)
 end
 
 package.preload["kladde.math"] = function(...)

@@ -13,6 +13,7 @@ end
 global kpse: Kpse
 
 local parse = require("kladde.parse")
+local diagnostics = require("kladde.diagnostics")
 local write = require("kladde.write")
 local lecture = require "kladde.lecture"
 local fu = require "kladde.fileutils"
@@ -202,17 +203,7 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 	if not ok then return nil, ast as string end
 	for _, warning in ipairs(ast.warnings or {}) do
 		local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
-		if warning.message then
-			io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.message .. "\n")
-		else
-			local subject = warning.identifier and ("footnote " .. warning.identifier)
-				or warning.delimiter and ("delimiter " .. warning.delimiter) or ("environment " .. warning.environment)
-			if warning.kind == "mismatched" then
-				subject = subject .. " (expected \\end{" .. warning.expected_end .. "}, found \\end{" .. warning.actual_end .. "})"
-			end
-			local action = warning.kind == "duplicate" and "; first definition used" or "; kept literal"
-			io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. warning.kind .. " " .. subject .. action .. "\n")
-		end
+		io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
 	end
 	if config.profile then ast = lecture.structure(ast, config) end
 	local tex = write(ast, config)

@@ -164,7 +164,15 @@ function divs.select(
 		warnings[#warnings + 1] = warning
 	end
 
+	-- With config.collect_errors (kladde --check) an error is recorded like a
+	-- warning and selection goes on, so the problems after it show too.
 	local function fail(message: string, at_line: integer)
+		if config and config.collect_errors then
+			local issue: Warning = { category = "div-fence", kind = "error", message = message,
+				line = at_line, column = 1 }
+			warnings[#warnings + 1] = issue
+			return
+		end
 		error((source_id or "Markdown") .. ":" .. at_line .. ": " .. message, 0)
 	end
 
@@ -209,7 +217,10 @@ function divs.select(
 			end
 			previous_fence_end = node.ending
 			if node.attributes == "" then
-				if not parent then fail("unexpected div closing fence", node.line) end
+				if not parent then
+					fail("unexpected div closing fence", node.line)
+					goto continue
+				end
 				if parent.length ~= node.length then
 					warn("expected " .. parent.length .. " closing colons, found " .. node.length, node.line, node.column)
 				end
@@ -288,22 +299,28 @@ function divs.select(
 							local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
 							if slides then tex("\\begin{columns}" .. arguments) end
 						elseif class == "column" then
-							if not parent or not parent.columns then fail("column requires columns", node.line) end
-							node.layout = class
-							local marker = tex("\\par")
-							if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
-							table.insert(parent.columns, marker)
+							if not parent or not parent.columns then
+								fail("column requires columns", node.line)
+							else
+								node.layout = class
+								local marker = tex("\\par")
+								if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
+								table.insert(parent.columns, marker)
+							end
 						elseif class == "figure" then
 							node.layout = class
 							local parsed = attributes.parse(node.attributes:sub(2, -2))
 							local size, problem = attributes.size(parsed and parsed.pairs or {})
 							if problem then fail("figure " .. problem, node.line) end
-							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. size .. "max width=\\linewidth}")
+							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. (size or "") .. "max width=\\linewidth}")
 						elseif class == "caption" then
-							if not parent or parent.layout ~= "figure" or parent.caption then fail("expected one caption in figure", node.line) end
-							parent.caption = true
-							tex("\\end{adjustbox}\\par")
-							node.visible = not slides
+							if not parent or parent.layout ~= "figure" or parent.caption then
+								fail("expected one caption in figure", node.line)
+							else
+								parent.caption = true
+								tex("\\end{adjustbox}\\par")
+								node.visible = not slides
+							end
 						end
 					end
 					local name: string = nil
@@ -326,9 +343,12 @@ function divs.select(
 				stack[#stack + 1] = node
 			end
 		end
+		::continue::
 	end
-	local unclosed = stack[#stack]
-	if unclosed then fail("unclosed div fence (" .. unclosed.attributes .. ")", unclosed.line) end
+	for index = #stack, 1, -1 do
+		fail("unclosed div fence (" .. stack[index].attributes .. ")", stack[index].line)
+		if not (config and config.collect_errors) then break end
+	end
 	return output
 end
 

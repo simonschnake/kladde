@@ -238,6 +238,27 @@ test("prints its version and usage", function()
 	assert(code == 0 and out:find("usage: kladde SOURCE", 1, true), out)
 end)
 
+test("checks a source without building it", function()
+	write(work .. "/check.md", "# Check\n\nMath $$x\n")
+	local code, out = kladde("--check check.md")
+	assert(code == 0 and out == "check.md:3:6: warning: [math-delimiter] unclosed delimiter $$; kept literal\n", out)
+	assert(not exists(work .. "/check.pdf"))
+	code, out = kladde("--check - --stdin-name buffer.md < check.md")
+	assert(code == 0 and out:match("^buffer%.md:3:6: "), out)
+	code, out = kladde("--check --stdin-name=buffer.md - < check.md")
+	assert(code == 0 and out:match("^buffer%.md:3:6: "), out)
+	write(work .. "/broken.md", "::: note\nText\n")
+	code, out = kladde("--check broken.md")
+	assert(code == 1 and out == "broken.md:1:1: error: [div-fence] unclosed div fence (note)\n", out)
+	code, out = sh("printf 'Clean.\\n' | " .. env .. quote(cli) .. " --check -")
+	assert(code == 0 and out == "", out)
+	for _, arguments in ipairs({ "--check", "--check missing.md", "--check a.md b.md", "--check --verbose a.md",
+		"--check - --stdin-name" }) do
+		code, out = kladde(arguments)
+		assert(code == 2, arguments .. ": expected exit code 2, got " .. tostring(code) .. "\n" .. out)
+	end
+end)
+
 test("expands ~ and .. in paths", function()
 	write(source, "# Notes\n\nTilde path.\n")
 	local code, out = sh(env .. "HOME=" .. quote(work) .. " " .. quote(cli) .. " '~/missing/../notes.md' -o '~/tilde.pdf'")

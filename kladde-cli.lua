@@ -13,6 +13,15 @@
 local lfs = require("lfs")
 
 
+
+
+
+
+
+
+
+
+
 local VERSION = "0.2.0"
 
 
@@ -132,6 +141,7 @@ local USAGE = [[
 usage: kladde SOURCE [options]
        kladde --clean SOURCE [-o FILE | --format ... --instructor]
        kladde --clean-all
+       kladde --check SOURCE|- [--stdin-name NAME]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
 $XDG_CACHE_HOME/kladde (default ~/.cache/kladde), one directory per
@@ -203,6 +213,10 @@ options:
   --clean                  remove the build directory for this output
   --clean-all              remove every build directory not in use
   --templates              list the standard templates
+  --check SOURCE|-         print the parser's warnings and errors as
+                           FILE:LINE:COLUMN: error|warning: [category] text,
+                           build nothing; exit 1 on an error. - reads
+                           standard input; --stdin-name NAME names it
   --version                print the version
   -h, --help               print this help
 ]]
@@ -615,7 +629,7 @@ local FRONT_MATTER = {
 
 
 
-local function front_matter_module(root)
+local function load_bundle(root)
    local bundle = root .. "/kladde.lua"
    if not is_file(bundle) then
       kpse.set_program_name("luatex")
@@ -623,7 +637,58 @@ local function front_matter_module(root)
       if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
    end
    dofile(bundle)
+end
+
+local function front_matter_module(root)
+   load_bundle(root)
    return require("kladde.front_matter")
+end
+
+
+
+
+
+local function check(arguments, root)
+   local source, name
+   local index = 2
+   while index <= #arguments do
+      local argument = arguments[index]
+      local value = argument:match("^%-%-stdin%-name=(.*)$")
+      if argument == "--stdin-name" then
+         index = index + 1
+         name = arguments[index]
+         if not name then fail("--stdin-name expects a value") end
+      elseif value then
+         name = value
+      elseif argument:sub(1, 1) == "-" and argument ~= "-" then
+         fail("unknown option for --check: " .. argument)
+      elseif source then
+         fail("expected one source file, got " .. source .. " and " .. argument)
+      else
+         source = argument
+      end
+      index = index + 1
+   end
+   if not source then fail("--check expects a source file or -") end
+   local content
+   if source == "-" then
+      content = io.read("a")
+      name = name or "-"
+   else
+      local file = io.open(source, "rb")
+      if not file then fail("source file not found: " .. source) end
+      content = file:read("a")
+      file:close()
+      name = name or source
+   end
+   load_bundle(root)
+   local lint = (require)("kladde.lint")
+   local status = 0
+   for _, diagnostic in ipairs(lint.check(content, name)) do
+      io.write(lint.format(diagnostic, name), "\n")
+      if diagnostic.severity == "error" then status = 1 end
+   end
+   return status
 end
 
 
@@ -1436,6 +1501,7 @@ local function main(arguments)
    math.randomseed(os.time())
    local root = script_directory()
    if arguments[1] == "--templates" and #arguments == 1 then return list_templates(root) end
+   if arguments[1] == "--check" then return check(arguments, root) end
    local options = prepare(arguments, root)
    if options.clean_all then return clean_all() end
    if options.variants then return run_variants(arguments, options, root) end
