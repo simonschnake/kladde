@@ -876,6 +876,10 @@ local divs = {}
 
 
 
+
+
+
+
 local annotations = { notes = "slide_note", footer = "slide_footer" }
 
 local function append_block(output, node)
@@ -938,6 +942,21 @@ local function is_empty(blocks)
    end
    return true
 end
+
+
+local function has_code(blocks)
+   for _, block in ipairs(blocks) do
+      if block.type == "code" then return true end
+      if block.type == "blockquote" and block.blocks and has_code(block.blocks) then return true end
+      if block.type == "list" then
+         for _, item in ipairs(block.content) do
+            if item.blocks and has_code(item.blocks) then return true end
+         end
+      end
+   end
+   return false
+end
+
 
 
 
@@ -1044,16 +1063,19 @@ line = at_line, column = at_column, }
                if not parent.caption then tex("\\end{adjustbox}") end
                tex("\\par\\endgroup")
             end
+            if parent.note then
+               output = parent.outer_output
+
+               if is_empty(parent.note.blocks) then output[#output] = nil end
+               if has_code(parent.note.blocks) then
+                  warn("code in notes is not supported; written as \\texttt", parent.line, parent.column)
+               end
+            end
             if lecture and parent.visible and parent.annotation and parent.annotation.owner == parent then
                local title = table.concat(parent.annotation.chunks):match("^%s*(.-)%s*$")
                if title ~= "" then
-                  if parent.annotation.kind == "slide_note" then
-                     local note = { type = "slide_note", title = title }
-                     output[#output + 1] = note
-                  else
-                     local footer = { type = "slide_footer", title = title }
-                     output[#output + 1] = footer
-                  end
+                  local footer = { type = "slide_footer", title = title }
+                  output[#output + 1] = footer
                end
             end
          else
@@ -1061,6 +1083,7 @@ line = at_line, column = at_column, }
                warn("inner div fence should be longer than its enclosing fence", node.line, node.column)
             end
             node.annotation = parent and parent.annotation
+            node.in_note = parent and (parent.in_note or parent.note ~= nil)
             node.outer_hidden_level = hidden_level
             node.visible = not hidden_level and (not parent or parent.visible)
             hidden_level = nil
@@ -1070,9 +1093,21 @@ line = at_line, column = at_column, }
                if nested and lecture and annotations[class] then
                   fail(class .. " divs belong at the top level, not in a list or quote", node.line)
                end
+               if annotations[class] and node.in_note then
+                  fail(class .. " divs cannot be inside notes", node.line)
+               end
                if annotations[class] and not node.annotation then
                   node.annotation = { kind = annotations[class], chunks = {}, owner = node }
                end
+            end
+
+
+            if node.annotation and node.annotation.owner == node and node.annotation.kind == "slide_note" and
+               lecture and node.visible then
+               node.annotation = nil
+               node.note = { type = "slide_note", blocks = {} }
+               output[#output + 1] = node.note
+               node.outer_output, output = output, node.note.blocks
             end
             if node.visible and not node.annotation then
                for _, class in ipairs(classes(node.attributes)) do
@@ -1626,7 +1661,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
       if node.type == "slide_footer" then
          footer = footer or node.title
       elseif node.type == "slide_note" then
-         notes[#notes + 1] = node.title
+         notes[#notes + 1] = node.content
       elseif node.type == "header" and not node.indented and node.level <= config.slide_level then
          finish()
          title, title_id = node.content, node.id
@@ -2649,6 +2684,8 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
 local nodes = {}
 
 
@@ -2983,10 +3020,15 @@ options = element.options, overlay = element.overlay, content = parse_content(el
          block = parsed
       elseif element.type == "paragraph" then
          block = nodes.paragraph(parse_content(element.content))
+      elseif element.type == "slide_note" then
+
+         element.content = add_inline_nodes(element.blocks, warnings, context, true)
+         element.blocks = nil
+         block = element
       elseif element.type == "environment_begin" then
          if element.title then element.heading = parse_content(element.title, false, true) end
          block = element
-      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_note" or element.type == "slide_footer" then
+      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" then
 
 
          block = element
@@ -4652,6 +4694,11 @@ end
 
 local ALIGNMENTS = { t = true, c = true, b = true }
 
+
+local function write_note(blocks, config)
+   return (write_blocks(blocks, config, true):match("^%s*(.-)%s*$"))
+end
+
 local function write_slide_frame(ast, out, config)
    local options = {}
    local aligned, fragile = false, false
@@ -4681,9 +4728,9 @@ local function write_slide_frame(ast, out, config)
    if ast.notes and #ast.notes > 0 then
       local notes = {}
       for _, note in ipairs(ast.notes) do
-         notes[#notes + 1] = write_annotation(note)
+         notes[#notes + 1] = write_note(note, config)
       end
-      emit(out, "\\note{", table.concat(notes, "\\par "), "}\n")
+      emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
    end
    emit(out, write_blocks(ast.content, config, true), "\n\\end{frame}\n")
 end
@@ -4723,12 +4770,12 @@ local function write_code(ast, out, config)
    end
 end
 
-local function write_lecture_annotations(ast, out)
+local function write_lecture_annotations(ast, out, config)
    if ast.footer then
       emit(out, "\n\\par\\noindent{\\small ", write_annotation(ast.footer), "}\\par\n")
    end
    for _, note in ipairs(ast.notes) do
-      emit(out, "\n\\par\\noindent\\textbf{Vortragsnotiz:} ", write_annotation(note), "\\par\n")
+      emit(out, "\n\\par\\noindent\\textbf{Vortragsnotiz:} ", write_note(note, config), "\\par\n")
    end
 end
 
@@ -4913,7 +4960,7 @@ write_block = function(node, out, config)
    elseif node.type == "slide_pause" then emit(out, "\n\\par\\pause\n")
    elseif node.type == "slide_paragraph" then emit(out, "\n\\par\n")
    elseif node.type == "slide_subheading" then write_slide_subheading(node, out, config)
-   elseif node.type == "lecture_annotations" then write_lecture_annotations(node, out)
+   elseif node.type == "lecture_annotations" then write_lecture_annotations(node, out, config)
    else
       error("Unknown type: " .. node.type)
    end
@@ -4960,7 +5007,14 @@ block_links = function(node)
          if any_block_links(item.content) then return true end
       end
    elseif node.type == "slide_frame" then
-      return any_block_links(node.content) or (node.title ~= nil and any_inline_links(node.title))
+      if any_block_links(node.content) or (node.title ~= nil and any_inline_links(node.title)) then return true end
+      for _, note in ipairs(node.notes or {}) do
+         if any_block_links(note) then return true end
+      end
+   elseif node.type == "lecture_annotations" then
+      for _, note in ipairs(node.notes) do
+         if any_block_links(note) then return true end
+      end
    elseif node.type == "table" then
       for _, cell in ipairs(node.headers) do if any_inline_links(cell) then return true end end
       for _, row in ipairs(node.rows) do

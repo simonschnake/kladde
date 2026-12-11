@@ -113,11 +113,16 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			block = parsed
 		elseif element is nodes.RawParagraph then
 			block = nodes.paragraph(parse_content(element.content))
+		elseif element is nodes.SlideNote then
+			-- \note collects its argument like \footnote: no verbatim, no footnotes.
+			element.content = add_inline_nodes(element.blocks, warnings, context, true)
+			element.blocks = nil
+			block = element
 		elseif element is nodes.EnvironmentBegin then
 			if element.title then element.heading = parse_content(element.title, false, true) end
 			block = element
 		elseif element is nodes.Blank | nodes.HorizontalRule | nodes.Latex | nodes.Code | nodes.DisplayMath
-			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideNote | nodes.SlideFooter then
+			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideFooter then
 			-- Leaf blocks without inline content are the same in both stages.
 			block = element
 		else

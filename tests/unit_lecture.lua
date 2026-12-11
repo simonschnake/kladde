@@ -356,12 +356,73 @@ Nächster Inhalt.
 		assertions.assertEquals(count(slides, "\\footref{"), 0)
 		assertions.assertEquals(count(slides, "\\SlideFooter{Quelle \\& Kontext}"), 1)
 		assertions.assertEquals(count(slides, "\\frametitle{Weiter}"), 1)
-		assertions.assertEquals(count(slides, "Erste Zeile zweite Zeile"), 1)
+		assertions.assertEquals(count(slides, "\\note{Erste Zeile\r?\nzweite Zeile%.\\par\nWeitere Notiz%.}"), 1)
 		assertions.assertEquals(count(dozent, "Lösung"), 1)
 		assertions.assertEquals(count(dozent, "Interner Punkt"), 1)
 		assertions.assertEquals(count(handout, "Interner Punkt"), 0)
 		assertions.assertEquals(count(handout, "Vortragsnotiz:"), 2)
 		assertions.assertEquals(count(handout, "Quelle \\& Kontext"), 1)
+	end
+
+	function test_notes_are_markdown_and_latex()
+		local markdown = [=[
+## Folie
+
+Text.
+
+::: notes
+\nakpresenterlink[Doku]{https://example.org}{/a}
+
+\nakpresentertimer{10}{Diskussion}
+
+Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
+
+- eins
+- zwei
+:::
+]=]
+		local slides = render(markdown, "slides")
+		assertions.assertEquals(count(slides, "textbackslash"), 0)
+		assertions.assertEquals(count(slides, "\\note{\\nakpresenterlink%[Doku%]{https://example.org}{/a}\n\n\\nakpresentertimer{10}{Diskussion}\n\n"), 1)
+		assertions.assertEquals(count(slides, "\\textbf{fett}, %$x%^2%$ und \\href{"), 1)
+		assertions.assertEquals(count(slides, "\\begin{itemize}\n\\item eins\n\\item zwei\n\\end{itemize}}"), 1)
+		local handout = render(markdown, "handout")
+		assertions.assertEquals(count(handout, "\\textbf{Vortragsnotiz:} \\nakpresenterlink%[Doku%]"), 1)
+		assertions.assertEquals(count(handout, "\\textbf{fett}"), 1)
+		assertions.assertEquals(count(handout, "\\note{"), 0)
+		local article = render(markdown)
+		assertions.assertEquals(count(article, "nakpresenter"), 0)
+	end
+
+	function test_notes_select_like_divs()
+		local markdown = "## Folie\n\nText.\n\n. . .\n\n::: notes\nAlle.\n\n:::: instructor\nNur Dozent.\n::::\n:::\n"
+			.. "::: {.notes .instructor}\nVersteckt.\n:::\n::: notes\n:::\n"
+		local slides = render(markdown, "slides")
+		local dozent = render(markdown, "slides", "dozent")
+		assertions.assertEquals(count(slides, "\\note{Alle%.}"), 1)
+		assertions.assertEquals(count(slides, "Dozent"), 0)
+		assertions.assertEquals(count(slides, "Versteckt"), 0)
+		-- A note after a pause adds no overlay step.
+		assertions.assertEquals(count(slides, "\\pause"), 0)
+		assertions.assertEquals(count(dozent, "\\note{Alle%.\n\nNur Dozent%.\\par\nVersteckt%.}"), 1)
+		local ok, err = pcall(render, "## F\n\n::: notes\n:::: notes\nx\n::::\n:::\n", "slides")
+		assertions.assertEquals(ok, false)
+		assertions.assertEquals(tostring(err):find("notes divs cannot be inside notes", 1, true) ~= nil, true)
+	end
+
+	function test_code_in_notes_warns_and_keeps_frame_plain()
+		local markdown = "## Folie\n\nText.\n\n::: notes\nSo:\n\n```java\nint x = 1;\n```\n\n- `a_b`\n:::\n"
+		local config = assert(kladde.resolve_config({ profile = "slides" }))
+		local ast = parse(markdown, config)
+		local messages = {}
+		for _, warning in ipairs(ast.warnings) do messages[#messages + 1] = warning.message end
+		assertions.assertEquals(table.concat(messages, "\n"):find("code in notes is not supported", 1, true) ~= nil, true)
+		local slides = write(lecture.structure(ast, config), config)
+		assertions.assertEquals(count(slides, "\\begin{frame}%[t%]"), 1)
+		assertions.assertEquals(count(slides, "verbatim"), 0)
+		assertions.assertEquals(count(slides, "lstlisting"), 0)
+		assertions.assertEquals(count(slides, "\\texttt{int x = 1;"), 1)
+		assertions.assertEquals(count(slides, "\\texttt{a\\_b}"), 1)
 	end
 
 	function test_lecture_directives_in_code_are_literal()

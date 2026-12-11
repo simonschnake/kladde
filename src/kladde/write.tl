@@ -223,6 +223,11 @@ end
 -- Alignment is t unless the heading chose one; fragile when code needs it.
 local ALIGNMENTS: {string: boolean} = { t = true, c = true, b = true }
 
+-- A note's blocks, without the blank lines around them.
+local function write_note(blocks: {Block}, config: Config): string
+	return (write_blocks(blocks, config, true):match("^%s*(.-)%s*$"))
+end
+
 local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Config)
 	local options: {string} = {}
 	local aligned, fragile = false, false
@@ -252,9 +257,9 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 	if ast.notes and #ast.notes > 0 then
 		local notes: {string} = {}
 		for _, note in ipairs(ast.notes) do
-			notes[#notes + 1] = write_annotation(note)
+			notes[#notes + 1] = write_note(note, config)
 		end
-		emit(out, "\\note{", table.concat(notes, "\\par "), "}\n")
+		emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
 	end
 	emit(out, write_blocks(ast.content, config, true), "\n\\end{frame}\n")
 end
@@ -294,12 +299,12 @@ local function write_code(ast: nodes.Code, out: Buffer, config: Config)
 	end
 end
 
-local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buffer)
+local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buffer, config: Config)
 	if ast.footer then
 		emit(out, "\n\\par\\noindent{\\small ", write_annotation(ast.footer), "}\\par\n")
 	end
 	for _, note in ipairs(ast.notes) do
-		emit(out, "\n\\par\\noindent\\textbf{Vortragsnotiz:} ", write_annotation(note), "\\par\n")
+		emit(out, "\n\\par\\noindent\\textbf{Vortragsnotiz:} ", write_note(note, config), "\\par\n")
 	end
 end
 
@@ -484,7 +489,7 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	elseif node is nodes.SlidePause then emit(out, "\n\\par\\pause\n")
 	elseif node is nodes.SlideParagraph then emit(out, "\n\\par\n")
 	elseif node is nodes.SlideSubheading then write_slide_subheading(node, out, config)
-	elseif node is nodes.LectureAnnotations then write_lecture_annotations(node, out)
+	elseif node is nodes.LectureAnnotations then write_lecture_annotations(node, out, config)
 	else
 		error("Unknown type: " .. node.type)
 	end
@@ -531,7 +536,14 @@ block_links = function(node: Block): boolean
 			if any_block_links(item.content) then return true end
 		end
 	elseif node is nodes.SlideFrame then
-		return any_block_links(node.content) or (node.title ~= nil and any_inline_links(node.title))
+		if any_block_links(node.content) or (node.title ~= nil and any_inline_links(node.title)) then return true end
+		for _, note in ipairs(node.notes or {}) do
+			if any_block_links(note) then return true end
+		end
+	elseif node is nodes.LectureAnnotations then
+		for _, note in ipairs(node.notes) do
+			if any_block_links(note) then return true end
+		end
 	elseif node is nodes.Table then
 		for _, cell in ipairs(node.headers) do if any_inline_links(cell) then return true end end
 		for _, row in ipairs(node.rows) do

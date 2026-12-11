@@ -18,4 +18,15 @@ $$
 
 ::: notes
 Erst das Rohr einzeichnen.
+
+Dann **Kräfte** benennen, siehe [Skript](https://example.org/skript#rohr):
+
+- Druck $p$
+- Reibung
+
+\href{https://example.org/tafel}{Tafelbild}
+
+::::: instructor
+Nur für Dozenten: Lösung nennen.
+:::::
 :::

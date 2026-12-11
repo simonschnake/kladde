@@ -19,7 +19,10 @@ pdftotext annotations.pdf - | grep -Fq 'Skriptabschnitt 5'
 if pdftotext annotations.pdf - | grep -Eq 'Wandreibung|Rohr einzeichnen'; then exit 1; fi
 pdftotext -f 1 -l 1 annotations-dozent.pdf - | grep -Fq 'Wandreibung'
 if pdftotext -f 1 -l 1 annotations-dozent.pdf - | grep -Fq 'Rohr einzeichnen'; then exit 1; fi
-pdftotext -f 2 -l 2 annotations-dozent.pdf - | grep -Fq 'Rohr einzeichnen'
-for text in 'Skriptabschnitt 5' 'Wandreibung' 'Vortragsnotiz' 'Rohr einzeichnen'; do
+for text in 'Rohr einzeichnen' 'Dann Kräfte benennen, siehe Skript' 'Reibung' 'Tafelbild' 'Lösung nennen'; do
+    pdftotext -f 2 -l 2 annotations-dozent.pdf - | grep -Fq "$text"
+done
+if pdftotext annotations-dozent.pdf - | grep -Fq 'textbackslash'; then exit 1; fi
+for text in 'Skriptabschnitt 5' 'Wandreibung' 'Vortragsnotiz' 'Rohr einzeichnen' 'Tafelbild'; do
     pdftotext annotations-handout.pdf - | grep -Fq "$text"
 done

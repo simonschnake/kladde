@@ -22,6 +22,7 @@ F = pA
 
 
 %%% variant: handout
+\ifcsname hyper@normalise\endcsname\else\PackageError{kladde}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
 \subsection{Frage}
 
 
@@ -31,13 +32,32 @@ Welche Kräfte wirken?
 
 \par\noindent{\small Skriptabschnitt 5}\par
 
-\par\noindent\textbf{Vortragsnotiz:} Erst das Rohr einzeichnen.\par
+\par\noindent\textbf{Vortragsnotiz:} Erst das Rohr einzeichnen.
+
+Dann \textbf{Kräfte} benennen, siehe \href{\detokenize{https://example.org/skript}\#\detokenize{rohr}}{Skript}:
+
+\begin{itemize}
+\item Druck $p$
+\item Reibung
+\end{itemize}
+
+\href{https://example.org/tafel}{Tafelbild}\par
 
 %%% variant: slides
+\ifcsname hyper@normalise\endcsname\else\PackageError{kladde}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
 \begin{frame}[t]
 \frametitle{Frage}
 \SlideFooter{Skriptabschnitt 5}
-\note{Erst das Rohr einzeichnen.}
+\note{Erst das Rohr einzeichnen.
+
+Dann \textbf{Kräfte} benennen, siehe \href{\detokenize{https://example.org/skript}\#\detokenize{rohr}}{Skript}:
+
+\begin{itemize}
+\item Druck $p$
+\item Reibung
+\end{itemize}
+
+\href{https://example.org/tafel}{Tafelbild}}
 
 
 Welche Kräfte wirken?
@@ -47,10 +67,22 @@ Welche Kräfte wirken?
 \end{frame}
 
 %%% variant: slides-dozent-h1-frame
+\ifcsname hyper@normalise\endcsname\else\PackageError{kladde}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
 \begin{frame}[t]
 \frametitle{Frage}
 \SlideFooter{Skriptabschnitt 5}
-\note{Erst das Rohr einzeichnen.}
+\note{Erst das Rohr einzeichnen.
+
+Dann \textbf{Kräfte} benennen, siehe \href{\detokenize{https://example.org/skript}\#\detokenize{rohr}}{Skript}:
+
+\begin{itemize}
+\item Druck $p$
+\item Reibung
+\end{itemize}
+
+\href{https://example.org/tafel}{Tafelbild}
+
+Nur für Dozenten: Lösung nennen.}
 
 
 Welche Kräfte wirken?
@@ -67,9 +99,19 @@ F = pA
 \end{frame}
 
 %%% variant: slides-h1-hide-level-1
+\ifcsname hyper@normalise\endcsname\else\PackageError{kladde}{Markdown links require hyperref}{Load \string\usepackage{hyperref} in the document preamble.}\fi
 \begin{frame}[t]
 \SlideFooter{Skriptabschnitt 5}
-\note{Erst das Rohr einzeichnen.}
+\note{Erst das Rohr einzeichnen.
+
+Dann \textbf{Kräfte} benennen, siehe \href{\detokenize{https://example.org/skript}\#\detokenize{rohr}}{Skript}:
+
+\begin{itemize}
+\item Druck $p$
+\item Reibung
+\end{itemize}
+
+\href{https://example.org/tafel}{Tafelbild}}
 \par\medskip\noindent\textbf{Frage}\par
 
 

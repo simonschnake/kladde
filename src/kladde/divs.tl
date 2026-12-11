@@ -46,6 +46,10 @@ local record Fence
 	columns: {nodes.Latex}
 	caption: boolean
 	outer_hidden_level: integer
+	-- A visible ::: notes on a slide: its blocks go into note, not the output.
+	note: nodes.SlideNote
+	outer_output: {RawBlock}
+	in_note: boolean
 end
 
 local annotations: {string: AnnotationKind} = { notes = "slide_note", footer = "slide_footer" }
@@ -111,8 +115,23 @@ local function is_empty(blocks: {RawBlock}): boolean
 	return true
 end
 
--- protected is the subject ast was read from: notes and footers take their
--- text from it, between the fences' positions. Fences carry their source
+-- Code blocks, also in lists and quotes; \note cannot hold verbatim text.
+local function has_code(blocks: {RawBlock}): boolean
+	for _, block in ipairs(blocks) do
+		if block is nodes.Code then return true end
+		if block is nodes.RawBlockquote and block.blocks and has_code(block.blocks) then return true end
+		if block is nodes.RawList then
+			for _, item in ipairs(block.content) do
+				if item.blocks and has_code(item.blocks) then return true end
+			end
+		end
+	end
+	return false
+end
+
+-- protected is the subject ast was read from: footers take their text from
+-- it, between the fences' positions. Notes keep their blocks, selected like
+-- any div's, in a SlideNote. Fences carry their source
 -- line and column (parse_blocks). Blockquotes and list items have their own
 -- blocks, selected the same way (nested); a list item of nothing but hidden
 -- divs goes, so an instructor-only item leaves no empty bullet behind.
@@ -216,16 +235,19 @@ function divs.select(
 					if not parent.caption then tex("\\end{adjustbox}") end
 					tex("\\par\\endgroup")
 				end
+				if parent.note then
+					output = parent.outer_output
+					-- An empty note leaves nothing behind.
+					if is_empty(parent.note.blocks) then output[#output] = nil end
+					if has_code(parent.note.blocks) then
+						warn("code in notes is not supported; written as \\texttt", parent.line, parent.column)
+					end
+				end
 				if lecture and parent.visible and parent.annotation and parent.annotation.owner == parent then
 					local title = table.concat(parent.annotation.chunks):match("^%s*(.-)%s*$")
 					if title ~= "" then
-						if parent.annotation.kind == "slide_note" then
-							local note: nodes.SlideNote = { type = "slide_note", title = title }
-							output[#output + 1] = note
-						else
-							local footer: nodes.SlideFooter = { type = "slide_footer", title = title }
-							output[#output + 1] = footer
-						end
+						local footer: nodes.SlideFooter = { type = "slide_footer", title = title }
+						output[#output + 1] = footer
 					end
 				end
 			else
@@ -233,6 +255,7 @@ function divs.select(
 					warn("inner div fence should be longer than its enclosing fence", node.line, node.column)
 				end
 				node.annotation = parent and parent.annotation
+				node.in_note = parent and (parent.in_note or parent.note ~= nil)
 				node.outer_hidden_level = hidden_level
 				node.visible = not hidden_level and (not parent or parent.visible)
 				hidden_level = nil
@@ -242,9 +265,21 @@ function divs.select(
 					if nested and lecture and annotations[class] then
 						fail(class .. " divs belong at the top level, not in a list or quote", node.line)
 					end
+					if annotations[class] and node.in_note then
+						fail(class .. " divs cannot be inside notes", node.line)
+					end
 					if annotations[class] and not node.annotation then
 						node.annotation = { kind = annotations[class], chunks = {}, owner = node }
 					end
+				end
+				-- A note on a slide is selected like any div's content and
+				-- collected into the note; elsewhere it is dropped (annotation).
+				if node.annotation and node.annotation.owner == node and node.annotation.kind == "slide_note"
+					and lecture and node.visible then
+					node.annotation = nil
+					node.note = { type = "slide_note", blocks = {} }
+					output[#output + 1] = node.note
+					node.outer_output, output = output, node.note.blocks
 				end
 				if node.visible and not node.annotation then
 					for _, class in ipairs(classes(node.attributes)) do

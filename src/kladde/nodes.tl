@@ -136,8 +136,10 @@ end
 local record SlidePause is NodeBase where self.type == "slide_pause"
 end
 
+-- A ::: notes div: its raw blocks (divs.select), parsed into content (parse).
 local record SlideNote is NodeBase where self.type == "slide_note"
-	title: string
+	blocks: {RawBlock}
+	content: {Block}
 end
 
 local record SlideFooter is NodeBase where self.type == "slide_footer"
@@ -283,12 +285,12 @@ local record SlideFrame is NodeBase where self.type == "slide_frame"
 	subtitle: {Inline}
 	subtitle_id: string
 	footer: string
-	notes: {string}
+	notes: {{Block}}
 end
 
 local record LectureAnnotations is NodeBase where self.type == "lecture_annotations"
 	footer: string
-	notes: {string}
+	notes: {{Block}}
 end
 
 local record SlideParagraph is NodeBase where self.type == "slide_paragraph"

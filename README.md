@@ -635,9 +635,14 @@ Draw the pipe first.
 :::
 ```
 
-The first footer on a slide takes precedence. Notes can span multiple lines
-and appear in source order. In handouts, both annotations appear at the end
-of the current slide section. A Beamer theme can use `\SlideFooter{…}`
+The first footer on a slide takes precedence; a footer is one line of plain
+text. Notes are Markdown and LaTeX like any other div: paragraphs, lists,
+math, links and raw commands such as `\href` work, and a nested
+`::: instructor` hides part of a note. Several notes on one slide become one
+`\note{…}`, in source order. Beamer collects a note as an argument, so code
+blocks in notes are written as `\texttt` with a warning, and footnotes are
+not resolved there. In handouts, both annotations appear at the end of the
+current slide section. A Beamer theme can use `\SlideFooter{…}`
 to display footers. Define `\providecommand{\SlideFooter}[1]{}` to suppress them.
 
 The colon fences and attribute notation follow Pandoc's Markdown syntax.

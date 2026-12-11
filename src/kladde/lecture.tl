@@ -66,7 +66,7 @@ function lecture.structure(ast: Document, config: Config): Document
 	local has_content, pending_pause = false, false
 
 	local footer: string = nil
-	local notes: {string} = {}
+	local notes: {{Block}} = {}
 	local section_only = false
 	local handout = config.profile == "handout"
 	local function finish()
@@ -102,7 +102,7 @@ function lecture.structure(ast: Document, config: Config): Document
 		if node is nodes.SlideFooter then
 			footer = footer or node.title
 		elseif node is nodes.SlideNote then
-			notes[#notes + 1] = node.title
+			notes[#notes + 1] = node.content
 		elseif node is nodes.Header and not node.indented and node.level <= config.slide_level then
 			finish()
 			title, title_id = node.content, node.id
