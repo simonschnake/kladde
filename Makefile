@@ -143,6 +143,8 @@ latex-smoke:
 	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -recorder -interaction=nonstopmode -halt-on-error main.tex
 	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -recorder -interaction=nonstopmode -halt-on-error main.tex
 	grep -Eq '^INPUT (\./)?content\.md$$' tests/latex-smoke/main.fls
+	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -file-line-error -interaction=nonstopmode -halt-on-error layout.tex
+	cd tests/latex-smoke && texlua ../../kladde-cli.lua --explain-log layout.log 2>&1 | grep -Fq 'wide.md:3:1: warning: [layout] Overfull \hbox ('
 	grep -Eq '^INPUT (\./)?chapter\.md$$' tests/latex-smoke/main.fls
 	! grep -Eq '^INPUT (\./)?excluded\.md$$' tests/latex-smoke/main.fls
 	grep -Fq '\subsection{Smoke}' tests/latex-smoke/kladde-output/content_*.tex

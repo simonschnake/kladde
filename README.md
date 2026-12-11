@@ -483,6 +483,26 @@ starts. beamer reads a whole frame before it typesets it and reports an
 error in a slide at the frame's end, so such errors point to the slide's
 heading. Errors in the template or preamble keep their LaTeX location only.
 
+### Errors of a LaTeX project at their Markdown lines
+
+The source maps are written by every conversion, also by `\mdinput` in your
+own LaTeX project. `kladde --explain-log LOG` reads the log of any build and
+prints its errors at the Markdown lines they come from; errors outside
+Kladde fragments keep their TeX file and line. The build needs
+`-file-line-error` (latexmk passes it on). Run it where LaTeX ran, or let it
+find the fragments beside the log:
+
+```sh
+latexmk -lualatex -file-line-error main.tex
+kladde --explain-log main.log
+```
+
+The package option `layout-warnings` adds overfull boxes:
+`\usepackage[layout-warnings]{kladde}`. It takes over LuaTeX's
+`hpack_quality` and `vpack_quality` callbacks, so the log shows TeX's message
+for an overfull box without the listing of the box's content. The exit status
+is 1 when the log has an error; `--json` works as with a build.
+
 ### Overfull boxes
 
 A line that sticks out into the margin, or a slide whose content does not

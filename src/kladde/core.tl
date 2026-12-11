@@ -17,6 +17,7 @@ local diagnostics = require("kladde.diagnostics")
 local write = require("kladde.write")
 local lecture = require "kladde.lecture"
 local fu = require "kladde.fileutils"
+local layout = require "kladde.layout"
 local md5 = require("md5")
 
 local record core
@@ -190,6 +191,11 @@ function core.format_map(source: string, map: {{integer}}, offset: integer): str
         lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
     end
     return table.concat(lines, "\n") .. "\n"
+end
+
+-- Report overfull boxes at their Markdown lines (see kladde.layout).
+function core.report_layout(): boolean
+    return layout.install()
 end
 
 -- Main function

@@ -27,7 +27,10 @@ LaTeX project with `\mdinput{notes.md}`, which the project's own build runs.
    `category` `latex` (the build failed) or `layout` (a line too wide, a slide
    too full). On slides beamer reports at the end of a frame, so the line is
    the slide's heading and the message says so: look through that slide.
-   In a LaTeX project, build with the project's own command instead.
+   In a LaTeX project (`\mdinput`), build with the project's own command and
+   run `kladde --explain-log LOG` on its log: it gives the same Markdown
+   lines (errors always; overfull boxes when the project loads Kladde with
+   the `layout-warnings` option).
 4. **Look at the result:** `kladde FILE --format slides --png line:N` renders
    the page(s) showing Markdown line N (every overlay of a slide) and prints
    the PNG paths; `--png 3`, `--png 2-4` and `--png all` take pages. Look at

@@ -367,6 +367,7 @@ local diagnostics = require("kladde.diagnostics")
 local write = require("kladde.write")
 local lecture = require("kladde.lecture")
 local fu = require("kladde.fileutils")
+local layout = require("kladde.layout")
 local md5 = require("md5")
 
 local core = {}
@@ -540,6 +541,11 @@ function core.format_map(source, map, offset)
       lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
    end
    return table.concat(lines, "\n") .. "\n"
+end
+
+
+function core.report_layout()
+   return layout.install()
 end
 
 
@@ -1635,6 +1641,89 @@ end
 
 return front_matter
 ]], "@src/kladde/front_matter.tl"))(...)
+end
+
+package.preload["kladde.layout"] = function(...)
+	return assert(load([[
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local layout = {}
+
+
+local function global_table(name)
+   return rawget(_G, name)
+end
+
+local function report(kind, incident, detail, first, last)
+   local texio = global_table("texio")
+   local line = (first and first > 0) and first or (global_table("tex")).inputlineno
+   local what
+   if incident == "overfull" then
+      what = string.format("Overfull \\%s (%.1fpt too %s)", kind, detail / 65536, kind == "hbox" and "wide" or "high")
+   else
+      what = string.format("%s \\%s (badness %d)", incident:sub(1, 1):upper() .. incident:sub(2), kind, detail)
+   end
+   local where = (last and last > 0) and (" in paragraph at lines " .. first .. "--" .. last) or
+   (" detected at line " .. line)
+   texio.write_nl("log", what .. where)
+   if incident == "overfull" then
+      local filename = (global_table("status")).filename
+      texio.write_nl("log", "kladde-layout: " .. filename .. ":" .. line .. ": " .. what)
+   end
+   texio.write_nl("log", "")
+end
+
+
+
+function layout.install()
+   local luatexbase = global_table("luatexbase")
+   if not luatexbase then return false end
+   local ok = pcall(function()
+      luatexbase.add_to_callback("hpack_quality", function(...)
+         local incident, detail, _, first, last = ...
+         report("hbox", incident, detail, first, last)
+         return nil
+      end, "kladde layout")
+   end)
+   if not ok then return false end
+   return (pcall(function()
+      luatexbase.add_to_callback("vpack_quality", function(...)
+         local incident, detail, _, first = ...
+         report("vbox", incident, detail, first)
+         return nil
+      end, "kladde layout")
+   end))
+end
+
+return layout
+]], "@src/kladde/layout.tl"))(...)
 end
 
 package.preload["kladde.lecture"] = function(...)

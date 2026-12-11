@@ -73,33 +73,9 @@ if not path then
   return
 end
 local kladde = dofile(path)
--- Overfull boxes also go to the log as "kladde-layout: FILE:LINE: message",
--- so the CLI can name their Markdown line. The callbacks replace TeX's own
--- reports, which they write to the log as before. In a beamer frame the
--- line is that of \end{frame}, where the frame is typeset.
-local function layout(kind, incident, detail, first, last)
-  local line = (first and first > 0) and first or tex.inputlineno
-  local what
-  if incident == "overfull" then
-    what = string.format("Overfull \\%s (%.1fpt too %s)", kind, detail / 65536, kind == "hbox" and "wide" or "high")
-  else
-    what = string.format("%s \\%s (badness %d)", incident:sub(1, 1):upper() .. incident:sub(2), kind, detail)
-  end
-  local where = (last and last > 0) and (" in paragraph at lines " .. first .. "--" .. last)
-    or (" detected at line " .. line)
-  texio.write_nl("log", what .. where)
-  if incident == "overfull" then
-    texio.write_nl("log", "kladde-layout: " .. status.filename .. ":" .. line .. ": " .. what)
-  end
-  texio.write_nl("log", "")
-end
--- A template may have taken the callbacks; then TeX reports as usual.
-pcall(luatexbase.add_to_callback, "hpack_quality", function(incident, detail, head, first, last)
-  layout("hbox", incident, detail, first, last)
-end, "kladde layout")
-pcall(luatexbase.add_to_callback, "vpack_quality", function(incident, detail, head, first)
-  layout("vbox", incident, detail, first)
-end, "kladde layout")
+-- Overfull boxes at their Markdown lines (see kladde.layout). A template
+-- may have taken the callbacks; then TeX reports as usual.
+kladde.report_layout()
 -- Record the fragment as written before anything reads it. latexmk then treats
 -- it as generated and does not run LuaLaTeX again just because it changed.
 if kpse.record_output_file then
@@ -189,6 +165,7 @@ usage: kladde SOURCE [options]
        kladde --clean-all
        kladde --check SOURCE|- [--stdin-name NAME] [--only-kladde] [--json]
        kladde --outline SOURCE|- [--json]
+       kladde --explain-log LOG [--json]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
 $XDG_CACHE_HOME/kladde (default ~/.cache/kladde), one directory per
@@ -269,6 +246,9 @@ options:
                            front matter key, no ::: div)
   --outline SOURCE|-       print the headings, ::: divs and slide breaks
                            with their lines
+  --explain-log LOG        print the errors (and, with the layout-warnings
+                           package option, overfull boxes) of any LaTeX log
+                           at their Markdown lines; exit 1 on an error
   --png PAGES              after the build, render pages as PNG files and
                            print their paths: all, PAGE, FIRST-LAST, or
                            line:LINE for the pages showing a Markdown line
@@ -1512,22 +1492,29 @@ end
 -- The Markdown file and line of a line in a Kladde fragment, from the source
 -- map beside it (see core.format_map), and whether it is the end of a slide
 -- frame, where beamer reports what happens in the whole frame.
-local function source_position(build: string, file: string, tex_line: integer): string, integer, boolean
-	local map_file = (file:sub(1, 1) == "/" and file or build .. "/" .. file:gsub("^%./", "")):gsub("%.tex$", "") .. ".map"
-	if not is_file(map_file) then return nil end
+-- bases: the directories a relative FILE may be relative to, in order.
+local function source_position(bases: {string}, file: string, tex_line: integer): string, integer, boolean
+	local map_file: string
+	for _, base in ipairs(file:sub(1, 1) == "/" and { "" } or bases) do
+		local candidate = ((base == "" and "" or base .. "/") .. file:gsub("^%./", "")):gsub("%.tex$", "") .. ".map"
+		if is_file(candidate) then map_file = candidate; break end
+	end
+	if not map_file then return nil end
 	local text = read_file(map_file)
 	local source = text:match("\nsource ([^\n]*)")
 	local found: integer = nil
 	local slide, paragraph = false, false
+	local paragraph_start = 0
 	for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
 		local start = math.tointeger(tonumber(source_line))
 		if tonumber(first) > tex_line then
-			-- A paragraph ends before the next block (a footnote written
-			-- into it can make its TeX longer than its source).
-			if paragraph and start > 0 and found >= start then found = math.max(start - 1, 1) end
+			-- A paragraph ends before the block after it in the source (a
+			-- footnote written into it can make its TeX longer than its
+			-- source); a frame's end names the earlier heading and does not count.
+			if paragraph and start > paragraph_start and found >= start then found = start - 1 end
 			break
 		end
-		found = start
+		found, paragraph_start = start, start
 		-- A paragraph keeps its lines: count on from its start.
 		paragraph = kind == "p"
 		if paragraph then found = found + math.tointeger(tex_line - tonumber(first)) end
@@ -1545,12 +1532,44 @@ end
 -- LaTeX errors and overfull boxes in Kladde fragments, at their Markdown
 -- lines: "notes.md:LINE:1: error: [latex] ..." and "... warning: [layout] ...".
 -- With -file-line-error LaTeX writes errors as "FILE:LINE: message"; the
--- content loader writes overfull boxes as "kladde-layout: FILE:LINE: ...".
-local function report_source_lines(build: string, options?: Options)
-	local log = log_of(build)
-	if not log then return end
-	local seen: {string: boolean} = {}
+-- layout callbacks write overfull boxes as "kladde-layout: FILE:LINE: ..."
+-- (see kladde.layout). Relative FILEs are looked up in bases.
+--
+-- wrapped: the log may break long lines at 79 or 80 characters (TeX's
+-- default max_print_line), even inside a file name; such lines are joined
+-- first.
+-- unmapped: also report
+-- errors outside Kladde fragments, at their TeX file and line. Returns
+-- whether there was an error.
+local record LogReport
+	bases: {string}
+	wrapped: boolean
+	unmapped: boolean
+	options: Options
+	json: boolean
+end
+
+local function report_log(log: string, report: LogReport): boolean
+	local lines: {string} = {}
+	local continued = false
 	for line in (read_file(log) .. "\n"):gmatch("(.-)\r?\n") do
+		-- A line that does not look like the start of an entry goes on the
+		-- previous one when that one was cut at 79 characters.
+		-- (A sentence that ends the line, followed by TeX's context, was not cut.)
+		if continued and line ~= "" and not line:match("^l%.%d") and not line:match("^[!<(./ ?%[]")
+			and not (lines[#lines]:match("%.$") and line:match("^\\")) then
+			lines[#lines] = lines[#lines] .. line
+		else
+			lines[#lines + 1] = line
+		end
+		-- TeX cuts most lines at 79 characters, "FILE:LINE: message" at 80.
+		local length = utf8.len(line) or #line
+		continued = report.wrapped and (length == 79 or length == 80 or #line == 79 or #line == 80)
+	end
+	local seen: {string: boolean} = {}
+	local failed = false
+	for _, line in ipairs(lines) do
+		if line:match("^! ") then failed = true end
 		local severity, category = "error", "latex"
 		local file, number, message = line:match("^kladde%-layout: (.-%.tex):(%d+): (.*)$")
 		if file then
@@ -1558,28 +1577,71 @@ local function report_source_lines(build: string, options?: Options)
 		else
 			file, number, message = line:match("^(.-%.tex):(%d+): (.*)$")
 		end
-		-- -halt-on-error adds "==> Fatal error occurred" at the same place.
-		local source, found, slide: string, integer, boolean
-		if file and not message:match("^%s*==>") then
-			source, found, slide = source_position(build, file, math.tointeger(tonumber(number)))
-		end
-		if source then
-			if slide and message:match("^Overfull \\vbox") then
-				message = message .. ": the slide is too full"
-			elseif slide then
-				message = message .. " (somewhere on this slide: beamer reports it at its end)"
+		-- -halt-on-error adds "Emergency stop." and "==> Fatal error occurred"
+		-- at the same place.
+		if file and not message:match("^%s*==>") and not message:match("^Emergency stop") then
+			if severity == "error" then failed = true end
+			local tex_line = math.tointeger(tonumber(number))
+			local source, found, slide = source_position(report.bases, file, tex_line)
+			if not source and report.unmapped and severity == "error" then
+				source, found = file, tex_line
 			end
-			local entry = ("%s:%d:1: %s: [%s] %s"):format(source, found, severity, category, message)
-			if not seen[entry] then
-				seen[entry] = true
-				if options and options.json then
-					io.write(json_diagnostic(source, found, 1, severity, category, message, variant_name(options)))
-				else
-					io.stderr:write(entry, "\n")
+			if source then
+				if slide and message:match("^Overfull \\vbox") then
+					message = message .. ": the slide is too full"
+				elseif slide then
+					message = message .. " (somewhere on this slide: beamer reports it at its end)"
+				end
+				local entry = ("%s:%d:1: %s: [%s] %s"):format(source, found, severity, category, message)
+				if not seen[entry] then
+					seen[entry] = true
+					if report.json then
+						io.write(json_diagnostic(source, found, 1, severity, category, message,
+							report.options and variant_name(report.options) or nil))
+					else
+						io.stderr:write(entry, "\n")
+					end
 				end
 			end
 		end
 	end
+	return failed
+end
+
+-- After a CLI build: the build directory's log, unbroken (max_print_line).
+local function report_source_lines(build: string, options?: Options)
+	local log = log_of(build)
+	if not log then return end
+	report_log(log, { bases = { build }, options = options, json = options and options.json })
+end
+
+-- kladde --explain-log LOG [--json]: the errors and overfull boxes of a
+-- LaTeX log (any build, such as a LaTeX project with \mdinput) at their
+-- Markdown lines, from the source maps beside the fragments (see
+-- core.format_map). Errors outside fragments keep their TeX file and line.
+-- Overfull boxes need the layout-warnings package option. Exit 1 when the
+-- log has an error.
+local function explain_log_command(arguments: {string}): integer
+	local log: string
+	local json = false
+	for index = 2, #arguments do
+		local argument = arguments[index]
+		if argument == "--json" then
+			json = true
+		elseif argument:sub(1, 1) == "-" then
+			fail("unknown option for --explain-log: " .. argument)
+		elseif log then
+			fail("expected one log file, got " .. log .. " and " .. argument)
+		else
+			log = argument
+		end
+	end
+	if not log then fail("--explain-log expects a LaTeX log file") end
+	if not is_file(log) then fail("log file not found: " .. log) end
+	-- Paths in a log are relative to where LaTeX ran: here, or beside the log.
+	local failed = report_log(log, { bases = { ".", directory_of(log) }, wrapped = true, unmapped = true, json = json })
+	if json then io.write(json_line("type", "result", "ok", not failed)) end
+	return failed and 1 or 0
 end
 
 -- latexmk only rebuilds when a recorded input changes. A first run cut short
@@ -1876,6 +1938,7 @@ local function main(arguments: {string}): integer
 	if arguments[1] == "--templates" and #arguments == 1 then return list_templates(root) end
 	if arguments[1] == "--check" then return check(arguments, root) end
 	if arguments[1] == "--outline" then return outline_command(arguments, root) end
+	if arguments[1] == "--explain-log" then return explain_log_command(arguments) end
 	local options = prepare(arguments, root)
 	if options.clean_all then return clean_all() end
 	if options.variants then return run_variants(arguments, options, root) end

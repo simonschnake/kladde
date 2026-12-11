@@ -20,6 +20,10 @@
 \DeclareStringOption{code}
 \DeclareStringOption{subtitles}
 \DeclareBoolOption[false]{verbose}
+% layout-warnings: overfull boxes also go to the log with their Markdown line,
+% for kladde --explain-log. TeX's listing of the box's content is then left out.
+\def\kladde@layoutvalue{false}
+\DeclareVoidOption{layout-warnings}{\def\kladde@layoutvalue{true}}
 \ProcessKeyvalOptions*
 \ifkladde@verbose
   \def\kladde@verbosevalue{true}
@@ -52,6 +56,9 @@
   local cfg = {}
   local includeonly_paths = nil
   cfg.verbose = token.get_macro("kladde@verbosevalue") == "true"
+  if token.get_macro("kladde@layoutvalue") == "true" and not kladde.report_layout() then
+    texio.write_nl("log", "Package kladde Warning: layout-warnings: another package has the hpack_quality or vpack_quality callback")
+  end
 
   -- Read option macros as data, without interpolating them into Lua source.
   for option, key in pairs({

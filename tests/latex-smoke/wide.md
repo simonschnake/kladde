@@ -1,0 +1,5 @@
+# Wide
+
+A \mbox{unbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakable} word.
+
+End.

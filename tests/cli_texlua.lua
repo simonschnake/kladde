@@ -290,6 +290,42 @@ test("renders pages as PNG files", function()
 	assert(code == 0 and out:find("no page shows line 999", 1, true), out)
 end)
 
+test("explains a LaTeX log at its Markdown lines", function()
+	-- A log as an \\mdinput project leaves it: the fragment path is cut at 80
+	-- characters, and a source map lies beside the fragment.
+	assert(lfs.mkdir(work .. "/project-log"))
+	assert(lfs.mkdir(work .. "/project-log/kladde-output"))
+	local fragment = "kladde-output/" .. string.rep("x", 70) .. ".tex"
+	write(work .. "/project-log/" .. fragment:gsub("%.tex$", ".map"),
+		"% kladde source map 1\nsource ./slides.md\n2 4\n5 7 p\n9 4 f\n")
+	local error_line = "./" .. fragment .. ":6: Undefined control sequence."
+	write(work .. "/project-log/main.log", table.concat({
+		"This is LuaHBTeX",
+		error_line:sub(1, 80), error_line:sub(81),
+		"l.6 \\oops",
+		"./" .. fragment .. ":6: Emergency stop.",
+		"kladde-layout: ./" .. fragment .. ":9: Overfull \\vbox (12.0pt too high)",
+		"./main.tex:3: Undefined control sequence.",
+		"",
+	}, "\n"))
+	local code, out = kladde("--explain-log project-log/main.log")
+	assert(code == 1, out)
+	assert(out == "./slides.md:8:1: error: [latex] Undefined control sequence.\n"
+		.. "./slides.md:4:1: warning: [layout] Overfull \\vbox (12.0pt too high): the slide is too full\n"
+		.. "./main.tex:3:1: error: [latex] Undefined control sequence.\n", out)
+	code, out = kladde("--explain-log project-log/main.log --json")
+	assert(code == 1 and out:find('{"type":"diagnostic","file":"./slides.md","line":8,', 1, true)
+		and out:find('{"type":"result","ok":false}\n$'), out)
+	write(work .. "/project-log/clean.log", "This is LuaHBTeX\nOutput written on main.pdf\n")
+	code, out = kladde("--explain-log project-log/clean.log")
+	assert(code == 0 and out == "", out)
+	for _, arguments in ipairs({ "--explain-log", "--explain-log missing.log", "--explain-log a.log b.log",
+		"--explain-log --verbose a.log" }) do
+		code, out = kladde(arguments)
+		assert(code == 2, arguments .. ": expected exit code 2, got " .. tostring(code) .. "\n" .. out)
+	end
+end)
+
 test("rejects invalid arguments", function()
 	write(work .. "/layout.tex", "\\documentclass{article}\n")
 	write(work .. "/cover.png", "")
