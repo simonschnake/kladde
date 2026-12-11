@@ -1334,12 +1334,19 @@ local function report_source_errors(build)
          local source = text:match("\nsource ([^\n]*)")
          local tex_line = tonumber(number)
          local found = nil
-         local slide = false
+         local slide, paragraph = false, false
          for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
-            if tonumber(first) > tex_line then break end
-            found = math.tointeger(tonumber(source_line))
+            local start = math.tointeger(tonumber(source_line))
+            if tonumber(first) > tex_line then
 
-            if kind == "p" then found = found + math.tointeger(tex_line - tonumber(first)) end
+
+               if paragraph and start > 0 and found >= start then found = math.max(start - 1, 1) end
+               break
+            end
+            found = start
+
+            paragraph = kind == "p"
+            if paragraph then found = found + math.tointeger(tex_line - tonumber(first)) end
             slide = kind == "f"
          end
          if slide then message = message .. " (somewhere on this slide: beamer reports errors at its end)" end

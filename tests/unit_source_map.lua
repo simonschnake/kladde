@@ -40,7 +40,9 @@ return function(luaunit)
 	end
 
 	function test_source_map_leaves_the_output_as_it_was()
-		local markdown = "Text $$x$$\n\n  $$\n  y\n  $$\n\n- a\n\n\n- b\n\n<!-- one\ntwo -->\nAfter[^n]\n\n[^n]: Note\n  text\n"
+		-- A comment right before a block: its marker must not cost a line.
+		local markdown = "Text $$x$$\n\n  $$\n  y\n  $$\n\n- a\n\n\n- b\n\n<!-- one\ntwo -->\nAfter[^n]\n\n"
+			.. "<!--\nthree\n-->\n1. $$z$$ item\n\n[^n]: Note\n  text\n"
 		local config = assert(core.resolve_config({}))
 		local plain = write(parse(markdown, config, "notes.md"), config, true)
 		luaunit.assertEquals(map_of(markdown), plain)

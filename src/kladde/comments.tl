@@ -99,12 +99,35 @@ end
 
 function comments.restore(output: string, tokens?: {CommentToken}): string
 	for _, comment in ipairs(tokens or {}) do
-		output = output:gsub(comment.token .. "([ \t]*)(\r?\n?)", function(spaces: string, newline: string): string
-			local content = comment.content:gsub("\r\n", "\n"):gsub("\r", "\n")
+		local content = comment.content:gsub("\r\n", "\n"):gsub("\r", "\n")
+		local parts: {string} = {}
+		local position = 1
+		while true do
+			local start, finish = output:find(comment.token, position, true)
+			if not start then break end
+			parts[#parts + 1] = output:sub(position, start - 1)
+			local cursor = finish + 1
+			local spaces = output:match("^[ \t]*", cursor)
+			cursor = cursor + #spaces
+			-- Source line markers (see write) after a comment belong to the
+			-- next line: they move behind its newline.
+			local markers: {string} = {}
+			while true do
+				local marker = output:match("^\1[^\2]*\2", cursor)
+				if not marker then break end
+				markers[#markers + 1] = marker
+				cursor = cursor + #marker
+			end
+			local newline = output:match("^\r?\n?", cursor)
+			cursor = cursor + #newline
 			-- Terminate every comment before any following text or generated brace.
 			-- Move following spaces before the comment: TeX ignores line-leading spaces.
-			return spaces .. "%" .. content:gsub("\n", "\n%%") .. (newline ~= "" and newline or "\n")
-		end)
+			parts[#parts + 1] = spaces .. "%" .. content:gsub("\n", "\n%%") .. (newline ~= "" and newline or "\n")
+				.. table.concat(markers)
+			position = cursor
+		end
+		parts[#parts + 1] = output:sub(position)
+		output = table.concat(parts)
 	end
 	return output
 end
