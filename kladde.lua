@@ -583,6 +583,7 @@ function core.convert(input_path, cfg)
    end
    if config.profile then ast = lecture.structure(ast, config) end
    local tex, map = write(ast, config)
+   if config.final_par then tex = tex .. "\n\\par\n" end
 
 
    tex = "% cache:" .. cache_key .. "\n" .. tex
@@ -609,6 +610,9 @@ package.preload["kladde.default_config"] = function(...)
 
 
 local Config = {}
+
+
+
 
 
 
@@ -3169,6 +3173,113 @@ end
 
 return nodes
 ]], "@src/kladde/nodes.tl"))(...)
+end
+
+package.preload["kladde.outline"] = function(...)
+	return assert(load([[
+
+
+
+
+
+local parse_blocks = require("kladde.parse_blocks")
+local comments = require("kladde.comments")
+local front_matter = require("kladde.front_matter")
+local nodes = require("kladde.nodes")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local outline = {}
+
+
+
+local function div_label(attributes)
+   if attributes:sub(1, 1) ~= "{" then return attributes end
+   local classes = {}
+   for class in attributes:gmatch("%.([%w_-]+)") do classes[#classes + 1] = class end
+   if #classes == 0 then return attributes end
+   return table.concat(classes, " ")
+end
+
+function outline.read(source)
+   local _, body = front_matter.split((source:gsub("\r\n", "\n")))
+   local text = "\n" .. body
+   local protected, tokens = comments.protect(text)
+   local lines = comments.line_numbers(text, protected, tokens)
+   local entries = {}
+   local open = {}
+
+   local function walk(blocks)
+      for _, block in ipairs(blocks or {}) do
+         if block.type == "header" then
+            local title = comments.restore(block.content, tokens):gsub("%s+", " ")
+            entries[#entries + 1] = { type = "heading", line = nodes.source_lines[block], level = block.level,
+text = title:match("^%s*(.-)%s*$"), }
+         elseif block.type == "div_fence" then
+            if block.attributes ~= "" then
+               local entry = { type = "div", line = block.line, level = #open + 1,
+text = div_label(block.attributes), }
+               entries[#entries + 1] = entry
+               open[#open + 1] = entry
+            elseif #open > 0 then
+               open[#open].end_line = block.line
+               open[#open] = nil
+            end
+         elseif block.type == "slide_break" then
+            entries[#entries + 1] = { type = "slide_break", line = nodes.source_lines[block] }
+         elseif block.type == "list" then
+            for _, item in ipairs(block.content) do walk(item.blocks) end
+         elseif block.type == "blockquote" then
+            walk(block.blocks)
+         end
+      end
+   end
+
+   walk(parse_blocks(protected, true, false, lines))
+   return entries
+end
+
+
+
+function outline.format(entries)
+   local result = {}
+   local heading_level = 0
+   for _, entry in ipairs(entries) do
+      local indent
+      local text
+      if entry.type == "heading" then
+         heading_level = entry.level
+         indent, text = entry.level - 1, string.rep("#", entry.level) .. " " .. entry.text
+      elseif entry.type == "div" then
+         local until_line = entry.end_line and (" (to " .. entry.end_line .. ")") or " (unclosed)"
+         indent, text = heading_level + entry.level - 1, "::: " .. entry.text .. until_line
+      else
+         indent, text = heading_level, "---"
+      end
+      result[#result + 1] = string.format("%5d  %s%s", entry.line or 0, string.rep("  ", indent), text)
+   end
+   return table.concat(result, "\n") .. (#result > 0 and "\n" or "")
+end
+
+return outline
+]], "@src/kladde/outline.tl"))(...)
 end
 
 package.preload["kladde.parse"] = function(...)

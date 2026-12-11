@@ -483,6 +483,63 @@ starts. beamer reads a whole frame before it typesets it and reports an
 error in a slide at the frame's end, so such errors point to the slide's
 heading. Errors in the template or preamble keep their LaTeX location only.
 
+### Overfull boxes
+
+A line that sticks out into the margin, or a slide whose content does not
+fit, is reported as a warning at its Markdown line, after a successful build
+as well:
+
+```text
+notes.md:42:1: warning: [layout] Overfull \hbox (12.3pt too wide)
+slides.md:17:1: warning: [layout] Overfull \vbox (45.0pt too high): the slide is too full
+```
+
+The CLI's content loader takes over LuaTeX's `hpack_quality` and
+`vpack_quality` callbacks for this and still writes TeX's usual messages to
+the log. If a custom template has already claimed those callbacks, TeX
+reports overfull boxes as before.
+
+### Render pages as images
+
+`--png PAGES` renders pages of the built PDF as PNG files in the build
+directory and prints their paths after the PDF's: `all`, a page (`3`), a
+range (`2-4`) or `line:42` for the pages that show Markdown line 42. A line
+on a slide with pauses shows on all of the frame's pages. The page of a line
+comes from SyncTeX (the build runs with `-synctex=1`) and the source map.
+pdftoppm and pdfinfo (Poppler) must be installed.
+
+```sh
+kladde lecture.md --format slides --png line:120
+```
+
+### Outline
+
+`kladde --outline notes.md` prints the headings, `:::` divs (with the line
+of their closing fence) and slide breaks of a source with their lines. It
+reads the source as written, so the content of every format and audience
+appears:
+
+```text
+    1  # Measurement
+    3    ## Calibration
+   12      ::: instructor (to 18)
+```
+
+### JSON output
+
+`--json` writes JSON Lines (one object per line) to standard output instead
+of the text format. It works with a build, `--check` and `--outline`:
+
+```text
+{"type":"diagnostic","file":"notes.md","line":6,"column":1,"severity":"error","category":"latex","message":"Undefined control sequence.","variant":"text:student"}
+{"type":"result","ok":false,"log":"/…/document.log","variant":"text:student"}
+{"type":"image","page":2,"path":"/…/png/page-2.png","variant":"slides:student"}
+```
+
+Builds of several variants write one `result` line per variant. `--check`
+ends with `{"type":"result","ok":…,"errors":…,"warnings":…}`. `--outline`
+writes `heading`, `div` (with `end_line`) and `slide_break` entries.
+
 ### Check a source without building it
 
 `kladde --check notes.md` parses the file as every format its front matter

@@ -222,6 +222,74 @@ test("keeps the previous PDF when LaTeX fails", function()
 	assert(pdf_text(pdf) == before, "PDF changed after a failed build")
 end)
 
+test("reports overfull boxes at their Markdown lines", function()
+	write(work .. "/wide.md", "# Wide\n\nShort.\n\nA \\mbox{" .. string.rep("unbreakable", 12) .. "} word.\n")
+	local code, out = kladde("wide.md")
+	assert(code == 0, out)
+	assert(out:find("wide.md:5:1: warning: [layout] Overfull \\hbox (", 1, true), out)
+	-- A slide too full is reported at its heading.
+	write(work .. "/full.md", "## Full\n\n\\rule{1pt}{20cm}\n\n## Fine\n\nText.\n")
+	code, out = kladde("full.md --format slides")
+	assert(code == 0, out)
+	assert(out:find("full.md:1:1: warning: [layout] Overfull \\vbox (", 1, true), out)
+	assert(out:find("too high): the slide is too full", 1, true), out)
+	assert(not out:find("full.md:5:", 1, true), out)
+end)
+
+test("writes diagnostics and results as JSON Lines with --json", function()
+	local code, out = sh(env .. quote(cli) .. " wide.md --json 2>/dev/null")
+	assert(code == 0, out)
+	local lines = helpers_lines((out:gsub("\n$", "")))
+	assert(#lines == 2, out)
+	assert(lines[1]:match('^{"type":"diagnostic","file":".-/wide%.md","line":5,"column":1,"severity":"warning",'
+		.. '"category":"layout","message":"Overfull \\\\hbox %(.-pt too wide%)","variant":"text:student"}$'), out)
+	assert(lines[2]:match('^{"type":"result","ok":true,"pdf":".-/wide%.pdf","variant":"text:student"}$'), out)
+	write(work .. "/quoted.md", "::: note\nA \"quote\"\n")
+	code, out = kladde("--check quoted.md --json")
+	assert(code == 1, out)
+	assert(out == '{"type":"diagnostic","file":"quoted.md","line":1,"column":1,"severity":"error",'
+		.. '"category":"div-fence","message":"unclosed div fence (note)"}\n'
+		.. '{"type":"result","ok":false,"errors":1,"warnings":0}\n', out)
+	write(source, "# Notes\n\n$\\undefinedmacro$\n")
+	code, out = sh(env .. quote(cli) .. " notes.md --json 2>/dev/null")
+	assert(code == 1, out)
+	assert(out:find('"line":3,"column":1,"severity":"error","category":"latex","message":"Undefined control sequence."', 1, true), out)
+	assert(out:find('{"type":"result","ok":false,"log":"', 1, true), out)
+end)
+
+test("prints the outline of a source", function()
+	write(work .. "/outline.md", "# Part\n\n::: instructor\nHint\n:::\n\n## Section\n")
+	local code, out = kladde("--outline outline.md")
+	assert(code == 0 and out == "    1  # Part\n    3    ::: instructor (to 5)\n    7    ## Section\n", out)
+	code, out = sh(env .. "printf '## A\\n' | " .. quote(cli) .. " --outline - --json")
+	assert(code == 0 and out == '{"type":"heading","line":1,"level":2,"text":"A"}\n', out)
+	for _, arguments in ipairs({ "--outline", "--outline missing.md", "--outline a.md b.md", "--outline --verbose a.md" }) do
+		code, out = kladde(arguments)
+		assert(code == 2, arguments .. ": expected exit code 2, got " .. tostring(code) .. "\n" .. out)
+	end
+end)
+
+test("renders pages as PNG files", function()
+	write(work .. "/pages.md", "# Text\n\nOne.\n\n\\newpage\n\nTwo on page two.\n")
+	local code, out = sh(env .. quote(cli) .. " pages.md --png line:7 2>/dev/null")
+	assert(code == 0, out)
+	local lines = helpers_lines((out:gsub("\n$", "")))
+	assert(#lines == 2 and lines[1]:match("/pages%.pdf$") and lines[2]:match("/png/page%-2%.png$"), out)
+	assert(exists(lines[2]), out)
+	code, out = sh(env .. quote(cli) .. " pages.md --png all --json 2>/dev/null")
+	assert(code == 0, out)
+	assert(out:find('{"type":"image","page":1,"path":"', 1, true) and out:find('"page":2,', 1, true), out)
+	code, out = kladde("pages.md --png 5")
+	assert(code == 0 and out:find("the PDF has 2 pages", 1, true), out)
+	-- On slides, a line shows on every overlay of its frame.
+	write(work .. "/overlays.md", "## One\n\nText.\n\n## Two\n\n- a\n\n. . .\n\n- b\n")
+	code, out = sh(env .. quote(cli) .. " overlays.md --format slides --png line:11 2>/dev/null")
+	assert(code == 0, out)
+	assert(out:find("/png/page%-2%.png\n.*/png/page%-3%.png\n$"), out)
+	code, out = kladde("overlays.md --format slides --png line:999")
+	assert(code == 0 and out:find("no page shows line 999", 1, true), out)
+end)
+
 test("rejects invalid arguments", function()
 	write(work .. "/layout.tex", "\\documentclass{article}\n")
 	write(work .. "/cover.png", "")
@@ -234,7 +302,8 @@ test("rejects invalid arguments", function()
 		"notes.md --template layout.tex --title-image layout.tex", "notes.md --language 'en gb'",
 		"notes.md --citation-style 'a b'", "notes.md --bibliography missing.bib", "notes.md --bibliography notes.md",
 		"notes.md --bibliography refs.bib --no-bibliography", "notes.md --log-file notes.txt",
-		"notes.md --unknown", "notes.md other.md", "--hook-unknown",
+		"notes.md --unknown", "notes.md other.md", "--hook-unknown", "notes.md --png first",
+		"notes.md --png line:x", "notes.md --png 1 --watch",
 	}) do
 		local code, out = kladde(arguments)
 		assert(code == 2, arguments .. ": expected exit code 2, got " .. tostring(code) .. "\n" .. out)
@@ -260,7 +329,8 @@ test("checks a source without building it", function()
 	write(work .. "/broken.md", "::: note\nText\n")
 	code, out = kladde("--check broken.md")
 	assert(code == 1 and out == "broken.md:1:1: error: [div-fence] unclosed div fence (note)\n", out)
-	code, out = sh("printf 'Clean.\\n' | " .. env .. quote(cli) .. " --check -")
+	-- env starts with cd: the pipe must reach the CLI, not cd.
+	code, out = sh(env .. "printf 'Clean.\\n' | " .. quote(cli) .. " --check -")
 	assert(code == 0 and out == "", out)
 	for _, arguments in ipairs({ "--check", "--check missing.md", "--check a.md b.md", "--check --verbose a.md",
 		"--check - --stdin-name" }) do

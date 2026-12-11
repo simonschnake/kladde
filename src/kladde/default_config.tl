@@ -48,6 +48,9 @@ local record Config
 	verbose: boolean
 	-- Record div errors as issues of kind "error" and go on (kladde --check).
 	collect_errors: boolean
+	-- End the fragment with \par (the kladde CLI, whose fragment is the whole
+	-- body), so its last paragraph ends, and is reported, in the fragment.
+	final_par: boolean
 end
 
 Config.header = {

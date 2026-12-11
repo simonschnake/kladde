@@ -22,6 +22,21 @@ local lfs = require("lfs")
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local VERSION = "0.2.0"
 
 
@@ -59,6 +74,33 @@ if not path then
   return
 end
 local kladde = dofile(path)
+-- Overfull boxes also go to the log as "kladde-layout: FILE:LINE: message",
+-- so the CLI can name their Markdown line. The callbacks replace TeX's own
+-- reports, which they write to the log as before. In a beamer frame the
+-- line is that of \end{frame}, where the frame is typeset.
+local function layout(kind, incident, detail, first, last)
+  local line = (first and first > 0) and first or tex.inputlineno
+  local what
+  if incident == "overfull" then
+    what = string.format("Overfull \\%s (%.1fpt too %s)", kind, detail / 65536, kind == "hbox" and "wide" or "high")
+  else
+    what = string.format("%s \\%s (badness %d)", incident:sub(1, 1):upper() .. incident:sub(2), kind, detail)
+  end
+  local where = (last and last > 0) and (" in paragraph at lines " .. first .. "--" .. last)
+    or (" detected at line " .. line)
+  texio.write_nl("log", what .. where)
+  if incident == "overfull" then
+    texio.write_nl("log", "kladde-layout: " .. status.filename .. ":" .. line .. ": " .. what)
+  end
+  texio.write_nl("log", "")
+end
+-- A template may have taken the callbacks; then TeX reports as usual.
+pcall(luatexbase.add_to_callback, "hpack_quality", function(incident, detail, head, first, last)
+  layout("hbox", incident, detail, first, last)
+end, "kladde layout")
+pcall(luatexbase.add_to_callback, "vpack_quality", function(incident, detail, head, first)
+  layout("vbox", incident, detail, first)
+end, "kladde layout")
 -- Record the fragment as written before anything reads it. latexmk then treats
 -- it as generated and does not run LuaLaTeX again just because it changed.
 if kpse.record_output_file then
@@ -135,13 +177,19 @@ local PRINT_SLIDE_BIBLIOGRAPHY = "\\ifdefined\\MarkTwoTeXHasCitations{\\setbeame
 
 
 
+
+
+
+
+
 local BIBLIOGRAPHY_VARIABLE = "KLADDE_BIBLIOGRAPHY"
 
 local USAGE = [[
 usage: kladde SOURCE [options]
        kladde --clean SOURCE [-o FILE | --format ... --instructor]
        kladde --clean-all
-       kladde --check SOURCE|- [--stdin-name NAME]
+       kladde --check SOURCE|- [--stdin-name NAME] [--json]
+       kladde --outline SOURCE|- [--json]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
 $XDG_CACHE_HOME/kladde (default ~/.cache/kladde), one directory per
@@ -217,6 +265,13 @@ options:
                            FILE:LINE:COLUMN: error|warning: [category] text,
                            build nothing; exit 1 on an error. - reads
                            standard input; --stdin-name NAME names it
+  --outline SOURCE|-       print the headings, ::: divs and slide breaks
+                           with their lines
+  --png PAGES              after the build, render pages as PNG files and
+                           print their paths: all, PAGE, FIRST-LAST, or
+                           line:LINE for the pages showing a Markdown line
+  --json                   with a build, --check or --outline: diagnostics,
+                           results or entries as JSON Lines on standard output
   --version                print the version
   -h, --help               print this help
 ]]
@@ -394,7 +449,7 @@ local function parse_arguments(arguments)
       ["--paper"] = "paper", ["--language"] = "language", ["--font-size"] = "font_size",
       ["--template"] = "template", ["--title-image"] = "title_image",
       ["--slide-level"] = "slide_level", ["--h1"] = "h1",
-      ["--citation-style"] = "citation_style", ["--log-file"] = "log_file",
+      ["--citation-style"] = "citation_style", ["--log-file"] = "log_file", ["--png"] = "png",
       ["--bibliography"] = "bibliography",
    }
    local flags = {
@@ -402,7 +457,7 @@ local function parse_arguments(arguments)
       ["-v"] = "verbose", ["--verbose"] = "verbose", ["--clean"] = "clean", ["--clean-all"] = "clean_all",
       ["--toc"] = "toc", ["--numbered"] = "numbered", ["--writing-margin"] = "writing_margin",
       ["--no-footer"] = "no_footer", ["--speaker-notes"] = "speaker_notes",
-      ["--no-bibliography"] = "no_bibliography",
+      ["--no-bibliography"] = "no_bibliography", ["--json"] = "json",
    }
    local index = 1
    while index <= #arguments do
@@ -501,6 +556,11 @@ local function bibliography_files(options)
 end
 
 local function validate(options)
+   if options.png and options.png ~= "all" and not options.png:match("^%d+$") and not options.png:match("^%d+%-%d+$") and
+      not options.png:match("^line:%d+$") then
+      fail("--png expects all, PAGE, FIRST-LAST or line:LINE")
+   end
+   if options.png and options.watch then fail("--png and --watch exclude each other") end
    local source = absolute(options.source)
    local extension = extension_of(source)
    if extension ~= "md" and extension ~= "markdown" then fail("input must be a .md or .markdown file") end
@@ -648,13 +708,51 @@ end
 
 
 
+
+
+
+
+local JSON_ESCAPES = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+
+local function json_value(value)
+   if type(value) == "string" then
+      return '"' .. value:gsub('[%c"\\]', function(character)
+         return JSON_ESCAPES[character] or ("\\u%04x"):format(character:byte())
+      end) .. '"'
+   end
+   return tostring(value)
+end
+
+
+local function json_line(...)
+   local parts = {}
+   for index = 1, select("#", ...), 2 do
+      local name, value = select(index, ...)
+      if value ~= nil then parts[#parts + 1] = json_value(name) .. ":" .. json_value(value) end
+   end
+   return "{" .. table.concat(parts, ",") .. "}\n"
+end
+
+local function json_diagnostic(file, line, column, severity, category,
+   message, variant)
+   return json_line("type", "diagnostic", "file", file, "line", line, "column", column, "severity", severity,
+   "category", category, "message", message, "variant", variant)
+end
+
+
+
+
+
 local function check(arguments, root)
    local source, name
+   local json = false
    local index = 2
    while index <= #arguments do
       local argument = arguments[index]
       local value = argument:match("^%-%-stdin%-name=(.*)$")
-      if argument == "--stdin-name" then
+      if argument == "--json" then
+         json = true
+      elseif argument == "--stdin-name" then
          index = index + 1
          name = arguments[index]
          if not name then fail("--stdin-name expects a value") end
@@ -684,11 +782,55 @@ local function check(arguments, root)
    load_bundle(root)
    local lint = (require)("kladde.lint")
    local status = 0
+   local counts = { error = 0, warning = 0 }
    for _, diagnostic in ipairs(lint.check(content, name)) do
-      io.write(lint.format(diagnostic, name), "\n")
+      if json then
+         io.write(json_diagnostic(name, diagnostic.line, diagnostic.column, diagnostic.severity,
+         diagnostic.category, diagnostic.message))
+      else
+         io.write(lint.format(diagnostic, name), "\n")
+      end
+      counts[diagnostic.severity] = counts[diagnostic.severity] + 1
       if diagnostic.severity == "error" then status = 1 end
    end
+   if json then
+      io.write(json_line("type", "result", "ok", status == 0, "errors", counts.error, "warnings", counts.warning))
+   end
    return status
+end
+
+
+
+local function outline_command(arguments, root)
+   local source
+   local json = false
+   for index = 2, #arguments do
+      local argument = arguments[index]
+      if argument == "--json" then
+         json = true
+      elseif argument:sub(1, 1) == "-" and argument ~= "-" then
+         fail("unknown option for --outline: " .. argument)
+      elseif source then
+         fail("expected one source file, got " .. source .. " and " .. argument)
+      else
+         source = argument
+      end
+   end
+   if not source then fail("--outline expects a source file or -") end
+   if source ~= "-" and not is_file(source) then fail("source file not found: " .. source) end
+   local content = source == "-" and io.read("a") or read_file(source)
+   load_bundle(root)
+   local outline = (require)("kladde.outline")
+   local entries = outline.read(content)
+   if not json then
+      io.write(outline.format(entries))
+      return 0
+   end
+   for _, entry in ipairs(entries) do
+      io.write(json_line("type", entry.type, "line", entry.line, "end_line", entry.end_line,
+      "level", entry.level, "text", entry.text))
+   end
+   return 0
 end
 
 
@@ -1242,7 +1384,9 @@ local function stage(build, options, root)
       stage_builtin(build, options, root, resources)
    end
 
-   local config = { document_id = options.source }
+
+
+   local config = { document_id = options.source, final_par = true }
    if options.format ~= "text" then
       config.profile = options.format
       config.slide_level = options.slide_level or "2"
@@ -1292,7 +1436,7 @@ local function latexmk_command(options)
    return {
       "latexmk", "-norc", "-lualatex", "-recorder",
       #options.bibliography_files > 0 and "-bibtex" or "-bibtex-",
-      "-halt-on-error", "-file-line-error", "-no-shell-escape",
+      "-halt-on-error", "-file-line-error", "-no-shell-escape", "-synctex=1",
    }
 end
 
@@ -1320,42 +1464,71 @@ end
 
 
 
+local function source_position(build, file, tex_line)
+   local map_file = (file:sub(1, 1) == "/" and file or build .. "/" .. file:gsub("^%./", "")):gsub("%.tex$", "") .. ".map"
+   if not is_file(map_file) then return nil end
+   local text = read_file(map_file)
+   local source = text:match("\nsource ([^\n]*)")
+   local found = nil
+   local slide, paragraph = false, false
+   for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
+      local start = math.tointeger(tonumber(source_line))
+      if tonumber(first) > tex_line then
 
-local function report_source_errors(build)
+
+         if paragraph and start > 0 and found >= start then found = math.max(start - 1, 1) end
+         break
+      end
+      found = start
+
+      paragraph = kind == "p"
+      if paragraph then found = found + math.tointeger(tex_line - tonumber(first)) end
+      slide = kind == "f"
+   end
+   if not source or not found then return nil end
+   return source, found, slide
+end
+
+
+local function variant_name(options)
+   return options.format .. ":" .. (options.instructor and "instructor" or "student")
+end
+
+
+
+
+
+local function report_source_lines(build, options)
    local log = log_of(build)
    if not log then return end
    local seen = {}
    for line in (read_file(log) .. "\n"):gmatch("(.-)\r?\n") do
-      local file, number, message = line:match("^(.-%.tex):(%d+): (.*)$")
-      local map_file = file and ((file:sub(1, 1) == "/" and file or build .. "/" .. file:gsub("^%./", "")):
-      gsub("%.tex$", "") .. ".map")
-      if map_file and is_file(map_file) then
-         local text = read_file(map_file)
-         local source = text:match("\nsource ([^\n]*)")
-         local tex_line = tonumber(number)
-         local found = nil
-         local slide, paragraph = false, false
-         for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
-            local start = math.tointeger(tonumber(source_line))
-            if tonumber(first) > tex_line then
+      local severity, category = "error", "latex"
+      local file, number, message = line:match("^kladde%-layout: (.-%.tex):(%d+): (.*)$")
+      if file then
+         severity, category = "warning", "layout"
+      else
+         file, number, message = line:match("^(.-%.tex):(%d+): (.*)$")
+      end
 
-
-               if paragraph and start > 0 and found >= start then found = math.max(start - 1, 1) end
-               break
-            end
-            found = start
-
-            paragraph = kind == "p"
-            if paragraph then found = found + math.tointeger(tex_line - tonumber(first)) end
-            slide = kind == "f"
+      local source, found, slide
+      if file and not message:match("^%s*==>") then
+         source, found, slide = source_position(build, file, math.tointeger(tonumber(number)))
+      end
+      if source then
+         if slide and message:match("^Overfull \\vbox") then
+            message = message .. ": the slide is too full"
+         elseif slide then
+            message = message .. " (somewhere on this slide: beamer reports it at its end)"
          end
-         if slide then message = message .. " (somewhere on this slide: beamer reports errors at its end)" end
-
-         if message:match("^%s*==>") then found = nil end
-         local entry = source and found and ("%s:%d:1: error: [latex] %s"):format(source, found, message)
-         if entry and not seen[entry] then
+         local entry = ("%s:%d:1: %s: [%s] %s"):format(source, found, severity, category, message)
+         if not seen[entry] then
             seen[entry] = true
-            io.stderr:write(entry, "\n")
+            if options and options.json then
+               io.write(json_diagnostic(source, found, 1, severity, category, message, variant_name(options)))
+            else
+               io.stderr:write(entry, "\n")
+            end
          end
       end
    end
@@ -1368,6 +1541,99 @@ local function forget_incomplete_run(build, source)
    local database = build .. "/document.fdb_latexmk"
    if is_file(database) and not read_file(database):find('"' .. source .. '"', 1, true) then
       os.remove(database)
+   end
+end
+
+
+local function fragment_map(build)
+   for name in lfs.dir(build .. "/kladde") do
+      if name:match("%.map$") then
+         return "kladde/" .. name:gsub("%.map$", ".tex"), read_file(build .. "/kladde/" .. name)
+      end
+   end
+   return nil
+end
+
+
+
+
+local function pages_of_line(build, line)
+   local fragment, map = fragment_map(build)
+   if not fragment then return {} end
+   local entries = {}
+   for first, source_line, kind in map:gmatch("\n(%d+) (%d+) ?([pf]?)") do
+      entries[#entries + 1] = { math.tointeger(tonumber(first)), math.tointeger(tonumber(source_line)),
+kind == "p" and 1 or kind == "f" and 2 or 0, }
+   end
+
+   local found
+   for index, entry in ipairs(entries) do
+      if entry[3] ~= 2 then
+         if entry[2] > line then break end
+         found = index
+      end
+   end
+   local tex_lines = {}
+   if found then
+      local entry = entries[found]
+
+      for index = found + 1, #entries do
+         if entries[index][3] == 2 then
+            tex_lines[1] = entries[index][1]
+            break
+         end
+      end
+      tex_lines[#tex_lines + 1] = entry[3] == 1 and entry[1] + line - entry[2] or entry[1]
+   end
+   local pages = {}
+   local seen = {}
+   for _, tex_line in ipairs(tex_lines) do
+      local pipe = io.popen("cd " .. shell_quote(build) .. " && synctex view -i " ..
+      shell_quote(tex_line .. ":1:" .. fragment) .. " -o document.pdf 2>/dev/null")
+      for page in pipe:read("a"):gmatch("Page:(%d+)") do
+         local number = math.tointeger(tonumber(page))
+         if not seen[number] then seen[number] = true; pages[#pages + 1] = number end
+      end
+      pipe:close()
+      if #pages > 0 then break end
+   end
+   table.sort(pages)
+   return pages
+end
+
+
+local function render_pages(build, options)
+   local pipe = io.popen("pdfinfo " .. shell_quote(build .. "/document.pdf") .. " 2>/dev/null")
+   local count = math.tointeger(tonumber(pipe:read("a"):match("Pages:%s*(%d+)"))) or 0
+   pipe:close()
+   local pages = {}
+   local spec = options.png
+   if spec == "all" then
+      for page = 1, count do pages[page] = page end
+   elseif spec:match("^line:") then
+      local line = math.tointeger(tonumber(spec:sub(6)))
+      local _, newlines = read_file(options.source):gsub("\n", "")
+
+      if line >= 1 and line <= newlines + 1 then pages = pages_of_line(build, line) end
+      if #pages == 0 then io.stderr:write("kladde: no page shows line ", spec:sub(6), "\n") end
+   else
+      local first, last = spec:match("^(%d+)%-?(%d*)$")
+      for page = math.tointeger(tonumber(first)), math.tointeger(tonumber(last ~= "" and last or first)) do
+         if page >= 1 and page <= count then pages[#pages + 1] = page end
+      end
+      if #pages == 0 then io.stderr:write("kladde: the PDF has ", tostring(count), " pages\n") end
+   end
+   make_directories(build .. "/png")
+   for _, page in ipairs(pages) do
+      local prefix = build .. "/png/page-" .. page
+      local command = ("pdftoppm -png -r 110 -singlefile -f %d -l %d %s %s"):format(page, page,
+      shell_quote(build .. "/document.pdf"), shell_quote(prefix))
+      if not os.execute(command) then fail("pdftoppm could not render page " .. page) end
+      if options.json then
+         io.write(json_line("type", "image", "page", page, "path", prefix .. ".png", "variant", variant_name(options)))
+      else
+         print(prefix .. ".png")
+      end
    end
 end
 
@@ -1390,12 +1656,21 @@ local function build_once(build, options)
    copy_log(build, options.log_file)
    if status ~= 0 or not is_file(build .. "/document.pdf") then
       if not options.verbose then print_log_tail(build) end
-      report_source_errors(build)
+      report_source_lines(build, options)
+      if options.json then
+         io.write(json_line("type", "result", "ok", false, "log", log_of(build), "variant", variant_name(options)))
+      end
       io.stderr:write("kladde: LaTeX compilation failed\n")
       return 1
    end
+   report_source_lines(build, options)
    publish(build .. "/document.pdf", options.output)
-   print(options.output)
+   if options.json then
+      io.write(json_line("type", "result", "ok", true, "pdf", options.output, "variant", variant_name(options)))
+   else
+      print(options.output)
+   end
+   if options.png then render_pages(build, options) end
    return 0
 end
 
@@ -1467,12 +1742,13 @@ local function run_hook(arguments)
    if arguments[1] == "--hook-success" and arguments[2] and arguments[3] then
       copy_log(arguments[2], arguments[4])
       publish(arguments[2] .. "/document.pdf", arguments[3])
+      report_source_lines(arguments[2])
       print(arguments[3])
       return 0
    elseif arguments[1] == "--hook-failure" and arguments[2] then
       copy_log(arguments[2], arguments[3])
       print_log_tail(arguments[2])
-      report_source_errors(arguments[2])
+      report_source_lines(arguments[2])
       io.stderr:write("kladde: LaTeX compilation failed; waiting for changes\n")
       return 0
    end
@@ -1551,6 +1827,7 @@ local function main(arguments)
    local root = script_directory()
    if arguments[1] == "--templates" and #arguments == 1 then return list_templates(root) end
    if arguments[1] == "--check" then return check(arguments, root) end
+   if arguments[1] == "--outline" then return outline_command(arguments, root) end
    local options = prepare(arguments, root)
    if options.clean_all then return clean_all() end
    if options.variants then return run_variants(arguments, options, root) end

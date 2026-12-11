@@ -327,8 +327,8 @@ local function same_file(a, b)
 end
 
 -- Build the PDF of the current buffer (kladde FILE ARGS...) in the
--- background and show LaTeX errors at their Markdown lines until the text
--- changes.
+-- background and show LaTeX errors and overfull boxes at their Markdown
+-- lines until the text changes.
 function M.build(args)
 	local buf = vim.api.nvim_get_current_buf()
 	local name = vim.api.nvim_buf_get_name(buf)
@@ -345,19 +345,24 @@ function M.build(args)
 		if not vim.api.nvim_buf_is_valid(buf) then return end
 		local diagnostics = {}
 		for line in (result.stderr or ""):gmatch("[^\n]+") do
-			local path, lnum, col, message = line:match("^(.-):(%d+):(%d+): error: %[latex%] (.*)$")
-			if path and same_file(path, name) then
+			local path, lnum, col, severity, category, message =
+				line:match("^(.-):(%d+):(%d+): (%a+): %[(%a+)%] (.*)$")
+			if path and (category == "latex" or category == "layout") and same_file(path, name) then
 				diagnostics[#diagnostics + 1] = { lnum = tonumber(lnum) - 1, col = tonumber(col) - 1,
-					severity = vim.diagnostic.severity.ERROR, source = "LaTeX", message = message }
+					severity = severity == "error" and vim.diagnostic.severity.ERROR or vim.diagnostic.severity.WARN,
+					source = "LaTeX", code = category, message = message }
 			end
 		end
 		vim.diagnostic.set(build_namespace, buf, diagnostics)
 		if result.code == 0 then
-			vim.notify("kladde: " .. vim.trim(result.stdout or ""))
+			local layout = #diagnostics > 0 and (" (" .. #diagnostics .. " layout warnings)") or ""
+			vim.notify("kladde: " .. vim.trim(result.stdout or "") .. layout)
 		else
 			local where = #diagnostics > 0 and (" (" .. #diagnostics .. " at their Markdown line)") or ""
 			vim.notify("kladde: LaTeX failed" .. where, vim.log.levels.ERROR)
-			-- The errors are about the text as it was: gone with the first change.
+		end
+		if #diagnostics > 0 then
+			-- They are about the text as it was: gone with the first change.
 			vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
 				buffer = buf, once = true,
 				callback = function() vim.diagnostic.reset(build_namespace, buf) end,

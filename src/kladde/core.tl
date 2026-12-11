@@ -233,6 +233,7 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 	end
 	if config.profile then ast = lecture.structure(ast, config) end
 	local tex, map = write(ast, config)
+	if config.final_par then tex = tex .. "\n\\par\n" end
 
     -- Add a cache fingerprint to the first line of the output file.
     tex = "% cache:" .. cache_key .. "\n" .. tex
