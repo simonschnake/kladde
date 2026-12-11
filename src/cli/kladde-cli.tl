@@ -32,7 +32,7 @@ local type Outline = record
 	format: function(entries: {OutlineEntry}): string
 end
 local type Lint = record
-	check: function(source: string, source_id: string): {LintDiagnostic}
+	check: function(source: string, source_id: string, defaults?: {string: FrontMatter.Value}): {LintDiagnostic}
 	format: function(diagnostic: LintDiagnostic, path: string): string
 end
 
@@ -187,7 +187,7 @@ local USAGE = [[
 usage: kladde SOURCE [options]
        kladde --clean SOURCE [-o FILE | --format ... --instructor]
        kladde --clean-all
-       kladde --check SOURCE|- [--stdin-name NAME] [--json]
+       kladde --check SOURCE|- [--stdin-name NAME] [--only-kladde] [--json]
        kladde --outline SOURCE|- [--json]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
@@ -263,7 +263,10 @@ options:
   --check SOURCE|-         print the parser's warnings and errors as
                            FILE:LINE:COLUMN: error|warning: [category] text,
                            build nothing; exit 1 on an error. - reads
-                           standard input; --stdin-name NAME names it
+                           standard input; --stdin-name NAME names it;
+                           --only-kladde skips Markdown that is no Kladde
+                           document (no .kladde file above it, no Kladde
+                           front matter key, no ::: div)
   --outline SOURCE|-       print the headings, ::: divs and slide breaks
                            with their lines
   --png PAGES              after the build, render pages as PNG files and
@@ -738,19 +741,56 @@ local function json_diagnostic(file: string, line: integer, column: integer, sev
 		"category", category, "message", message, "variant", variant)
 end
 
+-- Front matter keys that only Kladde reads (as in editors/nvim).
+local KLADDE_KEYS = { "format", "audience", "slide-level", "h1", "template", "writing-margin" }
+
+-- The .kladde file in the directory of path or above, if any. It marks a
+-- project's Markdown as Kladde documents and may hold settings in the front
+-- matter's form (such as format: slides) for files without their own.
+local function kladde_marker(path: string): string
+	local directory = directory_of(absolute(path))
+	while directory and directory ~= "" do
+		if is_file(directory .. "/.kladde") then return directory .. "/.kladde" end
+		local parent = directory:match("^(.*)/[^/]*$")
+		if parent == directory then break end
+		directory = parent
+	end
+	return nil
+end
+
+-- Whether a Markdown file is a Kladde document: a .kladde file in its
+-- directory or above, a front matter key only Kladde reads, or a ::: div.
+-- Hooks and pre-commit checks (--only-kladde) leave other Markdown alone.
+local function is_kladde_document(path: string, content: string): boolean
+	if kladde_marker(path) then return true end
+	local front_matter = (require as function(string): any)("kladde.front_matter") as FrontMatter
+	local metadata = front_matter.split((content:gsub("\r\n", "\n")))
+	for _, key in ipairs(KLADDE_KEYS) do
+		if metadata and metadata[key] ~= nil then return true end
+	end
+	local outline = (require as function(string): any)("kladde.outline") as Outline
+	for _, entry in ipairs(outline.read(content)) do
+		if entry.type == "div" then return true end
+	end
+	return false
+end
+
 -- kladde --check SOURCE: print the parser's warnings and the error that
 -- would stop a conversion, one per line, without building anything. SOURCE
 -- - reads standard input; --stdin-name names it in the output. The status
--- is 1 when there is an error.
+-- is 1 when there is an error. With --only-kladde, a file that is no Kladde
+-- document (see is_kladde_document) is skipped silently.
 local function check(arguments: {string}, root: string): integer
 	local source, name: string, string
-	local json = false
+	local json, only_kladde = false, false
 	local index = 2
 	while index <= #arguments do
 		local argument = arguments[index]
 		local value = argument:match("^%-%-stdin%-name=(.*)$")
 		if argument == "--json" then
 			json = true
+		elseif argument == "--only-kladde" then
+			only_kladde = true
 		elseif argument == "--stdin-name" then
 			index = index + 1
 			name = arguments[index]
@@ -779,10 +819,19 @@ local function check(arguments: {string}, root: string): integer
 		name = name or source
 	end
 	load_bundle(root)
+	if only_kladde and not is_kladde_document(name, content) then return 0 end
+	local defaults: {string: FrontMatter.Value} = nil
+	local marker = kladde_marker(name)
+	if marker then
+		local front_matter = (require as function(string): any)("kladde.front_matter") as FrontMatter
+		local metadata, problem, line = front_matter.read(read_file(marker))
+		if not metadata and problem then fail(("%s:%d: %s"):format(marker, line or 1, problem)) end
+		defaults = metadata
+	end
 	local lint = (require as function(string): any)("kladde.lint") as Lint
 	local status = 0
 	local counts: {string: integer} = { error = 0, warning = 0 }
-	for _, diagnostic in ipairs(lint.check(content, name)) do
+	for _, diagnostic in ipairs(lint.check(content, name, defaults)) do
 		if json then
 			io.write(json_diagnostic(name, diagnostic.line, diagnostic.column, diagnostic.severity,
 				diagnostic.category, diagnostic.message))

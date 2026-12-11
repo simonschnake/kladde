@@ -47,6 +47,27 @@ return function(luaunit)
 		})
 	end
 
+	-- Settings of a project's .kladde file apply where the front matter has none.
+	function test_lint_takes_defaults_for_missing_settings()
+		local body = "## Slide\n\n- Item\n\n  ::: notes\n  Say this\n  :::\n"
+		local slide_error = "notes.md:5:1: error: [div-fence] notes divs belong at the top level, not in a list or quote"
+		local function with(defaults)
+			local result = {}
+			for _, diagnostic in ipairs(lint.check(body, "notes.md", defaults)) do
+				result[#result + 1] = lint.format(diagnostic, "notes.md")
+			end
+			return result
+		end
+		luaunit.assertEquals(with({ format = "slides" }), { slide_error })
+		luaunit.assertEquals(with({ format = { "text" } }), {})
+		-- The file's own front matter wins.
+		local own = {}
+		for _, diagnostic in ipairs(lint.check("---\nformat: text\n---\n" .. body, "notes.md", { format = "slides" })) do
+			own[#own + 1] = diagnostic
+		end
+		luaunit.assertEquals(own, {})
+	end
+
 	function test_lint_reports_front_matter_errors()
 		luaunit.assertEquals(lines("---\nformat: [slides\n---\n"), {
 			"notes.md:2:1: error: [front-matter] unclosed list for format",

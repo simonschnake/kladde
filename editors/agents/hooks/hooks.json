@@ -1,0 +1,17 @@
+{
+  "description": "Run kladde --check on every Markdown file Claude writes or edits; diagnostics go back to Claude.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/kladde-check-edited\" --claude-hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

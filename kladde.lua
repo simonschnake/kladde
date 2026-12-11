@@ -2362,9 +2362,14 @@ local function position_of(source, warning)
    return 1, 1
 end
 
-function lint.check(source, source_id)
+
+
+function lint.check(source, source_id, defaults)
    source_id = source_id or "Markdown"
-   local metadata = front_matter.split((source:gsub("\r\n", "\n")))
+   local own = front_matter.split((source:gsub("\r\n", "\n")))
+   local metadata = {}
+   for key, value in pairs(defaults or {}) do metadata[key] = value end
+   for key, value in pairs(own or {}) do metadata[key] = value end
    local result = {}
    local seen = {}
    local function add(diagnostic)

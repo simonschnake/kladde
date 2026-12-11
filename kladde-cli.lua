@@ -188,7 +188,7 @@ local USAGE = [[
 usage: kladde SOURCE [options]
        kladde --clean SOURCE [-o FILE | --format ... --instructor]
        kladde --clean-all
-       kladde --check SOURCE|- [--stdin-name NAME] [--json]
+       kladde --check SOURCE|- [--stdin-name NAME] [--only-kladde] [--json]
        kladde --outline SOURCE|- [--json]
 
 Compile a Markdown file to PDF with LuaLaTeX. Build files live in
@@ -264,7 +264,10 @@ options:
   --check SOURCE|-         print the parser's warnings and errors as
                            FILE:LINE:COLUMN: error|warning: [category] text,
                            build nothing; exit 1 on an error. - reads
-                           standard input; --stdin-name NAME names it
+                           standard input; --stdin-name NAME names it;
+                           --only-kladde skips Markdown that is no Kladde
+                           document (no .kladde file above it, no Kladde
+                           front matter key, no ::: div)
   --outline SOURCE|-       print the headings, ::: divs and slide breaks
                            with their lines
   --png PAGES              after the build, render pages as PNG files and
@@ -740,18 +743,55 @@ local function json_diagnostic(file, line, column, severity, category,
 end
 
 
+local KLADDE_KEYS = { "format", "audience", "slide-level", "h1", "template", "writing-margin" }
+
+
+
+
+local function kladde_marker(path)
+   local directory = directory_of(absolute(path))
+   while directory and directory ~= "" do
+      if is_file(directory .. "/.kladde") then return directory .. "/.kladde" end
+      local parent = directory:match("^(.*)/[^/]*$")
+      if parent == directory then break end
+      directory = parent
+   end
+   return nil
+end
+
+
+
+
+local function is_kladde_document(path, content)
+   if kladde_marker(path) then return true end
+   local front_matter = (require)("kladde.front_matter")
+   local metadata = front_matter.split((content:gsub("\r\n", "\n")))
+   for _, key in ipairs(KLADDE_KEYS) do
+      if metadata and metadata[key] ~= nil then return true end
+   end
+   local outline = (require)("kladde.outline")
+   for _, entry in ipairs(outline.read(content)) do
+      if entry.type == "div" then return true end
+   end
+   return false
+end
+
+
+
 
 
 
 local function check(arguments, root)
    local source, name
-   local json = false
+   local json, only_kladde = false, false
    local index = 2
    while index <= #arguments do
       local argument = arguments[index]
       local value = argument:match("^%-%-stdin%-name=(.*)$")
       if argument == "--json" then
          json = true
+      elseif argument == "--only-kladde" then
+         only_kladde = true
       elseif argument == "--stdin-name" then
          index = index + 1
          name = arguments[index]
@@ -780,10 +820,19 @@ local function check(arguments, root)
       name = name or source
    end
    load_bundle(root)
+   if only_kladde and not is_kladde_document(name, content) then return 0 end
+   local defaults = nil
+   local marker = kladde_marker(name)
+   if marker then
+      local front_matter = (require)("kladde.front_matter")
+      local metadata, problem, line = front_matter.read(read_file(marker))
+      if not metadata and problem then fail(("%s:%d: %s"):format(marker, line or 1, problem)) end
+      defaults = metadata
+   end
    local lint = (require)("kladde.lint")
    local status = 0
    local counts = { error = 0, warning = 0 }
-   for _, diagnostic in ipairs(lint.check(content, name)) do
+   for _, diagnostic in ipairs(lint.check(content, name, defaults)) do
       if json then
          io.write(json_diagnostic(name, diagnostic.line, diagnostic.column, diagnostic.severity,
          diagnostic.category, diagnostic.message))

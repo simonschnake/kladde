@@ -556,6 +556,15 @@ The exit status is 1 when there is an error. `kladde --check -` reads
 standard input; `--stdin-name NAME` sets the file name printed in each line.
 Editors use this to check a buffer that has not been saved.
 
+`--only-kladde` skips Markdown that is no Kladde document, for hooks and CI
+jobs that see every `.md` file. A file counts as a Kladde document when a
+`.kladde` file is in its directory or above, its front matter has a key only
+Kladde reads (`format`, `audience`, ...), or it contains a `:::` div. The
+`.kladde` file may hold settings in the front matter's form, used for files
+without their own. A LaTeX project whose Markdown becomes beamer slides
+through `\mdinput` puts `format: slides` there, so the files are checked as
+slides.
+
 ### Neovim
 
 `editors/nvim` is a small Neovim plugin. A Markdown buffer counts as a Kladde
@@ -604,6 +613,47 @@ lint.linters["markdownlint-kladde"] =
 
 Both linters only run in Kladde buffers when you use LazyVim's `condition`.
 Without LazyVim, check `vim.b.kladde` before calling `lint.try_lint`.
+
+### Coding agents
+
+`editors/agents` makes Kladde usable by coding agents, independent of the
+agent:
+
+- `skills/kladde/SKILL.md` is a skill in the Agent Skills format: the syntax
+  that differs from Pandoc and the work loop with `--outline`, `--check`,
+  `--json` builds and `--png`. Agents that read skills load it; for others,
+  point to it from the project's `AGENTS.md`.
+- `bin/kladde-check-edited` runs `kladde --check --only-kladde` on edited
+  files: `FILE...` for any hook or CI job, `--staged` for a git pre-commit
+  hook (it checks the staged content) and `--claude-hook` for Claude Code.
+  Markdown that is no Kladde document is skipped. `KLADDE` names the command
+  (default `kladde`).
+
+```sh
+# .git/hooks/pre-commit, or a hooks directory set with core.hooksPath
+exec sh /path/to/kladde/editors/agents/bin/kladde-check-edited --staged
+```
+
+For Claude Code, the directory is also a plugin with the skill and a hook
+that checks every Markdown file Claude writes or edits and shows it the
+diagnostics. The repository is its marketplace:
+
+```sh
+claude plugin marketplace add https://gitlab2.nordakademie.de/dozenten/kladde.git
+claude plugin install kladde@kladde
+```
+
+A project can enable it for everyone who works on it in
+`.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "kladde": { "source": { "source": "git", "url": "https://gitlab2.nordakademie.de/dozenten/kladde.git" } }
+  },
+  "enabledPlugins": { "kladde@kladde": true }
+}
+```
 
 ## Lectures as handouts and slides
 

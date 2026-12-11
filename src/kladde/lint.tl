@@ -113,9 +113,14 @@ local function position_of(source: string, warning: diagnostics.Issue): integer,
 	return 1, 1
 end
 
-function lint.check(source: string, source_id?: string): {Diagnostic}
+-- defaults: settings for a file without them in its front matter, such as
+-- those of the project's .kladde file (kladde --check).
+function lint.check(source: string, source_id?: string, defaults?: {string: front_matter.Value}): {Diagnostic}
 	source_id = source_id or "Markdown"
-	local metadata = front_matter.split((source:gsub("\r\n", "\n")))
+	local own = front_matter.split((source:gsub("\r\n", "\n")))
+	local metadata: {string: front_matter.Value} = {}
+	for key, value in pairs(defaults or {}) do metadata[key] = value end
+	for key, value in pairs(own or {}) do metadata[key] = value end
 	local result: {Diagnostic} = {}
 	local seen: {string: boolean} = {}
 	local function add(diagnostic: Diagnostic)

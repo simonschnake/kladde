@@ -1,0 +1,76 @@
+#!/bin/sh
+# Check edited Markdown with kladde --check --only-kladde: for agent hooks,
+# git pre-commit hooks and CI. Markdown that is no Kladde document (no
+# .kladde file above it, no Kladde front matter key, no ::: div) and files
+# that no longer exist are skipped.
+#
+#   kladde-check-edited FILE...        print the diagnostics; exit 1 on an error
+#   kladde-check-edited --staged       the Markdown files staged for commit, as
+#                                      staged (for a pre-commit hook)
+#   kladde-check-edited --claude-hook  read a Claude Code hook event (JSON) on
+#                                      standard input and check the file it
+#                                      names; diagnostics go to standard error
+#                                      with exit 2, which shows them to Claude
+#
+# KLADDE is the kladde command, split at spaces (default: kladde), e.g.
+# KLADDE="texlua $HOME/projects/kladde/kladde-cli.lua".
+
+KLADDE=${KLADDE:-kladde}
+
+is_markdown() {
+	case $1 in
+		*.md|*.markdown) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# An older kladde without --only-kladde would fail on every file.
+if ! $KLADDE --help 2>/dev/null | grep -q -- --only-kladde; then
+	echo "kladde-check-edited: '$KLADDE' has no --check --only-kladde; install a newer Kladde" >&2
+	exit 0
+fi
+
+# check FILE [NAME]: check FILE (- for standard input, named NAME); prints
+# the diagnostics and returns 1 when one is an error.
+check() {
+	if [ "$1" = - ]; then
+		$KLADDE --check - --stdin-name "$2" --only-kladde
+	else
+		$KLADDE --check "$1" --only-kladde
+	fi
+}
+
+case $1 in
+	--claude-hook)
+		# The edited file: "file_path" in tool_input (Write, Edit, MultiEdit).
+		# (A path with a double quote in it is not found.)
+		file=$(sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 \
+			| sed 's|\\/|/|g; s|\\\\|\\|g')
+		{ [ -n "$file" ] && is_markdown "$file" && [ -f "$file" ]; } || exit 0
+		output=$(check "$file")
+		if [ -n "$output" ]; then
+			printf 'kladde --check %s:\n%s\n' "$file" "$output" >&2
+			exit 2
+		fi
+		exit 0
+		;;
+	--staged)
+		# core.quotepath=off: names with umlauts come as they are.
+		git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR -- '*.md' '*.markdown' | {
+			status=0
+			while IFS= read -r file; do
+				git show ":$file" | check - "$file" || status=1
+			done
+			exit $status
+		}
+		exit $?
+		;;
+	*)
+		status=0
+		for file in "$@"; do
+			{ is_markdown "$file" && [ -f "$file" ]; } || continue
+			check "$file" || status=1
+		done
+		exit $status
+		;;
+esac
