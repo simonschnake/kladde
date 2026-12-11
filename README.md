@@ -466,6 +466,68 @@ prints the generated TeX fragment path. It accepts optional Lua profile
 settings such as `profile=slides slide_level=2`. An explicit `document_id`
 keeps generated footnote label prefixes stable across source edits.
 
+### Check a source without building it
+
+`kladde --check notes.md` parses the file as every format its front matter
+names (text without one), for students and, if the file has audience
+blocks, for instructors. It prints each warning and error with its
+position and builds nothing:
+
+```text
+notes.md:9:6: warning: [math-delimiter] unclosed delimiter $$; kept literal
+notes.md:20:1: error: [div-fence] unclosed div fence (note)
+```
+
+The exit status is 1 when there is an error. `kladde --check -` reads
+standard input; `--stdin-name NAME` sets the file name printed in each line.
+Editors use this to check a buffer that has not been saved.
+
+### Neovim
+
+`editors/nvim` is a small Neovim plugin. A Markdown buffer counts as a Kladde
+document when a `.kladde` file is in its directory or above, when its
+front matter has a key only Kladde reads, such as `format` or `audience`, or
+when it contains a `:::` div.
+The buffer keeps the `markdown` filetype and is marked with `vim.b.kladde`.
+In such buffers the plugin:
+
+- shows the nesting depth of `:::` divs in the sign column and labels each
+  fence with its class and the line of its partner,
+- makes `%` on a fence line jump to the matching fence,
+- defines the nvim-lint linters `kladde` (`kladde --check`) and
+  `markdownlint-kladde`. The latter runs markdownlint with
+  `editors/nvim/markdownlint-kladde.jsonc`, which turns off the rules that
+  misread math, LaTeX, spans and labels,
+- hides marksman's diagnostics, which read LaTeX arguments such as
+  `\tocframe[false]` as reference links; its navigation stays,
+- sets the LTeX language from the front matter `language` key (Babel names
+  such as `ngerman` or `english`) and adds the buffer's div classes and LaTeX
+  command names to LTeX's dictionary.
+
+With lazy.nvim:
+
+```lua
+{
+  dir = "~/projects/kladde/editors/nvim",
+  name = "kladde.nvim",
+  lazy = false,
+  opts = { cmd = { "kladde" } },
+  config = function(_, opts) require("kladde").setup(opts) end,
+}
+```
+
+Then add `"kladde"` and `"markdownlint-kladde"` to nvim-lint's linters for
+`markdown`:
+
+```lua
+lint.linters.kladde = require("kladde").linter()
+lint.linters["markdownlint-kladde"] =
+  require("kladde").markdownlint_linter(lint.linters["markdownlint-cli2"])
+```
+
+Both linters only run in Kladde buffers when you use LazyVim's `condition`.
+Without LazyVim, check `vim.b.kladde` before calling `lint.try_lint`.
+
 ## Lectures as handouts and slides
 
 Both LuaLaTeX documents read the same Markdown file with

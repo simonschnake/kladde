@@ -1,0 +1,27 @@
+// markdownlint for Kladde documents: the rules that misread Kladde syntax
+// are off, so what remains is about the Markdown itself. kladde --check
+// reports what Kladde itself cannot read.
+{
+  "default": true,
+
+  // Kladde syntax that plain Markdown misreads
+  "MD034": false, // bare URLs: URLs in LaTeX arguments such as \href{...}
+  "MD037": false, // spaces in emphasis: * and _ in $math$ and LaTeX
+  "MD051": false, // link fragments: labels like [Abschnitt](#sec:intro)
+  "MD052": false, // reference links: spans like [Text]{.alert}
+  "MD055": false, // table pipes: a ::: fence right after a table
+  "MD056": false, // table column count: the same
+  "MD060": false, // table column style: alignment of pipes is style only
+
+  // Too annoying for notes (as in the general config)
+  "MD013": false, // line length
+  "MD001": false, // heading levels can jump, e.g. # -> ###
+  "MD022": false, // headings do not need blank lines around them
+  "MD024": { "siblings_only": true },
+  "MD025": false, // several H1 headings (sections, slides)
+  "MD026": false, // punctuation at the end of headings
+  "MD041": false, // the file does not need to start with an H1
+  "MD040": false, // fenced code blocks do not need a language
+  "MD031": false, // fenced code blocks do not need blank lines around them
+  "MD032": false  // lists do not need blank lines around them
+}
