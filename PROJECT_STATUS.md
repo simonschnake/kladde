@@ -267,6 +267,14 @@ hängen Breitenberechnung und Ausgabe an zwei Stellen vom selben TeX-Text ab.
    Folien und Text mit dem bisherigen Ergebnis, auch bei einer Mischung
    aus expliziten und automatischen Breiten.
 
+Der Umbau gilt nicht nur für Spalten: Auch das Ende einer Umgebung,
+Figure, Caption und die Spaltengruppe schreibt `divs.select` heute als
+rohes LaTeX. Alle diese Stellen werden getypte Marker (`EnvironmentEnd`,
+`ColumnsBegin`/`ColumnsEnd`, `Column`, `FigureBegin`/`FigureEnd`,
+`Caption`), und nur der Writer erzeugt LaTeX. `lecture.structure` muss die
+neuen Marker wie bisher als Inhalt zählen, damit sich keine Foliengrenze
+verschiebt.
+
 Damit lassen sich Profilfilterung und LaTeX-Layout unabhängig testen.
 Ein späterer Writer für ein weiteres Ausgabeformat kann dieselben
 Spaltenknoten verwenden. Für diesen späteren Schritt sind außerdem der
