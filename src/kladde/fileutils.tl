@@ -32,15 +32,50 @@ function fileutils.read_file(path: string): string, string
 end
 
 
--- Function to save file content
+-- Publish only after both writing and closing succeed. The temporary file
+-- lives beside the destination so renaming it stays on the same filesystem.
+-- Its folder name must not start with a dot: inside LuaLaTeX, openout_any=p
+-- (TeX Live's default) refuses to create or write such paths.
 function fileutils.save_file(path: string, content: string): boolean, string
-    local file = io.open(path, "w")
-    if not file then
-        return nil, "Unable to write file: " .. path
+    local message = "Unable to write file: " .. path
+    local parent = path:match("^(.*[/\\])") or ""
+    local stamp, attempt = os.time(), 0
+    local stage: string
+    while true do
+        attempt = attempt + 1
+        stage = parent .. ("kladde-tmp-%d-%d"):format(stamp, attempt)
+        local created, problem = lfs.mkdir(stage)
+        if created then break end
+        if not lfs.symlinkattributes(stage, "mode") then return nil, message .. ": " .. problem end
     end
-    file:write(content)
-    file:close()
-    return true
+    local temporary = join_path(stage, "output")
+    local file, problem = io.open(temporary, "w")
+    if file then
+        local written, write_error = file:write(content)
+        local closed, close_error = file:close()
+        if not written then
+            problem = write_error
+        elseif not closed then
+            problem = close_error
+        else
+            local published: boolean
+            published, problem = os.rename(temporary, path)
+            -- On Windows rename can refuse an existing destination. The
+            -- complete replacement is ready, so remove only the old file.
+            if not published and path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
+                local removed: boolean
+                removed, problem = os.remove(path)
+                if removed then published, problem = os.rename(temporary, path) end
+            end
+            if published then
+                lfs.rmdir(stage)
+                return true
+            end
+        end
+    end
+    os.remove(temporary)
+    lfs.rmdir(stage)
+    return nil, message .. ": " .. tostring(problem)
 end
 
 -- Function to create a directory if it doesn't exist

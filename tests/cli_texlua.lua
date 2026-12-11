@@ -236,6 +236,34 @@ test("reports overfull boxes at their Markdown lines", function()
 	assert(not out:find("full.md:5:", 1, true), out)
 end)
 
+test("keeps uneven table cells and fenced comments in the PDF", function()
+	local regression = work .. "/table-and-fence.md"
+	write(regression, [=[
+| A | B |
+|---|---|
+| \(a|b\) | two |
+| a | b | WICHTIG |
+
+> ~~~
+> look ~~~ here
+> <!-- literal -->
+> # example
+
+# Outside
+]=])
+	local code, out = kladde("--check table-and-fence.md --json")
+	assert(code == 0 and out:find('"line":4,"column":1,"severity":"warning","category":"table"', 1, true), out)
+	-- The ~~~ fence in the quote is never closed: it ends with the quote.
+	assert(out:find('"line":6,"column":1,"severity":"warning","category":"code-fence"', 1, true), out)
+	assert(out:find('"errors":0,"warnings":2', 1, true), out)
+	code, out = kladde("table-and-fence.md")
+	assert(code == 0, out)
+	local text = pdf_text(work .. "/table-and-fence.pdf")
+	for _, expected in ipairs({ "WICHTIG", "look ~~~ here", "<!-- literal -->", "# example", "Outside" }) do
+		assert(text:find(expected, 1, true), text)
+	end
+end)
+
 test("writes diagnostics and results as JSON Lines with --json", function()
 	local code, out = sh(env .. quote(cli) .. " wide.md --json 2>/dev/null")
 	assert(code == 0, out)
@@ -316,6 +344,16 @@ test("explains a LaTeX log at its Markdown lines", function()
 	code, out = kladde("--explain-log project-log/main.log --json")
 	assert(code == 1 and out:find('{"type":"diagnostic","file":"./slides.md","line":8,', 1, true)
 		and out:find('{"type":"result","ok":false}\n$'), out)
+	-- A new map beside an older fragment must leave the diagnostic in TeX.
+	write(work .. "/project-log/" .. fragment, "% cache:abcd\n")
+	local map = work .. "/project-log/" .. fragment:gsub("%.tex$", ".map")
+	write(map, "% kladde source map 2 ef01\nsource ./slides.md\n2 4\n5 7 p\n9 4 f\n")
+	code, out = kladde("--explain-log project-log/main.log")
+	assert(code == 1 and out:find(fragment .. ":6:1: error:", 1, true)
+		and not out:find("./slides.md", 1, true), out)
+	write(map, "% kladde source map 2 abcd\nsource ./slides.md\n2 4\n5 10 p\n9 4 f\n")
+	code, out = kladde("--explain-log project-log/main.log")
+	assert(code == 1 and out:find("./slides.md:11:1: error:", 1, true), out)
 	write(work .. "/project-log/clean.log", "This is LuaHBTeX\nOutput written on main.pdf\n")
 	code, out = kladde("--explain-log project-log/clean.log")
 	assert(code == 0 and out == "", out)
@@ -377,6 +415,13 @@ test("checks a source without building it", function()
 	write(work .. "/project/slide.md", "## Slide\n\n- Item\n\n  ::: notes\n  Say this\n  :::\n")
 	code, out = kladde("--check project/slide.md --only-kladde")
 	assert(code == 1 and out:find("project/slide.md:5:1: error: [div-fence] notes divs belong at the top level", 1, true), out)
+	-- A value of the wrong kind is reported in the .kladde file, at its line;
+	-- the rest of the check goes on without it.
+	write(work .. "/project/.kladde", "format: slides\nh1: bogus\n")
+	code, out = kladde("--check project/slide.md")
+	assert(code == 1 and out:find("/project/.kladde:2:1: error: [front-matter] key h1 expects one of", 1, true)
+		and out:find("project/slide.md:5:1: error: [div-fence] notes divs", 1, true)
+		and not out:find("slide.md:1:1:", 1, true), out)
 	write(work .. "/project/.kladde", "format: [slides\n")
 	code, out = kladde("--check project/slide.md")
 	assert(code == 2 and out:find("/project/.kladde:1: unclosed list for format", 1, true), out)
@@ -866,8 +911,10 @@ test("watch follows the template, its inputs, the image and the bibliography", f
 		assert(wait_for(shows("Custom layout"), 60), "first build missing")
 		write(layout_dir .. "/header.tex", "\\newcommand{\\CustomHeader}{Edited header}\n")
 		assert(wait_for(shows("Edited header"), 30), "template include change missed")
-		write(layout, LAYOUT:gsub("Format ", "Edited template, format "))
-		assert(wait_for(shows("Edited template"), 30), "template change missed")
+		local edited_layout, replacements = LAYOUT:gsub("Level ", "Edited template, level ")
+		assert(replacements == 1, "expected exactly one level label in the template")
+		write(layout, edited_layout)
+		assert(wait_for(shows("Edited template, level 2"), 30), "template change missed")
 		write(bib, BIBLIOGRAPHY:gsub("Computing Machinery", "Watched Machinery"))
 		assert(wait_for(shows("Watched Machinery"), 30), "bibliography change missed")
 		local before = first_image()
@@ -1177,6 +1224,22 @@ test("reports bad front matter and unused keys", function()
 	write(bad, "---\ntitle: Fine\ntitel: typo\n---\n\nText.\n")
 	local code, out = kladde(quote(bad))
 	assert(code == 0 and out:find("front matter: key titel is not used", 1, true), out)
+end)
+
+test("check and build report malformed front matter at the same line", function()
+	local bad = paper_dir .. "/bad.md"
+	for _, case in ipairs({
+		{ "format: typo", "key format expects one of text, handout, slides" },
+		{ "toc: maybe", "key toc expects true or false" },
+		{ 'author: "Name', "unclosed quoted value for author" },
+	}) do
+		write(bad, "---\ntitle: T\n" .. case[1] .. "\n---\n\nText.\n")
+		local code, out = kladde(quote(bad))
+		assert(code == 2 and out:find("bad.md:3: front matter: " .. case[2], 1, true), out)
+		code, out = kladde("--check " .. quote(bad) .. " --json")
+		assert(code == 1 and out:find('"line":3,"column":1,"severity":"error","category":"front-matter","message":"'
+			.. case[2] .. '"', 1, true), out)
+	end
 end)
 
 test("watch follows the front matter", function()

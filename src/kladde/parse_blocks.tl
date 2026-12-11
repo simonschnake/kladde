@@ -2,6 +2,7 @@ local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
+local delimiters = require("kladde.delimiters")
 local comments = require("kladde.comments")
 local attribute_lists = require("kladde.attributes")
 
@@ -40,7 +41,10 @@ grammar.footnote_definition = newline * P(" ") ^ -3 * P("[^")
 	* C((P(1) - newline) ^ 0 * footnote_continuation ^ 0)
 	/ function(identifier: string, content: string): RawBlock
 		content = content:gsub("\n    ", "\n"):gsub("\n\t", "\n")
-		return nodes.footnote_definition(identifier, content:match("^%s*(.-)%s*$"))
+		local definition = nodes.footnote_definition(identifier, content:match("^%s*(.-)%s*$"))
+		local _, leading_lines = content:match("^%s*"):gsub("\n", "")
+		definition.content_line_offset = leading_lines
+		return definition
 	end
 
 --------------------
@@ -260,10 +264,14 @@ end
 -- the line the block starts on. Container rules build the line maps of their
 -- content from it. While probing (starts_block, ends_in_paragraph), rules
 -- only tell whether a block is there and do not parse container content.
+local record block_parser
+end
+
 local record Context
 	lines: {integer}
 	first_line: integer
 	probing: boolean
+	fences: {integer: comments.Fence}
 end
 local context: Context = { probing = false }
 
@@ -366,27 +374,12 @@ local function scan_list(subject: string, line_start: integer): integer | boolea
 				if #lines == 1 and lines[1] == "" then break end
 				pending = pending + 1
 			elseif indent > marker_indent then
-				-- A code fence, as every pass reads it (spans), belongs to the
-				-- item only as a whole; otherwise it ends the item.
-				local fence_end = spans.line_fence_end(subject, next_start)
-				if fence_end then
-					text_stop = subject:find("\n", fence_end, true) or #subject + 1
-					local fenced_lines: {string} = {}
-					for fenced_line in subject:sub(next_start, text_stop - 1):gmatch("[^\n]*") do
-						local fenced_indent, fenced_rest = indentation(fenced_line)
-						if fenced_rest ~= "" and fenced_indent <= marker_indent then
-							fenced_lines = nil
-							break
-						end
-						fenced_lines[#fenced_lines + 1] = strip_columns(fenced_line, column)
-					end
-					if not fenced_lines then break end
-					for _ = 1, pending do lines[#lines + 1] = "" end
-					for _, fenced_line in ipairs(fenced_lines) do lines[#lines + 1] = fenced_line end
-				else
-					for _ = 1, pending do lines[#lines + 1] = "" end
-					lines[#lines + 1] = strip_columns(text, column)
-				end
+				-- A code fence short of the item's content column is no part
+				-- of it, as in CommonMark: it ends the item. Inside, its code
+				-- would run to the item's end and leave the rest as text.
+				if indent < column and spans.line_fence(subject, next_start) then break end
+				for _ = 1, pending do lines[#lines + 1] = "" end
+				lines[#lines + 1] = strip_columns(text, column)
 				pending = 0
 				keep_open(lazy, lines[#lines])
 				finish = text_stop
@@ -433,36 +426,26 @@ grammar.list = #(newline * horizontal_space * (S("-*+") + R("09") + R("az") * P(
 -- Code
 --------------------
 
--- A fence of three or more backticks or tildes, indented by up to three
--- spaces and closed by a run of the same character at least as long
--- (spans.line_fence_end, shared with every pass). As in CommonMark, the
--- opening fence's indentation is removed from each content line.
-local function fenced(character: string): Pattern
-	return newline * Cmt(Cp() * P(" ") ^ -3 * P(character) ^ 3 * C(rest_of_line ^ -1) * newline * Cp(),
-		function(subject: string, _: integer, line_start: integer, info: string, content_start: integer): integer | boolean, string, string
-			local finish, indent = spans.line_fence_end(subject, line_start)
-			if not finish then return false end
-			local closing = finish
-			while subject:sub(closing - 1, closing - 1) == character do closing = closing - 1 end
-			-- The closing run must follow the opening line; the block may be
-			-- empty, as in CommonMark (a run on the opening line is no fence).
-			if closing < content_start then return false end
-			local content = subject:sub(content_start, closing - 1)
-			if indent > 0 then
-				content = ("\n" .. content):gsub("\n" .. (" ?"):rep(indent), "\n"):sub(2)
-			end
-			-- The closing fence's own indentation is not content.
-			return finish + 1, info, (content:gsub("\n +$", "\n"))
-		end)
-end
-
-grammar.code = (fenced("`") + fenced("~"))
-	/ function(code_type: string, content: string): RawBlock
-		if code_type == "tex" then
-			return nodes.latex(content)
-		end
-		return nodes.code(code_type, content)
+grammar.code = Cmt(newline, function(subject: string, line_start: integer): integer | boolean, RawBlock
+	local finish, indent, content_start, closing, info = spans.line_fence(subject, line_start)
+	if not finish then return false end
+	if context.fences and not context.probing then
+		local first = context.first_line
+		local last = first + count_lines(subject:sub(line_start, finish - 1))
+		context.fences[context.lines[first]] = { last_line = context.lines[last], closed = closing ~= nil }
 	end
+	local content = subject:sub(content_start, (closing or finish) - 1)
+	if indent > 0 then
+		content = ("\n" .. content):gsub("\n" .. (" ?"):rep(indent), "\n"):sub(2)
+	end
+	if closing and info == "tex" then
+		return finish, nodes.latex(content)
+	end
+	if content ~= "" and content:sub(-1) ~= "\n" then
+		content = content .. "\n"
+	end
+	return finish, nodes.code(info, content)
+end)
 
 --------------------
 -- Blockquote
@@ -511,31 +494,36 @@ local function trim(value: string): string
 	return value:match("^%s*(.-)%s*$")
 end
 
-local function split_table_row(line: string): {string}
+local function split_table_row(line: string): {string}, boolean
 	line = trim(line)
+	local has_pipe = false
 	if line:sub(1, 1) == "|" then
+		has_pipe = true
 		line = line:sub(2)
 	end
-	if line:sub(-1) == "|" then
+	if line:sub(-1) == "|" and not delimiters.is_escaped(line, #line) then
+		has_pipe = true
 		line = line:sub(1, -2)
 	end
 
 	local cells: {string} = {}
 	local cell_start = 1
-	local in_math = false
 	local scanned = links.mask_destinations(line)
 	local index = 1
 
 	while index <= #line do
 		local character = scanned:sub(index, index)
-		local previous = index > 1 and line:sub(index - 1, index - 1) or ""
-
-		if character == "`" and previous ~= "\\" and not in_math then
-			-- Pipes inside a code span do not split cells (see spans).
+		local opening, closing = spans.math_span(scanned, index)
+		if character == "`" and not delimiters.is_escaped(scanned, index) then
 			index = spans.code_or_run_end(scanned, index)
-		elseif character == "$" and previous ~= "\\" then
-			in_math = not in_math
-		elseif character == "|" and previous ~= "\\" and not in_math then
+		elseif closing then
+			index = closing + #spans.math_closer(opening) - 1
+		elseif opening then
+			index = index + #opening - 1
+		elseif character == "\\" then
+			index = spans.command_end(scanned, index) or index
+		elseif character == "|" and not delimiters.is_escaped(scanned, index) then
+			has_pipe = true
 			table.insert(cells, trim(line:sub(cell_start, index - 1)))
 			cell_start = index + 1
 		end
@@ -543,7 +531,7 @@ local function split_table_row(line: string): {string}
 	end
 
 	table.insert(cells, trim(line:sub(cell_start)))
-	return cells
+	return cells, has_pipe
 end
 
 local function table_alignment(separator: string): string
@@ -555,25 +543,28 @@ local function table_alignment(separator: string): string
 	return "l"
 end
 
-local table_line = C(#((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1)
+local raw_table_line = #((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1
+local table_line = Cmt(C(raw_table_line),
+	function(_: string, finish: integer, text: string): integer | boolean, {string}
+		local cells, has_pipe = split_table_row(text)
+		if not has_pipe then return false end
+		return finish, cells
+	end)
 local separator_cell = horizontal_space * P(":") ^ -1 * P("-") ^ 1 * P(":") ^ -1 * horizontal_space
 local separator_line = C(horizontal_space * P("|") ^ -1 * separator_cell * (P("|") * separator_cell) ^ 1 * P("|") ^ -1 * horizontal_space)
 
 grammar.table = newline
+	* #(raw_table_line * newline * separator_line)
 	* table_line
 	* newline
 	* separator_line
 	* (newline * table_line) ^ 0
-	/ function(header_line: string, separator: string, ...: string): RawBlock
-		local rows: {{string}} = {}
+	/ function(headers: {string}, separator: string, ...: {string}): RawBlock
 		local alignments: {string} = {}
-		for _, cell in ipairs(split_table_row(separator)) do
+		for _, cell in ipairs((split_table_row(separator))) do
 			table.insert(alignments, table_alignment(cell))
 		end
-		for index, row in ipairs({ ... }) do
-			rows[index] = split_table_row(row)
-		end
-		return nodes.table(split_table_row(header_line), alignments, rows)
+		return nodes.table(headers, alignments, { ... })
 	end
 
 --------------------
@@ -761,6 +752,7 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 		local first = #blocks + 1
 		add_text(blocks, text)
 		local cursor = 1
+		local line_cursor, visible_line = 1, first_line
 		for index = first, #blocks do
 			local block = blocks[index]
 			local at: integer
@@ -774,7 +766,10 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 			end
 			if at and not (block is nodes.Blank) then
 				local visible = text:find("%S", at) or at
-				nodes.source_lines[block] = source_line(first_line + count_lines(text:sub(1, visible - 1)))
+				-- Count only the line breaks since the previous block's position.
+				visible_line = visible_line + count_lines(text:sub(line_cursor, visible - 1))
+				line_cursor = visible
+				nodes.source_lines[block] = source_line(visible_line)
 			end
 		end
 	end
@@ -796,6 +791,12 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 				node.column = node.position - position
 			else
 				nodes.source_lines[node] = source_line(line + 1)
+			end
+			if node is nodes.RawTable then
+				nodes.source_lines[node.headers] = source_line(line + 1)
+				for index, row in ipairs(node.rows) do
+					nodes.source_lines[row] = source_line(line + 2 + index)
+				end
 			end
 			blocks[#blocks + 1] = node
 		else
@@ -822,8 +823,11 @@ setext_headings = function(block: nodes.RawParagraph, result: {RawBlock})
 		local line = content:sub(position, line_end_index - 1)
 		local indent = line:match("^( *)=+[ \t]*$")
 		if indent and #indent <= 3 and paragraph_start then
-			-- Like an ATX heading, the heading owns the newline before it.
-			local before = content:sub(consumed, paragraph_start - 2)
+			-- Like an ATX heading, the heading owns the newline before it. Text
+			-- after a block that ends inside a line starts without a newline:
+			-- then the heading starts the text, and nothing comes before it
+			-- (sub(1, -1) would repeat the whole text).
+			local before = paragraph_start > consumed and content:sub(consumed, paragraph_start - 2) or ""
 			if before:find("%S") then result[#result + 1] = nodes.raw_paragraph(before) end
 			local lines: {string} = {}
 			for text in content:sub(paragraph_start, position - 2):gmatch("[^\n]+") do
@@ -858,9 +862,19 @@ end
 
 -- lines maps the lines of str to source lines (see Context); without it, a
 -- line's number is its index minus one, as str starts with a newline.
-local function parse_blocks(str: string, lecture_profile?: boolean, nested?: boolean, lines?: {integer}): {RawBlock}
+function block_parser.parse(str: string, lecture_profile?: boolean, nested?: boolean, lines?: {integer}): {RawBlock}
 	if nested then return parse_content(str, lines) end
 	return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines)
 end
 
-return parse_blocks
+function block_parser.fence_lines(str: string, lecture_profile?: boolean, nested?: boolean): {integer: comments.Fence}
+	local lines: {integer} = {}
+	for index = 1, count_lines(str) + 1 do lines[index] = index end
+	local fences: {integer: comments.Fence} = {}
+	context.fences = fences
+	block_parser.parse(str, lecture_profile, nested, lines)
+	context.fences = nil
+	return fences
+end
+
+return block_parser

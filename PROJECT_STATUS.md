@@ -247,6 +247,31 @@ automatisch angelegt.
 - Die CLI hat keinen vorkompilierten Format-Cache mehr; der erste Build eines
   PDFs ist dadurch langsamer als mit dem früheren `--cache-format`.
 
+### Geplanter Umbau der Spaltenverarbeitung
+
+Heute legt `divs.select` für eine Spalte ohne Breitenangabe zunächst
+`\par` ab. Beim Schließen der Gruppe erkennt es die automatische Breite
+an diesem Text und ersetzt ihn im Folienprofil durch Beamer-Code. Dadurch
+hängen Breitenberechnung und Ausgabe an zwei Stellen vom selben TeX-Text ab.
+
+1. Spaltengruppen und Spalten als typisierte Knoten im Syntaxbaum erhalten.
+   Die Div-Verarbeitung filtert weiterhin nach Profil und Zielgruppe, prüft
+   die Verschachtelung und zählt die sichtbaren Spalten. Eine Spalte behält
+   ihre optionale Breitenangabe, die Gruppe ihre Layoutargumente.
+2. Die Darstellung in den LaTeX-Writer verschieben. Dort stehen alle
+   sichtbaren Spalten fest, wenn der Writer die automatische Breite für
+   Beamer berechnet oder die Absätze für die Textausgabe schreibt.
+3. Die Abnahme auf zwei Ebenen prüfen. Strukturtests prüfen Reihenfolge,
+   Sichtbarkeit und Breitenangaben sowie die Diagnose bei zu wenigen
+   sichtbaren Spalten. Ausgabetests vergleichen das erzeugte LaTeX für
+   Folien und Text mit dem bisherigen Ergebnis, auch bei einer Mischung
+   aus expliziten und automatischen Breiten.
+
+Damit lassen sich Profilfilterung und LaTeX-Layout unabhängig testen.
+Ein späterer Writer für ein weiteres Ausgabeformat kann dieselben
+Spaltenknoten verwenden. Für diesen späteren Schritt sind außerdem der
+TeX-Cachekommentar und das abschließende `\par` in `core.convert` zu klären.
+
 ## Designentscheidungen
 
 LaTeX-Funktionalität hat Vorrang vor strikter Markdown-Konformität. Unklare

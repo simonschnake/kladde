@@ -60,6 +60,10 @@ return function(luaunit)
 			{ "---\n# comment\n- item\ntitle: A\n---\n", nil, nil },
 			{ "---\ntitle: A\n- item\n---\n", 3, "list item without a key above it" },
 			{ "---\nfiles: [a.bib, b.bib\n---\n", 2, "unclosed list for files" },
+			{ "---\ntitle: \"A\n---\n", 2, "unclosed quoted value for title" },
+			{ "---\ntitle: 'A' extra\n---\n", 2, "unexpected text after quoted value for title" },
+			{ "---\nfiles: [\"a, b]\n---\n", 2, "unclosed quoted value for files" },
+			{ "---\nfiles:\n  - 'a\n---\n", 3, "unclosed quoted value for files" },
 		}) do
 			local metadata, _, err, line = front_matter.split(case[1])
 			if case[3] then
@@ -72,6 +76,18 @@ return function(luaunit)
 				luaunit.assertEquals(err, nil)
 			end
 		end
+	end
+
+	function test_front_matter_handles_escaped_quotes_and_comments()
+		local metadata, _, err, _, lines = front_matter.split([=[
+---
+title: "Say \"hi\"" # comment
+files: ["a\", b", 'O''Brien, c', d] # comment
+---
+]=])
+		luaunit.assertEquals(err, nil)
+		luaunit.assertEquals(metadata, { title = 'Say "hi"', files = { 'a", b', "O'Brien, c", "d" } })
+		luaunit.assertEquals(lines, { title = 2, files = 3 })
 	end
 
 	function test_parse_skips_front_matter_and_keeps_line_numbers()

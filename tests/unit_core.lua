@@ -1,8 +1,69 @@
 local core = require("kladde.core")
+local fileutils = require("kladde.fileutils")
 local lfs = require("lfs")
 local helpers = require("tests.helpers")
 
 return function(luaunit)
+	function test_save_file_reports_write_and_close_failures_without_replacing_the_file()
+		local path = helpers.TMP_DIR .. "/failed-write.txt"
+		helpers.write_file(path, "previous complete file")
+		local open = io.open
+		for _, failure in ipairs({ "write", "close" }) do
+			io.open = function(name, mode)
+				local file = assert(open(name, mode))
+				return {
+					write = function(_, content)
+						if failure == "write" then
+							assert(file:write(content:sub(1, 1)))
+							return nil, "simulated write error"
+						end
+						return file:write(content)
+					end,
+					close = function()
+						assert(file:close())
+						if failure == "close" then return nil, "simulated close error" end
+						return true
+					end,
+				}
+			end
+			local ok, saved, err = pcall(fileutils.save_file, path, "replacement")
+			io.open = open
+			luaunit.assertEquals(ok, true)
+			luaunit.assertEquals(saved, nil)
+			luaunit.assertStrContains(err, "simulated " .. failure .. " error")
+			luaunit.assertEquals(helpers.read_file(path), "previous complete file")
+		end
+	end
+
+	-- LuaLaTeX (openout_any=p) refuses to create dot folders; \mdinput writes
+	-- every fragment through save_file, so its staging folder must not be one.
+	function test_save_file_stages_without_dot_folders()
+		local path = helpers.TMP_DIR .. "/no-dot-folder.txt"
+		local mkdir = lfs.mkdir
+		lfs.mkdir = function(name)
+			if name:match("[/\\]%.[^/\\]*$") or name:match("^%.") then return nil, "operation not permitted" end
+			return mkdir(name)
+		end
+		local ok, saved, err = pcall(fileutils.save_file, path, "content")
+		lfs.mkdir = mkdir
+		luaunit.assertEquals(ok, true)
+		luaunit.assertEquals({ saved, err }, { true })
+		luaunit.assertEquals(helpers.read_file(path), "content")
+	end
+
+	-- A folder that cannot be made is reported, not raised.
+	function test_save_file_and_create_directory_report_a_failed_mkdir()
+		local mkdir = lfs.mkdir
+		lfs.mkdir = function() return nil, "simulated mkdir error" end
+		local saved, save_error = fileutils.save_file(helpers.TMP_DIR .. "/unwritable.txt", "x")
+		local created, create_error = fileutils.create_directory(helpers.TMP_DIR .. "/not-made/below")
+		lfs.mkdir = mkdir
+		luaunit.assertEquals(saved, nil)
+		luaunit.assertStrContains(save_error, "simulated mkdir error")
+		luaunit.assertEquals(created, nil)
+		luaunit.assertStrContains(create_error, "simulated mkdir error")
+	end
+
 	function test_get_output_path_uses_configured_save_directory()
 		local output_path = core.get_output_path("chapters/introduction.md", {
 			save_dir = "generated",

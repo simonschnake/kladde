@@ -20,18 +20,20 @@ local record Options
 	link_label: boolean
 	-- Looks up a normalized reference label (see links.normalize_label).
 	resolve_reference: function(string): Reference
+	line_at: function(integer): integer
 end
 
 -- Placeholder token in the protected source and the node it stands for.
 local record Token
 	token: string
 	node: Inline
+	source_start: integer
+	source_end: integer
 end
 
--- An image attribute error: raised as this table so that parse, which knows
--- the file, can name it and the line of snippet, the source from "](" to "}".
+-- An image attribute error carries its source line when parsed in a document.
 local record ImageError
-	snippet: string
+	line: integer
 	message: string
 end
 
@@ -293,16 +295,17 @@ end
 
 
 -- Label warnings come from the inline parser and are passed through unchanged.
-function links.protect<W>(source: string, parse_label: function(string): ({Inline}, {W}), options?: Options): string, {Token}, {W}
+function links.protect<W>(source: string, parse_label: function(string, integer): ({Inline}, {W}), options?: Options): string, {Token}, {W}
 	options = options or {}
 	local prefix = placeholders.prefix(source, "L")
+	local paren_prefix = placeholders.prefix(source, placeholders.PAREN)
 	local tokens: {Token} = {}
 	local output: {string} = {}
 	local warnings: {W} = {}
 	local index = 1
-	local function add(node: Inline)
-		local token = placeholders.make(prefix, #tokens + 1)
-		tokens[#tokens + 1] = { token = token, node = node }
+	local function add(node: Inline, first: integer, last: integer, token_prefix?: string)
+		local token = placeholders.make(token_prefix or prefix, #tokens + 1)
+		tokens[#tokens + 1] = { token = token, node = node, source_start = first, source_end = last }
 		output[#output + 1] = token
 	end
 	-- For a candidate that is not a link here, scanning continues inside its
@@ -316,12 +319,15 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 		local malformed, malformed_label: integer, integer
 		if not literal_end and not last and not match then malformed, malformed_label = malformed_end(source, index) end
 		if literal_end then
-			add(literal_suffix(source, index, literal_end))
+			-- "(destination)" text gets a placeholder of its own kind (see
+			-- tokens.is_paren); "[reference]" text does not.
+			add(literal_suffix(source, index, literal_end), index, literal_end,
+				source:sub(index, index) == "(" and paren_prefix or nil)
 			index = literal_end + 1
 		elseif match and match.kind == "span" then
-			local content, label_warnings = parse_label(match.label)
+			local content, label_warnings = parse_label(match.label, index + 1)
 			for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
-			add(nodes.span(match.classes, match.overlay, content))
+			add(nodes.span(match.classes, match.overlay, content), index, match.finish)
 			index = match.finish + 1
 		elseif match then
 			local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1)
@@ -333,12 +339,13 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 				local size, problem: string, string
 				if braces then size, problem = attributes.image_size(braces) end
 				if problem then
-					local image_error: ImageError = { snippet = source:sub(match.label_end, match.finish + #braces + 2),
+					local image_error: ImageError = { line = options.line_at and options.line_at(index - 1),
 						message = problem }
 					error(image_error, 0)
 				end
-				add(nodes.inline_image(match.destination, size))
-				index = match.finish + 1 + (size and #braces + 2 or 0)
+				local finish = match.finish + (size and #braces + 2 or 0)
+				add(nodes.inline_image(match.destination, size), index - 1, finish)
+				index = finish + 1
 			elseif image or options.disable_links then
 				-- Not a link here (an image, or a link inside a link label).
 				output[#output + 1] = source:sub(index, index)
@@ -348,10 +355,10 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 				local content: {Inline} = { nodes.text(match.label) }
 				if match.kind == "inline" then
 					local label_warnings: {W}
-					content, label_warnings = parse_label(match.label)
+					content, label_warnings = parse_label(match.label, index + 1)
 					for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
 				end
-				add(nodes.link(match.destination, content, match.title, match.kind))
+				add(nodes.link(match.destination, content, match.title, match.kind), index, match.finish)
 				index = match.finish + 1
 			end
 		elseif malformed then
@@ -360,7 +367,7 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 			literal_until[malformed_label + 1] = malformed
 			index = index + 1
 		elseif options.link_label and not (last and source:sub(index, index + 1) == "\\(") and source:sub(index, index) == "\\" and punctuation:find(source:sub(index + 1, index + 1), 1, true) then
-			add(nodes.literal(source:sub(index + 1, index + 1)))
+			add(nodes.literal(source:sub(index + 1, index + 1)), index, index + 1)
 			index = index + 2
 		elseif last then
 			output[#output + 1] = source:sub(index, last)
@@ -371,6 +378,20 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 		end
 	end
 	return table.concat(output), tokens, warnings
+end
+
+-- Translate an offset through one pass. Each placeholder stands for one
+-- contiguous source range. Bytes between placeholders are copied unchanged.
+function links.source_position(protected: string, tokens: {Token}, position: integer): integer
+	local offset, cursor = 0, 1
+	for _, token in ipairs(tokens) do
+		local first, last = protected:find(token.token, cursor, true)
+		if not first or first > position then break end
+		if position <= last then return token.source_start end
+		offset = token.source_end - last
+		cursor = last + 1
+	end
+	return position + offset
 end
 
 -- Replace placeholder tokens in text nodes, descending into inline containers.

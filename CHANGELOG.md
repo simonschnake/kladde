@@ -29,15 +29,63 @@ them must be updated; there are no aliases.
   and `\ifMarkTwoTeXDozent`; instructor-only content belongs in
   `::: instructor` divs.
 
+### Changed
+
+- Fenced code follows CommonMark: the closing fence stands on a line of its
+  own in the same list item or quote, and a fence that is never closed runs
+  to the end of its container as code. Before, an unclosed fence stayed
+  text. Such a fence is now reported (see Added).
+- Front matter is read more strictly: an unclosed quote, or text after a
+  quoted value or a list, is an error at the key's line. Builds and
+  `kladde --check` check the settings against one schema and name the line
+  of the key at fault.
+- A table row must hold a pipe outside code, math and TeX commands; a line
+  without one ends the table. A row with more or fewer cells than the
+  separator keeps all its cells and is reported (see Added).
+- Source maps (`.map`) are version 2 and carry the fingerprint of their
+  fragment. Fragment and map are written to a temporary file first and then
+  renamed, so an interrupted conversion never leaves a mismatched pair;
+  `--explain-log` uses a map only with its own fragment and still reads
+  version 1 maps.
+
 ### Fixed
 
 - A comment in a table cell no longer counts as text when Kladde decides
   which columns may wrap; a column holding only comments stays compact.
+- `kladde --check` reports math, footnote and image problems at their own
+  line and column instead of line 1, and reports every reference to a missing
+  footnote, not only the first.
+- Pipes inside `\(…\)`, `$…$` or a TeX command's arguments no longer split a
+  table cell.
+- `kladde --outline`: a div left open in a quote or list item ends with it;
+  a div after it is no longer shown one level too deep, and a closing fence
+  in a quote no longer closes a div outside it.
+- Writing a document with many display formulas took time quadratic in
+  their number (11 s for 4,000); it is now linear (0.04 s).
+- Text after display math on the same line, underlined with `=`, became a
+  heading and the rest of the document was written a second time; it now
+  appears once (also in 0.3.0).
+- A code fence indented less than a list item's content (`1. item` followed
+  by ` ``` `) ends the item, as in CommonMark; its code no longer runs to the
+  item's end and leaves the rest as raw TeX.
+- A TeX command's optional argument right before a link
+  (``\cmd[`][text](url)``) is read the same way by every pass; before, a
+  control character could end up in the TeX (also in 0.3.0).
+- `kladde --check` places warnings correctly before an unclosed `<!--` on
+  the same line, and in a table cell after a comment over several lines.
+- Text in a span (`[text]{.alert}`) counts when Kladde decides which table
+  columns may wrap; it used to count as nothing (also in 0.3.0).
+- `kladde --check` reports a wrong value in a project's `.kladde` file in
+  that file, at its line, and checks the document without it; it used to
+  appear at line 1 of the document. The Neovim plugin shows it at the top of
+  the buffer, naming the `.kladde` line.
 
 ### Added
 
 - `kladde --explain-log LOG`: the errors of any LaTeX log at their Markdown
   lines; with the package option `layout-warnings` also overfull boxes.
+- Warnings `code-fence` (a code fence that is never closed, at its opening
+  line) and `table` (a row with another number of cells than the separator).
 
 ## 0.3.0 (2026-12-11)
 

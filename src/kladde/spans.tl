@@ -133,43 +133,36 @@ function spans.command_end(source: string, position: integer): integer
 		if problem == "unclosed" and not optional then return #source end
 		if not last then break end
 		-- [label](destination) after a command is a Markdown link, not an argument.
-		-- Later passes see a placeholder where an earlier pass replaced the
-		-- "(...)" or another construct, so a placeholder counts the same.
-		local following = source:sub(last + 1, last + 1)
-		if optional and following ~= ""
-			and (following == "(" or placeholders.markers:find(following, 1, true)) then break end
+		-- Later passes see a placeholder where the link pass kept "(...)" as
+		-- literal text, which counts the same. Other placeholders stand for
+		-- constructs that never start with "(" (a whole link starts with "[").
+		if optional and (source:sub(last + 1, last + 1) == "(" or placeholders.is_paren(source, last + 1)) then break end
 		index = last + 1
 	end
 	return index - 1
 end
 
--- A fenced code block at position, which must start a line: three or more
--- backticks or tildes, closed by a run of the same character at least as
--- long. Returns the index of the closing run's last character, or nil when
--- there is no fence or it is never closed (parse_blocks keeps it as text).
-function spans.fence_end(source: string, position: integer): integer
-	local character = source:sub(position, position)
-	if character ~= "`" and character ~= "~" then return nil end
-	local pattern = character == "`" and "`+" or "~+"
-	local run = source:match("^" .. pattern, position)
-	if #run < 3 then return nil end
-	local index = position + #run
-	while true do
-		local first, last = source:find(pattern, index)
-		if not first then return nil end
-		if last - first + 1 >= #run then return last end
-		index = last + 1
-	end
-end
-
--- A fenced code block on the line that starts at position, indented by up to
--- three spaces as in CommonMark. Returns the index of the closing run's last
--- character (see fence_end) and the width of the indentation, or nil.
-function spans.line_fence_end(source: string, position: integer): integer, integer
+-- A fence starts at this line of the enclosing container. Return the first
+-- byte after the block, opening indentation, content start, closing line
+-- start (nil for an unclosed fence), and info string.
+function spans.line_fence(source: string, position: integer): integer, integer, integer, integer, string
 	local indent = #source:match("^ ? ? ?", position)
-	local finish = spans.fence_end(source, position + indent)
-	if finish then return finish, indent end
-	return nil
+	local opening = position + indent
+	local character = source:sub(opening, opening)
+	if character ~= "`" and character ~= "~" then return nil end
+	local run, info = source:match("^(" .. character .. "+)([^\n]*)", opening)
+	if #run < 3 or (character == "`" and info:find("`", 1, true)) then return nil end
+	local newline = source:find("\n", opening, true) or #source + 1
+	local content = math.min(newline + 1, #source + 1)
+	local line = content
+	local closing = "^ ? ? ?(" .. character .. "+)[ \t]*$"
+	while line <= #source do
+		local stop = source:find("\n", line, true) or #source + 1
+		local candidate = source:sub(line, stop - 1):match(closing)
+		if candidate and #candidate >= #run then return stop, indent, content, line, info end
+		line = stop + 1
+	end
+	return #source + 1, indent, content, nil, info
 end
 
 return spans

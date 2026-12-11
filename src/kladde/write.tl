@@ -64,12 +64,24 @@ local function split_trailing_markers(text: string): string, string
 	return text:sub(1, cut - 1), text:sub(cut)
 end
 
--- Display math joins the buffer to inspect its end; that is rare.
+-- Remove the spaces after the buffer's last newline, if only spaces and
+-- markers follow it. Only the parts back to the last visible character are
+-- joined: a marker is always one part (see write_block), so this tail holds
+-- whole markers, and its end decides as the whole buffer would.
 local function remove_trailing_indent(out: Buffer): boolean
-	local body, markers = split_trailing_markers(table.concat(out.parts))
+	local parts = out.parts
+	local first = #parts + 1
+	local body, markers: string, string
+	repeat
+		first = first - 1
+		body, markers = split_trailing_markers(table.concat(parts, "", math.max(first, 1)))
+	until first <= 1 or body:find("[^ \t]")
+	first = math.max(first, 1)
 	local trimmed, removed = body:gsub("\n[ \t]+$", "\n")
-	out.parts = { trimmed .. markers }
-	return removed > 0
+	if removed == 0 then return false end
+	for index = #parts, first + 1, -1 do parts[index] = nil end
+	parts[first] = trimmed .. markers
+	return true
 end
 
 -- Without the newline every block starts with, after any leading markers.
@@ -161,6 +173,7 @@ inline_length = function(node: Inline): integer
 	elseif node is nodes.Strikethrough then return cell_length(node.content)
 	elseif node is nodes.Link then return cell_length(node.content)
 	elseif node is nodes.Other then return cell_length(node.content)
+	elseif node is nodes.Span then return cell_length(node.content)
 	elseif node is nodes.ParenCitation then
 		local length = 0
 		for _, key in ipairs(node.content) do length = length + text_length(key) end
@@ -344,7 +357,7 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 	-- beamer reads a frame's body as an argument: an error in it shows at
 	-- \end{frame}, which the map gives the slide's line.
 	local line = marking and nodes.source_lines[ast]
-	if line then emit(out, "\1", tostring(line), "f\2") end
+	if line then emit(out, "\1" .. tostring(line) .. "f\2") end
 	emit(out, "\n\\end{frame}\n")
 end
 
@@ -559,7 +572,7 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	-- Blank lines are trimmed in places (list items) and need no line.
 	if marking and not (node is nodes.Blank) then
 		local line = nodes.source_lines[node]
-		if line then emit(out, "\1", tostring(line), node is nodes.Paragraph and "p" or "", "\2") end
+		if line then emit(out, "\1" .. tostring(line) .. (node is nodes.Paragraph and "p" or "") .. "\2") end
 	end
 	if node is nodes.Paragraph then walk_nodes(node.content, out, config)
 	elseif node is nodes.Blank then emit(out, node.content)

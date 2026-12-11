@@ -11,6 +11,7 @@
 
 local lfs = require("lfs")
 local type FrontMatter = require("kladde.front_matter")
+local type Settings = require("kladde.settings")
 -- The parser's kladde.lint (not required as a type: kladde.core declares
 -- its own kpse global).
 local type LintDiagnostic = record
@@ -393,29 +394,6 @@ local function lua_literal(value: any): string
 	return tostring(value)
 end
 
--- Options with a fixed set of values: the field, its flag, the values.
-local CHOICES: {{string}} = {
-	{ "format", "--format", "text", "handout", "slides" },
-	{ "paper", "--paper", "a4", "letter" },
-	{ "font_size", "--font-size", "10", "11", "12" },
-	{ "slide_level", "--slide-level", "1", "2", "3", "4", "5", "6" },
-	{ "h1", "--h1", "section", "frame", "hide", "outline" },
-	{ "audience", "--audience", "student", "instructor" },
-}
-
--- The allowed values of a field as a message, or nil when value is one.
-local function choice_error(field: string, value: string): string
-	for _, choice in ipairs(CHOICES) do
-		if choice[1] == field then
-			for position = 3, #choice do
-				if value == choice[position] then return nil end
-			end
-			return "one of " .. table.concat(choice, ", ", 3)
-		end
-	end
-	return nil
-end
-
 -- Defaults apply after the command line and the front matter.
 local DEFAULTS: {string: string} = {
 	author = "", date = "", paper = "a4", language = "ngerman",
@@ -493,22 +471,25 @@ local function parse_arguments(arguments: {string}): Options
 		table.insert(options.audiences, "instructor")
 		options.instructor = nil
 	end
-	for _, choice in ipairs(CHOICES) do
+	return options
+end
+
+local function check_argument_values(options: Options, settings: Settings)
+	for _, choice in ipairs(settings.choices) do
 		local value = (options as {string: string})[choice[1]]
-		local expected = value ~= nil and choice_error(choice[1], value)
+		local expected = value ~= nil and settings.choice_error(choice[1], value)
 		if expected then fail(("%s expects %s"):format(choice[2], expected)) end
 	end
 	local function check_list(name: string, list: {string})
 		if not list then return end
 		if #list == 0 then fail(("--%s expects a value"):format(name)) end
 		for _, item in ipairs(list) do
-			local expected = choice_error(name, item)
+			local expected = settings.choice_error(name, item)
 			if expected then fail(("--%s expects %s"):format(name, expected)) end
 		end
 	end
 	check_list("format", options.formats)
 	check_list("audience", options.audiences)
-	return options
 end
 
 local function extension_of(path: string): string
@@ -597,8 +578,11 @@ local function validate(options: Options)
 	if options.speaker_notes and not slides then fail("--speaker-notes requires --format slides") end
 	if options.h1 and not slides then fail("--h1 requires --format slides") end
 	if options.slide_level and options.format == "text" then fail("--slide-level requires --format handout or slides") end
-	if not options.language:match("^%a[%w-]*$") then fail("--language must be one Babel language name") end
-	if not options.citation_style:match("^%a[%w-]*$") then fail("--citation-style must be one biblatex style name") end
+	local schema = require("kladde.settings")
+	local language_error = schema.value_error("language", options.language)
+	if language_error then fail("--language must be " .. language_error) end
+	local style_error = schema.value_error("citation_style", options.citation_style)
+	if style_error then fail("--citation-style must be " .. style_error) end
 	if options.no_bibliography and #options.bibliography > 0 then
 		fail("--no-bibliography only turns off $" .. BIBLIOGRAPHY_VARIABLE .. "; drop one of them")
 	end
@@ -655,23 +639,11 @@ end
 
 local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
 
--- The settings a front matter block may give: the option field and its kind
--- (and, for lists, the name their values are checked under).
-local FRONT_MATTER: {string: {string}} = {
-	title = { "title", "text" }, author = { "author", "text" }, date = { "date", "text" },
-	format = { "formats", "list", "format" }, audience = { "audiences", "list", "audience" },
-	paper = { "paper", "text" }, language = { "language", "text" },
-	["font-size"] = { "font_size", "text" }, ["slide-level"] = { "slide_level", "text" },
-	h1 = { "h1", "text" }, ["citation-style"] = { "citation_style", "text" },
-	template = { "template", "path" }, ["title-image"] = { "title_image", "path" },
-	toc = { "toc", "flag" }, numbered = { "numbered", "flag" },
-	["writing-margin"] = { "writing_margin", "flag" }, ["no-footer"] = { "no_footer", "flag" },
-	["no-bibliography"] = { "no_bibliography", "flag" }, bibliography = { "document_bibliography", "paths" },
-}
-
 -- The parser's front matter module, from the Kladde bundle beside the
 -- script or in the TeX tree, so the CLI reads blocks exactly as \mdinput does.
+local bundle_loaded = false
 local function load_bundle(root: string)
+	if bundle_loaded then return end
 	local bundle = root .. "/kladde.lua"
 	if not is_file(bundle) then
 		kpse.set_program_name("luatex")
@@ -679,6 +651,7 @@ local function load_bundle(root: string)
 		if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
 	end
 	dofile(bundle)
+	bundle_loaded = true
 end
 
 local function front_matter_module(root: string): FrontMatter
@@ -800,26 +773,40 @@ local function check(arguments: {string}, root: string): integer
 	end
 	load_bundle(root)
 	if only_kladde and not is_kladde_document(name, content) then return 0 end
+	local lint = (require as function(string): any)("kladde.lint") as Lint
+	local status = 0
+	local counts: {string: integer} = { error = 0, warning = 0 }
+	local function report(file: string, diagnostic: LintDiagnostic)
+		if json then
+			io.write(json_diagnostic(file, diagnostic.line, diagnostic.column, diagnostic.severity,
+				diagnostic.category, diagnostic.message))
+		else
+			io.write(lint.format(diagnostic, file), "\n")
+		end
+		counts[diagnostic.severity] = counts[diagnostic.severity] + 1
+		if diagnostic.severity == "error" then status = 1 end
+	end
 	local defaults: {string: FrontMatter.Value} = nil
 	local marker = kladde_marker(name)
 	if marker then
 		local front_matter = (require as function(string): any)("kladde.front_matter") as FrontMatter
-		local metadata, problem, line = front_matter.read(read_file(marker))
+		local metadata, problem, line, lines = front_matter.read(read_file(marker))
 		if not metadata and problem then fail(("%s:%d: %s"):format(marker, line or 1, problem)) end
+		-- A value of the wrong kind is the .kladde file's error, reported at
+		-- its line there; the check goes on without it.
+		local settings = (require as function(string): any)("kladde.settings") as Settings
+		for _, key in ipairs(settings.keys(metadata)) do
+			local wrong = settings.problem(key, metadata[key])
+			if wrong then
+				report(marker, { line = lines[key] or 1, column = 1, severity = "error", category = "front-matter",
+					message = wrong })
+				metadata[key] = nil
+			end
+		end
 		defaults = metadata
 	end
-	local lint = (require as function(string): any)("kladde.lint") as Lint
-	local status = 0
-	local counts: {string: integer} = { error = 0, warning = 0 }
 	for _, diagnostic in ipairs(lint.check(content, name, defaults)) do
-		if json then
-			io.write(json_diagnostic(name, diagnostic.line, diagnostic.column, diagnostic.severity,
-				diagnostic.category, diagnostic.message))
-		else
-			io.write(lint.format(diagnostic, name), "\n")
-		end
-		counts[diagnostic.severity] = counts[diagnostic.severity] + 1
-		if diagnostic.severity == "error" then status = 1 end
+		report(name, diagnostic)
 	end
 	if json then
 		io.write(json_line("type", "result", "ok", status == 0, "errors", counts.error, "warnings", counts.warning))
@@ -869,48 +856,37 @@ end
 
 -- Fill the options still open from settings read in where (the front matter
 -- of a source or a template's template.yaml), with paths relative to base.
-local function apply_settings(options: Options, metadata: {string: FrontMatter.Value}, base: string, where: string)
+local function apply_settings(options: Options, metadata: {string: FrontMatter.Value}, base: string, where: string,
+		lines: {string: integer}, front_matter?: boolean)
+	local schema = require("kladde.settings")
 	local function path_of(value: string): string
 		if value:sub(1, 1) == "/" or value:sub(1, 1) == "~" then return absolute(value) end
 		return absolute(base .. "/" .. value)
 	end
-	local keys: {string} = {}
-	for key in pairs(metadata) do keys[#keys + 1] = key end
-	table.sort(keys)
 	local fields = options as {string: any}
-	for _, key in ipairs(keys) do
+	for _, key in ipairs(schema.keys(metadata)) do
 		local value = metadata[key]
-		local entry = FRONT_MATTER[(key:gsub("_", "-"))]
-		local function wrong(expected: string)
-			fail(("%s: key %s expects %s"):format(where, key, expected))
-		end
+		local entry = schema.entry(key)
+		local problem = schema.problem(key, value)
+		local location = ("%s:%d%s"):format(where, lines[key] or 1, front_matter and ": front matter" or "")
+		if problem then fail(location .. ": " .. problem) end
 		if not entry then
 			-- The children of a build of several variants leave this to the parent.
 			if not os.getenv(QUIET_VARIABLE) then
-				io.stderr:write(("kladde: %s: key %s is not used\n"):format(where, key))
+				io.stderr:write(("kladde: %s: key %s is not used\n"):format(location, key))
 			end
 		elseif entry[2] == "flag" then
-			if not value is boolean then wrong("true or false") end
 			if fields[entry[1]] == nil then fields[entry[1]] = value end
 		elseif entry[2] == "list" then
-			if value is boolean then wrong("a value or a list of values") end
-			local list: {string} = value is string and { value } or value as {string}
-			for _, item in ipairs(list) do
-				local expected = choice_error(entry[3], item)
-				if expected then wrong(expected) end
-			end
+			local list = schema.list(value)
 			if #list > 0 and fields[entry[1]] == nil then fields[entry[1]] = list end
 		elseif entry[2] == "paths" then
-			if value is boolean then wrong("a file or a list of files") end
-			local list: {string} = value is string and { value } or value as {string}
+			local list = schema.list(value)
 			for _, path in ipairs(list) do
 				if path ~= "" then table.insert(options.document_bibliography, path_of(path)) end
 			end
 		else
-			if value is {string} then wrong("a single value") end
 			local setting = tostring(value)
-			local expected = choice_error(entry[1], setting)
-			if expected then wrong(expected) end
 			if entry[2] == "path" and not (entry[1] == "template" and (setting == "stix" or is_template_name(setting))) then
 				setting = path_of(setting)
 			end
@@ -925,10 +901,10 @@ local function apply_front_matter(options: Options, root: string)
 	if not is_file(source) then return end
 	local text = read_file(source)
 	if not text:match("^%-%-%-") then return end
-	local metadata, _, err, line = front_matter_module(root).split((text:gsub("\r\n", "\n")))
+	local metadata, _, err, line, lines = front_matter_module(root).split((text:gsub("\r\n", "\n")))
 	if err then fail(("%s:%d: front matter: %s"):format(source, line, err)) end
 	if not metadata then return end
-	apply_settings(options, metadata, directory_of(source), source .. ": front matter")
+	apply_settings(options, metadata, directory_of(source), source, lines, true)
 end
 
 local TEMPLATES_VARIABLE = "KLADDE_TEMPLATES"
@@ -984,7 +960,7 @@ local template_folder: function(value: string, base?: string): string
 local apply_template_file: function(options: Options, root: string, directory: string): string
 apply_template_file = function(options: Options, root: string, directory: string): string
 	local file = directory .. "/template.yaml"
-	local metadata, err, line = front_matter_module(root).read(read_file(file))
+	local metadata, err, line, lines = front_matter_module(root).read(read_file(file))
 	if not metadata then fail(("%s:%d: %s"):format(file, line, err)) end
 	local settings: {string: FrontMatter.Value} = {}
 	local parent: string
@@ -1020,7 +996,7 @@ apply_template_file = function(options: Options, root: string, directory: string
 			settings[key] = setting
 		end
 	end
-	apply_settings(options, settings, directory, file)
+	apply_settings(options, settings, directory, file, lines)
 	return parent
 end
 
@@ -1113,6 +1089,8 @@ end
 local function prepare(arguments: {string}, root: string): Options
 	local options = parse_arguments(arguments)
 	if options.clean_all then return options end
+	load_bundle(root)
+	check_argument_values(options, require("kladde.settings"))
 	apply_front_matter(options, root)
 	apply_template(options, root)
 	local fields = options as {string: any}
@@ -1488,18 +1466,38 @@ local function print_log_tail(build: string)
 	io.stderr:write("Build files: ", build, "\n")
 end
 
+-- Version 1 maps also belong to older logs. Version 2 maps are used only
+-- with the fragment that carries the same conversion fingerprint.
+local function read_source_map(fragment: string): string
+	local map = io.open(fragment:gsub("%.tex$", "") .. ".map", "r")
+	if not map then return nil end
+	local text = map:read("a")
+	map:close()
+	if not text then return nil end
+	local header = text:match("^([^\r\n]+)")
+	if header == "% kladde source map 1" then return text end
+	local key = header and header:match("^%% kladde source map 2 ([0-9a-f]+)$")
+	if not key then return nil end
+	local tex = io.open(fragment, "r")
+	if not tex then return nil end
+	local tex_header = tex:read("l")
+	tex:close()
+	if tex_header == "% cache:" .. key then return text end
+	return nil
+end
+
 -- The Markdown file and line of a line in a Kladde fragment, from the source
 -- map beside it (see core.format_map), and whether it is the end of a slide
 -- frame, where beamer reports what happens in the whole frame.
 -- bases: the directories a relative FILE may be relative to, in order.
 local function source_position(bases: {string}, file: string, tex_line: integer): string, integer, boolean
-	local map_file: string
+	local text: string
 	for _, base in ipairs(file:sub(1, 1) == "/" and { "" } or bases) do
-		local candidate = ((base == "" and "" or base .. "/") .. file:gsub("^%./", "")):gsub("%.tex$", "") .. ".map"
-		if is_file(candidate) then map_file = candidate; break end
+		local candidate = (base == "" and "" or base .. "/") .. file:gsub("^%./", "")
+		text = read_source_map(candidate)
+		if text then break end
 	end
-	if not map_file then return nil end
-	local text = read_file(map_file)
+	if not text then return nil end
 	local source = text:match("\nsource ([^\n]*)")
 	local found: integer = nil
 	local slide, paragraph = false, false
@@ -1657,7 +1655,9 @@ end
 local function fragment_map(build: string): string, string
 	for name in lfs.dir(build .. "/kladde") do
 		if name:match("%.map$") then
-			return "kladde/" .. name:gsub("%.map$", ".tex"), read_file(build .. "/kladde/" .. name)
+			local fragment = "kladde/" .. name:gsub("%.map$", ".tex")
+			local map = read_source_map(build .. "/" .. fragment)
+			if map then return fragment, map end
 		end
 	end
 	return nil

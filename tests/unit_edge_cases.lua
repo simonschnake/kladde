@@ -93,7 +93,7 @@ return function(luaunit)
 			}, "\n") .. "\n")
 		end)
 		luaunit.assertEquals(text ~= nil, true)
-		luaunit.assertEquals(stderr:find("[math-delimiter] unclosed delimiter $; kept literal", 1, true) ~= nil, true)
+		luaunit.assertEquals(stderr:find("%[math%-delimiter%] [^\n]+%.md:1:6: unclosed delimiter %$; kept literal") ~= nil, true)
 		luaunit.assertEquals(stderr:find("unused link definition [unused]; omitted", 1, true) ~= nil, true)
 		luaunit.assertEquals(stderr:find("duplicate footnote n; first definition used", 1, true) ~= nil, true)
 		luaunit.assertEquals(stderr:find("(expected \\end{itemize}, found \\end{enumerate}); kept literal", 1, true) ~= nil, true)
@@ -116,7 +116,7 @@ return function(luaunit)
 		assert(fileutils.create_directory(target))
 		output, err = core.convert(input, { save_dir = save_dir })
 		luaunit.assertEquals(output, nil)
-		luaunit.assertEquals(err, "Unable to write file: " .. target)
+		luaunit.assertStrContains(err, "Unable to write file: " .. target .. ": ")
 	end
 
 	function test_convert_verbose_prints_the_output_path()
@@ -244,11 +244,29 @@ return function(luaunit)
 			"\\adjustbox{max width=\\linewidth}{\\includegraphics{img.png}}", 1, true) ~= nil, true)
 	end
 
-	-- A fence whose lines fall back to the marker column ends the item.
-	function test_list_item_fence_with_a_dedented_line_ends_the_item()
-		local text = helpers.transform("- item\n\n  ```\n  code\n```\n")
-		luaunit.assertEquals(text:find("\\item item\n\\end{itemize}", 1, true) ~= nil, true)
-		luaunit.assertEquals(text:find("\\begin{verbatim}\ncode\n\\end{verbatim}", 1, true) ~= nil, true)
+	function test_list_item_fence_stops_at_dedent()
+		local text = helpers.transform("- item\n\n  ```\n  <!-- literal -->\n  # code\n- sibling\n\n# outside")
+		luaunit.assertStrContains(text, "\\begin{verbatim}\n<!-- literal -->\n# code\n\\end{verbatim}\n\\item sibling")
+		luaunit.assertStrContains(text, "\\section{outside}")
+	end
+
+	-- A fence indented less than the item's content column ends the item, as
+	-- in CommonMark; inside it, the code would have run to the item's end and
+	-- left the rest as raw TeX.
+	function test_list_item_ends_at_a_fence_short_of_its_content()
+		luaunit.assertEquals(helpers.transform("1. item\n ```\n{ code\n```\n"),
+			"\\begin{enumerate}\n\\item item\n\\end{enumerate}\n\\begin{verbatim}\n{ code\n\\end{verbatim}\n")
+	end
+
+	-- An optional argument followed by a whole link: every pass reads [`] as
+	-- the argument (the link starts with "[", not "("), so no code span
+	-- swallows the link's placeholder.
+	function test_command_argument_before_a_link_leaves_no_placeholder()
+		local text = helpers.transform("\\f{}[`][]()`\n")
+		luaunit.assertEquals(text:find("[\30\31]"), nil)
+		luaunit.assertStrContains(text, "\\f{}[`]\\href{}{}")
+		-- Kept "(destination)" text still ends the argument, as "(" would.
+		luaunit.assertStrContains(helpers.transform("[\\ref{a}[x](u)](v)\n"), "\\href{\\detokenize{v}}{\\ref{a}[x](u)}")
 	end
 
 	function test_nested_footnote_definitions_stay_literal()

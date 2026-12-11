@@ -27,6 +27,27 @@ return function(luaunit)
 		luaunit.assertEquals(outline.format({}), "")
 	end
 
+	-- Divs belong to their container: one left open in a quote ends with the
+	-- quote, the closing fence after it is the document's own, and a div in a
+	-- list inside an open div is one level deeper.
+	function test_outline_binds_divs_to_their_container()
+		local source = "> ::: tip\n> open\n\n::: note\nText\n:::\n\n::: outer\n- item\n\n  ::: inner\n  x\n  :::\n:::\n"
+		luaunit.assertEquals(outline.read(source), {
+			{ type = "div", line = 1, level = 1, text = "tip" },
+			{ type = "div", line = 4, end_line = 6, level = 1, text = "note" },
+			{ type = "div", line = 8, end_line = 14, level = 1, text = "outer" },
+			{ type = "div", line = 11, end_line = 13, level = 2, text = "inner" },
+		})
+		-- A closing fence in a quote does not close the document's div.
+		luaunit.assertEquals(outline.read("::: a\n> :::\n:::\n"), {
+			{ type = "div", line = 1, end_line = 3, level = 1, text = "a" },
+		})
+		-- Fences in code are text.
+		luaunit.assertEquals(outline.read("```\n::: hidden\n```\n::: shown\n:::\n"), {
+			{ type = "div", line = 4, end_line = 5, level = 1, text = "shown" },
+		})
+	end
+
 	function test_outline_keeps_attributes_without_classes()
 		local entries = outline.read("::: {#id key=value}\nText\n:::\n:::\n")
 		luaunit.assertEquals(entries, { { type = "div", line = 1, end_line = 3, level = 1, text = "{#id key=value}" } })

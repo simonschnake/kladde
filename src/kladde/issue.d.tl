@@ -5,6 +5,7 @@ local interface Issue
 	delimiter: string
 	environment: string
 	identifier: string
+	position: integer
 	line: integer
 	column: integer
 	message: string

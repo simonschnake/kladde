@@ -25,7 +25,7 @@ local record core
 end
 -- Increase this whenever parser or writer behavior changes so existing output
 -- files are regenerated instead of serving stale LaTeX from the cache.
-local CACHE_VERSION = "v32"
+local CACHE_VERSION = "v33"
 
 local function copy_table(value: any): any
     if type(value) ~= "table" then
@@ -149,9 +149,10 @@ local function serialize_value(value: any): string
     return string.format("%s:%s", value_type, tostring(value))
 end
 
-local function build_cache_key(content: string, config: Config): string
+local function build_cache_key(source: string, content: string, config: Config): string
     local serialized = table.concat({
         CACHE_VERSION,
+        serialize_value(source),
         serialize_value(content),
         serialize_value(config),
     }, "\n")
@@ -162,7 +163,7 @@ end
 -- Beside each fragment, which TeX line starts the block from which source
 -- line, so a LaTeX error can be reported at its Markdown line (kladde CLI):
 --
---   % kladde source map 1
+--   % kladde source map 2 <cache key>
 --   source notes.md
 --   12 4 p
 --
@@ -174,8 +175,11 @@ function core.map_path(output_path: string): string
     return (output_path:gsub("%.tex$", "")) .. ".map"
 end
 
-function core.format_map(source: string, map: {{integer}}, offset: integer): string
-    local lines = { "% kladde source map 1", "source " .. source }
+local MAP_HEADER = "% kladde source map 2 "
+
+function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key?: string): string
+    local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
+    local lines = { header, "source " .. source }
     for _, pair in ipairs(map) do
         local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
         lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
@@ -211,13 +215,13 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
         kpse.record_input_file(input_path)
     end
 
-    local cache_key = build_cache_key(content, config)
+    local cache_key = build_cache_key(input_path, content, config)
+    local tex_header = "% cache:" .. cache_key
+    local map_path = core.map_path(output_path)
 
-    -- Check whether the cached output matches the current content and config.
-    local last_conversion = fu.getFirstLine(output_path)
-    -- A fragment without its source map (written before there were maps, or
-    -- removed) is converted again.
-    if last_conversion == "% cache:" .. cache_key and fu.getFirstLine(core.map_path(output_path)) then
+    -- Each file is published after a successful close. Check both versions
+    -- because a failed or interrupted conversion can publish just one file.
+    if fu.getFirstLine(output_path) == tex_header and fu.getFirstLine(map_path) == MAP_HEADER .. cache_key then
         return output_path
     end
 
@@ -232,12 +236,13 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 	if config.final_par then tex = tex .. "\n\\par\n" end
 
     -- Add a cache fingerprint to the first line of the output file.
-    tex = "% cache:" .. cache_key .. "\n" .. tex
+    tex = tex_header .. "\n" .. tex
 
-    local success, err = fu.save_file(output_path, tex)
+    -- Publish the fragment only once its source map is ready. The cache line
+    -- moves every TeX line down by one.
+    local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
     if success then
-        -- The cache line moves every TeX line down by one.
-        success, err = fu.save_file(core.map_path(output_path), core.format_map(input_path, map, 1))
+        success, err = fu.save_file(output_path, tex)
     end
     if not success then
         return nil, err

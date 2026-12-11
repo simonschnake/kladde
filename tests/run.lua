@@ -67,6 +67,12 @@ local function load_luaunit()
         end
     end
 
+    function fallback.assertStrContains(text, part)
+        if type(text) ~= "string" or not text:find(part, 1, true) then
+            error("\nexpected to contain:\n" .. tostring(part) .. "\nactual:\n" .. tostring(text), 2)
+        end
+    end
+
     fallback.LuaUnit = {}
 
     function fallback.LuaUnit.run()

@@ -31,7 +31,7 @@ return function(luaunit)
 	end
 
 	function test_block_parser_leaves_inline_content_unparsed()
-		local ast = parse_blocks("\n# Heading with **bold** and @cite\n")
+		local ast = parse_blocks.parse("\n# Heading with **bold** and @cite\n")
 		local header = ast[1]
 
 		helpers.assert_node(luaunit, header, "header")
@@ -39,7 +39,7 @@ return function(luaunit)
 	end
 
 	function test_block_parser_supports_horizontal_rules()
-		local ast = parse_blocks("\nBefore\n\n  ---  \n\nAfter")
+		local ast = parse_blocks.parse("\nBefore\n\n  ---  \n\nAfter")
 
 		helpers.assert_node(luaunit, ast[1], "paragraph")
 		helpers.assert_node(luaunit, ast[2], "horizontal_rule")
@@ -139,16 +139,44 @@ return function(luaunit)
 		luaunit.assertEquals(ast[1].content, "snake_case stays readable")
 	end
 
-	function test_block_parser_keeps_unclosed_code_fence_as_text()
-		local ast = parse_blocks("\n```lua\nprint(1)\n")
+	function test_block_parser_keeps_unclosed_code_fence_literal()
+		local ast = parse_blocks.parse("\n```lua\nprint(1)\n# example")
 
-		helpers.assert_node(luaunit, ast[1], "paragraph")
+		helpers.assert_node(luaunit, ast[1], "code")
 		luaunit.assertEquals(#ast, 1)
-		luaunit.assertEquals(ast[1].content, "\n```lua\nprint(1)\n")
+		luaunit.assertEquals(ast[1].content, "print(1)\n# example\n")
+	end
+
+	function test_code_fence_closes_only_on_a_matching_line()
+		local ast = parse("~~~~\nlook ~~~~ here\n~~~\n~~~~ trailing\n    ~~~~\n  ~~~~~  \n# outside")
+		helpers.assert_node(luaunit, ast[1], "code")
+		luaunit.assertEquals(ast[1].content, "look ~~~~ here\n~~~\n~~~~ trailing\n    ~~~~\n")
+		helpers.assert_node(luaunit, ast[2], "header")
+	end
+
+	function test_code_fence_inside_quote_keeps_comments_and_stops_at_container_end()
+		local source = "> > ~~~\n> > <!-- keep me\n> > # example\n> > $$\n\n# outside\n<!-- hide me -->"
+		local ast = parse(source)
+		local code = ast[1].content[1].content[1]
+		helpers.assert_node(luaunit, code, "code")
+		luaunit.assertEquals(code.content, "<!-- keep me\n# example\n$$\n")
+		luaunit.assertEquals(#ast.warnings, 1)
+		luaunit.assertEquals(ast.warnings[1].category, "code-fence")
+		luaunit.assertEquals(ast.warnings[1].kind, "unclosed")
+		luaunit.assertEquals(ast.warnings[1].line, 1)
+		local text = helpers.transform(source)
+		luaunit.assertStrContains(text, "<!-- keep me\n# example\n$$")
+		luaunit.assertStrContains(text, "\\section{outside}")
+		luaunit.assertStrContains(text, "% hide me")
+	end
+
+	function test_comment_containing_a_fence_cannot_hide_a_later_fenced_comment()
+		local text = helpers.transform("<!--\n~~~\n-->\n\n> ```\n> <!-- literal -->\n> ```")
+		luaunit.assertStrContains(text, "\\begin{verbatim}\n<!-- literal -->\n\\end{verbatim}")
 	end
 
 	function test_block_parser_keeps_unclosed_latex_environment_as_text()
-		local ast = parse_blocks([[
+		local ast = parse_blocks.parse([[
 \begin{align}
 a = b
 ]])
@@ -159,7 +187,7 @@ a = b
 	end
 
 	function test_block_parser_keeps_text_and_list_boundaries_separate()
-		local ast = parse_blocks([[
+		local ast = parse_blocks.parse([[
 Paragraph before
 - Item one
   continued

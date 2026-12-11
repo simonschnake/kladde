@@ -5,32 +5,62 @@ local record CommentToken
 	content: string
 	source_end: integer
 	protected_position: integer
+	-- false for a comment that runs to the end without -->.
+	closed: boolean
+end
+
+local record CodeFence
+	last_line: integer
+	closed: boolean
 end
 
 local record comments
+	type Fence = CodeFence
 	type Token = CommentToken
 end
 
-function comments.protect(source: string): string, {CommentToken}, string
+function comments.protect(source: string, find_fences: function(string): {integer: CodeFence}): string, {CommentToken}, string, {integer: CodeFence}
 	local prefix = "KLADDECOMMENT"
 	while source:find(prefix, 1, true) do
 		prefix = prefix .. "X"
 	end
 	local output, masked: {string}, {string} = {}, {}
 	local tokens: {CommentToken} = {}
-	local position, protected_position = 1, 1
+	local fences: {integer: CodeFence} = {}
+	local starts: {integer} = {}
+	local fence_source = source
+	if source:find("```", 1, true) or source:find("~~~", 1, true) then
+		local start = 1
+		while start do
+			starts[#starts + 1] = start
+			local newline = source:find("\n", start, true)
+			start = newline and newline + 1
+		end
+		fences = find_fences(fence_source)
+	end
+	local position, protected_position, line = 1, 1, 1
 	while position <= #source do
 		-- Comments inside fenced code and code spans stay literal (see spans).
-		local at_line_start = position == 1 or source:sub(position - 1, position - 1) == "\n"
-		local code_end = at_line_start and spans.line_fence_end(source, position) or nil
+		local fence = position == starts[line] and fences[line]
+		local code_end = fence and ((starts[fence.last_line + 1] or (#source + 1)) - 1) or nil
+		local literal_end: integer
 		if not code_end and source:sub(position, position) == "`" then
-			code_end = spans.code_or_run_end(source, position)
+			code_end = spans.code_end(source, position)
+			literal_end = position + spans.run_length(source, position) - 1
+			local next_line = line + 1
+			while code_end and starts[next_line] and starts[next_line] <= code_end do
+				if fences[next_line] then
+					code_end = nil
+					break
+				end
+				next_line = next_line + 1
+			end
 		end
 		if code_end then
-			local ending = code_end
-			local code = source:sub(position, ending)
-			output[#output + 1], masked[#masked + 1] = code, code
-			position = ending + 1
+			local code = source:sub(position, code_end)
+			output[#output + 1] = code
+			masked[#masked + 1] = code:gsub("[^\n]", " ")
+			position = code_end + 1
 		elseif source:sub(position, position + 3) == "<!--" then
 			local closing = source:find("-->", position + 4, true)
 			local ending = closing and closing + 2 or #source
@@ -42,19 +72,34 @@ function comments.protect(source: string): string, {CommentToken}, string
 				content = content,
 				source_end = ending + 1,
 				protected_position = protected_position,
+				closed = closing ~= nil,
 			}
 			output[#output + 1] = token
 			-- Preserve locations for diagnostics in the remaining source.
-			masked[#masked + 1] = original:gsub("[^\r\n]", " ")
+			local blank = original:gsub("[^\r\n]", " ")
+			masked[#masked + 1] = blank
+			-- A fence-looking line inside an HTML comment may have hidden a
+			-- real fence later in the prescan. Rescan without that comment.
+			local comment_line = line + 1
+			while starts[comment_line] and starts[comment_line] <= ending do
+				if fences[comment_line] then
+					fence_source = fence_source:sub(1, position - 1) .. blank .. fence_source:sub(ending + 1)
+					fences = find_fences(fence_source)
+					break
+				end
+				comment_line = comment_line + 1
+			end
 			position = ending + 1
 		else
-			local character = source:sub(position, position)
-			output[#output + 1], masked[#masked + 1] = character, character
-			position = position + 1
+			local ending = literal_end or position
+			local literal = source:sub(position, ending)
+			output[#output + 1], masked[#masked + 1] = literal, literal
+			position = ending + 1
 		end
+		while starts[line + 1] and starts[line + 1] <= position do line = line + 1 end
 		protected_position = protected_position + #output[#output]
 	end
-	return table.concat(output), tokens, table.concat(masked)
+	return table.concat(output), tokens, table.concat(masked), fences
 end
 
 -- The source line of every line of the protected text: entry i is the

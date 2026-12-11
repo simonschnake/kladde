@@ -15,6 +15,14 @@ return function(luaunit)
 		luaunit.assertEquals(lines("# Title\n\nText with $x$.\n\n::: instructor\nHint\n:::\n"), {})
 	end
 
+	function test_lint_reports_open_code_fences_at_their_opening_lines()
+		local source = "<!--\n~~~\n-->\n\n> > ~~~\n> > <!-- literal -->\n\n# Outside\n\n```\n# Inside\n"
+		luaunit.assertEquals(lines(source), {
+			"notes.md:5:1: warning: [code-fence] unclosed code fence",
+			"notes.md:10:1: warning: [code-fence] unclosed code fence",
+		})
+	end
+
 	-- A div error no longer hides what comes after it.
 	function test_lint_reports_div_errors_and_later_warnings()
 		luaunit.assertEquals(lines(":::\nText\n\n::: column\nA\n:::\n\nMath $$x\n"), {
@@ -73,7 +81,63 @@ return function(luaunit)
 			"notes.md:2:1: error: [front-matter] unclosed list for format",
 		})
 		luaunit.assertEquals(lines("---\nformat: slides\nslide-level: 9\n---\n"), {
-			"notes.md:1:1: error: [front-matter] slide-level must be an integer from 1 to 6",
+			"notes.md:3:1: error: [front-matter] key slide-level expects one of 1, 2, 3, 4, 5, 6",
+		})
+		luaunit.assertEquals(lines("---\ntitle: T\nformat: typo\ntoc: maybe\n---\n"), {
+			"notes.md:3:1: error: [front-matter] key format expects one of text, handout, slides",
+			"notes.md:4:1: error: [front-matter] key toc expects true or false",
+		})
+	end
+
+	function test_lint_reports_values_of_the_wrong_kind()
+		luaunit.assertEquals(lines("---\nlanguage: de de\nformat: true\nbibliography: yes\ntitle: [a, b]\n---\n"), {
+			"notes.md:2:1: error: [front-matter] key language expects one Babel language name",
+			"notes.md:3:1: error: [front-matter] key format expects a value or a list of values",
+			"notes.md:4:1: error: [front-matter] key bibliography expects a file or a list of files",
+			"notes.md:5:1: error: [front-matter] key title expects a single value",
+		})
+	end
+
+	-- Defaults of a .kladde file are not checked key by key; a combination
+	-- the parser rejects is still reported, and the check goes on.
+	function test_lint_reports_defaults_the_parser_rejects()
+		local result = {}
+		for _, diagnostic in ipairs(lint.check("## S\n", "notes.md", { format = "slides", h1 = "bogus" })) do
+			result[#result + 1] = lint.format(diagnostic, "notes.md")
+		end
+		luaunit.assertEquals(result, { "notes.md:1:1: error: [front-matter] h1 must be section, frame, hide or outline" })
+	end
+
+	-- At the same place, errors come before warnings.
+	function test_lint_orders_an_error_before_a_warning_at_the_same_place()
+		luaunit.assertEquals(lines("::: a\n::: column\nx\n:::\n:::\n"), {
+			"notes.md:2:1: error: [div-fence] column requires columns",
+			"notes.md:2:1: warning: [div-fence] inner div fence should be longer than its enclosing fence",
+		})
+	end
+
+	-- A footnote inside a footnote definition is kept literal where it is.
+	function test_lint_places_footnotes_inside_definitions()
+		luaunit.assertEquals(lines("Text[^a]\n\n[^a]: see [^b]\n\n[^b]: x\n"), {
+			"notes.md:3:11: warning: [footnote] nested-or-restricted footnote b; kept literal",
+		})
+		luaunit.assertEquals(lines("Text[^a]\n\n[^a]: see ^[x]\n"), {
+			"notes.md:3:11: warning: [footnote] nested-or-restricted footnote inline; kept literal",
+		})
+	end
+
+	-- An unclosed comment after the warning keeps its column, also behind a
+	-- quote, heading or list marker (it used to fall back to column 1).
+	function test_lint_places_warnings_before_an_unclosed_comment()
+		luaunit.assertEquals(lines(">[^b]<!--\n"), { "notes.md:1:2: warning: [footnote] undefined footnote b; kept literal" })
+		luaunit.assertEquals(lines("# \\(<!--\n"), { "notes.md:1:3: warning: [math-delimiter] unclosed delimiter \\(; kept literal" })
+	end
+
+	-- A comment over several lines in one table cell: the next cell is on its
+	-- last line.
+	function test_lint_places_a_cell_after_a_multiline_comment()
+		luaunit.assertEquals(lines("| A | B |\n|---|---|\n<!--\n-->|[^g]\n"), {
+			"notes.md:4:5: warning: [footnote] undefined footnote g; kept literal",
 		})
 	end
 
@@ -94,11 +158,51 @@ return function(luaunit)
 				.. "(width=60%, height=60%) or a length in em, ex, cm, mm, pt or in")
 	end
 
-	-- A warning that names nothing to find stays on the first line, in order.
-	function test_lint_puts_unplaced_warnings_on_the_first_line()
+	function test_lint_places_invalid_image_at_the_recognized_image()
+		local source = "`![x](a.png){scale=0.5}`\n\n> - Text ![x](a.png){scale=0.5}\n"
+		luaunit.assertEquals(#lines(source), 1)
+		luaunit.assertStrContains(lines(source)[1], "notes.md:3:1: error:")
+	end
+
+	function test_lint_places_image_after_a_multiline_comment_and_inline_note()
+		local source = "> <!-- hidden\n> still hidden --> ^[note] ![x](a.png){scale=0.5}\n"
+		luaunit.assertEquals(#lines(source), 1)
+		luaunit.assertStrContains(lines(source)[1], "notes.md:2:1: error:")
+	end
+
+	function test_lint_places_image_in_a_footnote_continuation()
+		local source = "Text[^x]\n\n[^x]:\n    ![x](a.png){scale=0.5}\n"
+		luaunit.assertEquals(#lines(source), 1)
+		luaunit.assertStrContains(lines(source)[1], "notes.md:4:1: error:")
+	end
+
+	function test_lint_places_each_reference_to_a_missing_footnote()
+		local source = "`[^x]` and [^x] and [^x].\n> [^x]\n"
+		luaunit.assertEquals(lines(source), {
+			"notes.md:1:12: warning: [footnote] undefined footnote x; kept literal",
+			"notes.md:1:21: warning: [footnote] undefined footnote x; kept literal",
+			"notes.md:2:3: warning: [footnote] undefined footnote x; kept literal",
+		})
+	end
+
+	function test_lint_keeps_distinct_missing_footnotes_in_table_cells()
+		luaunit.assertEquals(lines("| A | B |\n| --- | --- |\n| [^x] | [^x] |\n"), {
+			"notes.md:3:3: warning: [footnote] undefined footnote x; kept literal",
+			"notes.md:3:10: warning: [footnote] undefined footnote x; kept literal",
+		})
+	end
+
+	function test_lint_places_each_unclosed_inline_math_delimiter()
+		luaunit.assertEquals(lines("One $x\n\nText\n\nTwo [link](https://example.org) $y\n"), {
+			"notes.md:1:5: warning: [math-delimiter] unclosed delimiter $; kept literal",
+			"notes.md:5:33: warning: [math-delimiter] unclosed delimiter $; kept literal",
+		})
+	end
+
+	function test_lint_places_nested_footnote_warning_after_a_div_error()
 		luaunit.assertEquals(lines("::: tip\nText ^[outer ^[inner]].\n"), {
 			"notes.md:1:1: error: [div-fence] unclosed div fence (tip)",
-			"notes.md:1:1: warning: [footnote] nested-or-restricted footnote inline; kept literal",
+			"notes.md:2:14: warning: [footnote] nested-or-restricted footnote inline; kept literal",
 		})
 	end
 end

@@ -92,9 +92,25 @@ local CLASSES = { ".notes", ".footer", ".slides", ".script", ".instructor", ".st
 
 local inline
 
+-- Every run of words carries a marker word that occurs nowhere else in the
+-- document ("zq" letters "qz"), so the output can be checked for text that
+-- went missing or was written twice (see check). It takes no random number,
+-- so a seed still makes the same documents.
+local marker_count = 0
+local function marker()
+	marker_count = marker_count + 1
+	local letters, number = {}, marker_count
+	repeat
+		letters[#letters + 1] = string.char(string.byte("a") + number % 16)
+		number = number // 16
+	until number == 0
+	return "zq" .. table.concat(letters) .. "qz"
+end
+
 local function words(count)
 	local parts = {}
 	for _ = 1, count do parts[#parts + 1] = pick(noisy and WORDS or CLEAN_WORDS) end
+	parts[#parts + 1] = marker()
 	return table.concat(parts, " ")
 end
 
@@ -205,6 +221,7 @@ end
 
 local function document()
 	noisy = chance(50)
+	marker_count = 0
 	local blocks = {}
 	for _ = 1, random(1, 8) do blocks[#blocks + 1] = block() end
 	local source = table.concat(blocks, pick({ "\n\n", "\n", "\n\n\n" }))
@@ -266,16 +283,30 @@ local function fence_close(source, line)
 	local indent = #source:match("^ ? ? ?", line)
 	local run = source:match("^[`~]+", line + indent)
 	if not run or #run < 3 then return nil end
-	local character = run:sub(1, 1) == "`" and "`+" or "~+"
-	-- The closing run is on a later line; a run in the info string is no fence.
-	local search = source:find("\n", line + indent + #run, true)
-	if not search then return nil end
-	while true do
-		local first, last = source:find(character, search)
-		if not first then return nil end
-		if last - first + 1 >= #run then return last end
-		search = last + 1
+	local character = run:sub(1, 1)
+	local info_end = source:find("\n", line + indent + #run, true)
+	if not info_end then return nil end
+	-- A backtick fence's info string holds no backtick.
+	if character == "`" and source:sub(line + indent + #run, info_end - 1):find("`", 1, true) then return nil end
+	-- As in CommonMark, the closing run of the same character, at least as
+	-- long, stands on a line of its own. A fence never closed runs to the end
+	-- of its container, which the oracle does not model: it is no fence here,
+	-- so its braces count and such inputs are not judged.
+	local closing = "^ ? ? ?(" .. (character == "`" and "`" or "~") .. "+)[ \t]*$"
+	local start = info_end + 1
+	while start <= #source do
+		local stop = source:find("\n", start, true) or #source + 1
+		local candidate = source:sub(start, stop - 1):match(closing)
+		if candidate and #candidate >= #run then
+			-- A closing run indented less than the opening one may stand
+			-- outside the opening's list item, where it closes nothing: the
+			-- oracle cannot tell, and false makes the input unjudged.
+			if #source:match("^ *", start) < indent then return false end
+			return stop - 1
+		end
+		start = stop + 1
 	end
+	return nil
 end
 
 -- Code spans and math are only recognized within one line. Clean documents
@@ -322,6 +353,7 @@ local function strip_code(source)
 		local run = source:match("^[`~]+", index)
 		local at_line_start = index == 1 or source:sub(index - 1, index - 1) == "\n"
 		local fence = at_line_start and fence_close(source, index)
+		if fence == false then return nil end
 		local math_last = not fence and math_end(source, index)
 		if fence then
 			index = fence + 1
@@ -352,6 +384,7 @@ end
 -- model.
 local function input_balanced(source)
 	local text = strip_code(source)
+	if not text then return false end
 	local depth, index = 0, 1
 	while index <= #text do
 		local character = text:sub(index, index)
@@ -382,6 +415,71 @@ local function line_count(source)
 	return newlines + 1
 end
 
+-- Warnings that name a place in the source must point at it: a math
+-- delimiter at its delimiter, a missing footnote at its reference. These and
+-- the table and code fence warnings always carry a line.
+local function warning_misplaced(source, warning)
+	local expected
+	if warning.category == "math-delimiter" then
+		expected = warning.delimiter
+	elseif warning.category == "footnote" and warning.kind == "undefined" then
+		expected = "[^" .. warning.identifier .. "]"
+	elseif warning.category ~= "table" and warning.category ~= "code-fence" then
+		return nil
+	end
+	local name = warning.category .. "/" .. tostring(warning.kind)
+	if not warning.line then return "warning " .. name .. " without a line" end
+	if not expected then return nil end
+	local line_start = 1
+	for _ = 2, warning.line do line_start = (source:find("\n", line_start, true) or #source) + 1 end
+	local found = source:sub(line_start + (warning.column or 1) - 1):sub(1, #expected)
+	if found ~= expected then
+		return ("warning %s misplaced: %s:%s shows %q, not %q"):format(name, warning.line,
+			tostring(warning.column), found, expected)
+	end
+end
+
+-- The source map: TeX lines in order, each within the TeX, each naming a
+-- line of the source.
+local function map_problem(source, tex, map)
+	local tex_lines, source_lines = line_count(tex), line_count(source)
+	local previous = 0
+	for _, entry in ipairs(map or {}) do
+		local tex_line, source_line = entry[1], entry[2]
+		if tex_line < previous then return ("source map out of order at TeX line %d"):format(tex_line) end
+		if tex_line < 1 or tex_line > tex_lines then return ("source map names TeX line %d of %d"):format(tex_line, tex_lines) end
+		if source_line < 1 or source_line > source_lines then
+			return ("source map names source line %d of %d"):format(source_line, source_lines)
+		end
+		previous = tex_line
+	end
+end
+
+-- No text is written twice: a marker word (see marker) occurs in the TeX at
+-- most as often as in the source. Where nothing may hide text (complete
+-- documents for the default variant without divs, which select content, or
+-- definitions, which only show where referenced), none goes missing either.
+local function markers_problem(source, tex, complete)
+	complete = complete and not source:find(":::", 1, true) and not source:find("]:", 1, true)
+	local counted = {}
+	for word in source:gmatch("zq[a-p]+qz") do
+		if not counted[word] then
+			counted[word] = true
+			local _, in_source = source:gsub(word, "")
+			local _, in_tex = tex:gsub(word, "")
+			if in_tex > in_source then
+				return ("text written twice: %s occurs %d times in the TeX, %d in the source"):format(word, in_tex, in_source)
+			end
+			-- The info string of a code fence (```lua) is not written.
+			local line = source:match("[^\n]*" .. word)
+			-- Quote and list markers may come before it.
+			local fence_start = line:gsub("^[ \t>]*", ""):gsub("^[-*+] +", ""):gsub("^%w+[.)] +", "")
+			local info = fence_start:match("^```") or fence_start:match("^~~~")
+			if complete and in_tex == 0 and not info then return ("text missing: %s is not in the TeX"):format(word) end
+		end
+	end
+end
+
 -- Returns nil when every property holds, otherwise a description. Brace
 -- balance is only checked for undamaged documents: there every raw brace pair
 -- sits inside one generated construct.
@@ -397,14 +495,20 @@ local function check(source, variant, damaged)
 			return ("warning %s/%s outside the source at %s:%s"):format(warning.category, tostring(warning.kind),
 				tostring(warning.line), tostring(warning.column))
 		end
+		local misplaced = warning_misplaced(source, warning)
+		if misplaced then return misplaced end
 	end
 	if config.profile then
 		local structured_ok, structured = pcall(lecture.structure, ast, config)
 		if not structured_ok then return "lecture error: " .. tostring(structured) end
 		ast = structured
 	end
-	local written_ok, tex = pcall(write, ast, config)
+	local written_ok, tex, map = pcall(write, ast, config)
 	if not written_ok then return "write error: " .. tostring(tex) end
+	local bad_map = map_problem(source, tex, map)
+	if bad_map then return bad_map end
+	local text_problem = markers_problem(source, tex, variant.name == "default" and not damaged)
+	if text_problem then return text_problem end
 	local again_ok, again = pcall(write, ast, config)
 	if not again_ok or again ~= tex then return "writing the same AST twice differs" end
 	if tex:find("KLADDECOMMENT", 1, true) or tex:find("[\30\31]") then

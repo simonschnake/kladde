@@ -209,6 +209,7 @@ end
 local record FootnoteDefinition is NodeBase where self.type == "footnote_definition"
 	identifier: string
 	content: string
+	content_line_offset: integer
 end
 
 local record DivFence is NodeBase where self.type == "div_fence"

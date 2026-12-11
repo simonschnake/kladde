@@ -35,24 +35,24 @@ local function literal(source: string): {Inline}
 	return result
 end
 
-local function footnote_warning(kind: WarningKind, identifier: string): Warning
-	return { category = "footnote", kind = kind, identifier = identifier }
+local function footnote_warning(kind: WarningKind, identifier: string, position: integer): Warning
+	return { category = "footnote", kind = kind, identifier = identifier, position = position }
 end
 
 -- Warnings from parse_content are passed through alongside footnote warnings.
 function footnotes.protect<W is Issue>(
 	source: string,
 	resolve: function(identifier: string): nodes.Footnote,
-	parse_content: function(content: string): ({Inline}, {W}),
+	parse_content: function(content: string, position: integer): ({Inline}, {W}),
 	disabled?: boolean
 ): string, {Token}, {Issue}
 	local prefix = placeholders.prefix(source, "F")
 	local output: {string} = {}
 	local tokens: {Token} = {}
 	local warnings: {Issue} = {}
-	local function add(node: Inline)
+	local function add(node: Inline, first: integer, last: integer)
 		local token = placeholders.make(prefix, #tokens + 1)
-		tokens[#tokens + 1] = { token = token, node = node }
+		tokens[#tokens + 1] = { token = token, node = node, source_start = first, source_end = last }
 		output[#output + 1] = token
 	end
 	local index = 1
@@ -88,7 +88,7 @@ function footnotes.protect<W is Issue>(
 				node = resolve and resolve(identifier)
 				if not node then kind = "undefined" end
 			else
-				local parsed, inner_warnings = parse_content(content)
+				local parsed, inner_warnings = parse_content(content, index + 2)
 				for _, warning in ipairs(inner_warnings) do warnings[#warnings + 1] = warning end
 				local footnote = nodes.footnote(parsed)
 				footnote.inline = true
@@ -96,22 +96,22 @@ function footnotes.protect<W is Issue>(
 			end
 			if not node then
 				node = nodes.other(literal(source:sub(index, finish)))
-				warnings[#warnings + 1] = footnote_warning(kind, identifier or "inline")
+				warnings[#warnings + 1] = footnote_warning(kind, identifier or "inline", index)
 			end
-			add(node)
+			add(node, index, finish)
 			index = finish + 1
 		elseif last or link then
 			local ending = last or link.finish
 			output[#output + 1], index = source:sub(index, ending), ending + 1
 		elseif source:sub(index, index + 1) == "^[" then
 			-- A malformed opener must not introduce an unescaped TeX superscript.
-			add(nodes.literal("^"))
-			warnings[#warnings + 1] = footnote_warning("unclosed", "inline")
+			add(nodes.literal("^"), index, index)
+			warnings[#warnings + 1] = footnote_warning("unclosed", "inline", index)
 			index = index + 1
 		elseif source:sub(index, index + 1) == "[^" then
 			output[#output + 1] = "["
-			add(nodes.literal("^"))
-			warnings[#warnings + 1] = footnote_warning("unclosed", "reference")
+			add(nodes.literal("^"), index + 1, index + 1)
+			warnings[#warnings + 1] = footnote_warning("unclosed", "reference", index)
 			index = index + 2
 		else
 			output[#output + 1], index = source:sub(index, index), index + 1

@@ -51,11 +51,12 @@ local function add_token(tokens: Tokens, node: Inline): string
 	return placeholders.make(tokens.prefix, #tokens.nodes)
 end
 
-local function warn(warnings: {Warning}, kind: WarningKind, delimiter: string)
+local function warn(warnings: {Warning}, kind: WarningKind, delimiter: string, position: integer)
 	warnings[#warnings + 1] = {
 		category = "math-delimiter",
 		kind = kind,
 		delimiter = delimiter,
+		position = position,
 	}
 end
 
@@ -89,7 +90,7 @@ function math_parser.protect_inlines(input: string, options?: Options): string, 
 				output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing + 1)))
 				index = closing + 2
 			else
-				warn(warnings, closing and "empty" or "unclosed", "\\(")
+				warn(warnings, closing and "empty" or "unclosed", "\\(", index)
 				local ending = closing and closing + 1 or index + 1
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
 				index = ending + 1
@@ -99,11 +100,11 @@ function math_parser.protect_inlines(input: string, options?: Options): string, 
 				output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
 				index = closing + 2
 			elseif closing and closing > index + 2 then
-				warn(warnings, "display-in-table", "\\[")
+				warn(warnings, "display-in-table", "\\[", index)
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
 				index = closing + 2
 			else
-				warn(warnings, closing and "empty" or "unclosed", "\\[")
+				warn(warnings, closing and "empty" or "unclosed", "\\[", index)
 				local ending = closing and closing + 1 or index + 1
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
 				index = ending + 1
@@ -113,11 +114,11 @@ function math_parser.protect_inlines(input: string, options?: Options): string, 
 				output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
 				index = closing + 2
 			elseif closing and closing > index + 2 then
-				warn(warnings, "display-in-table", "$$")
+				warn(warnings, "display-in-table", "$$", index)
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
 				index = closing + 2
 			else
-				warn(warnings, closing and "empty" or "unclosed", "$$")
+				warn(warnings, closing and "empty" or "unclosed", "$$", index)
 				local ending = closing and closing + 1 or index + 1
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
 				index = ending + 1
@@ -127,7 +128,7 @@ function math_parser.protect_inlines(input: string, options?: Options): string, 
 				output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing)))
 				index = closing + 1
 			else
-				warn(warnings, closing and "empty" or "unclosed", "$")
+				warn(warnings, closing and "empty" or "unclosed", "$", index)
 				local ending = closing or index
 				output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
 				index = ending + 1

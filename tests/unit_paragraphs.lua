@@ -9,7 +9,7 @@ end
 
 return function(luaunit)
 	function test_paragraphs_are_separate_blocks()
-		local blocks = parse_blocks("\nFirst line\nsecond line\n\nNext paragraph\n\n\nLast\n")
+		local blocks = parse_blocks.parse("\nFirst line\nsecond line\n\nNext paragraph\n\n\nLast\n")
 		local kinds = {}
 		for _, block in ipairs(blocks) do kinds[#kinds + 1] = block.type end
 		luaunit.assertEquals(table.concat(kinds, " "), "paragraph paragraph paragraph")

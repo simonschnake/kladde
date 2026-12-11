@@ -292,9 +292,15 @@ function M.linter()
 		parser = function(output)
 			local result = {}
 			for line in output:gmatch("[^\n]+") do
-				local lnum, col, severity, category, message =
-					line:match("^.-:(%d+):(%d+): (%a+): %[([^%]]+)%] (.*)$")
-				if lnum then
+				local file, lnum, col, severity, category, message =
+					line:match("^(.-):(%d+):(%d+): (%a+): %[([^%]]+)%] (.*)$")
+				if file and (file == ".kladde" or file:match("[/\\]%.kladde$")) then
+					-- A wrong setting in the project's .kladde file: shown at the
+					-- top of the buffer, naming the file and line.
+					result[#result + 1] = { lnum = 0, col = 0,
+						severity = severity == "error" and vim.diagnostic.severity.ERROR or vim.diagnostic.severity.WARN,
+						source = "kladde", code = category, message = file .. ":" .. lnum .. ": " .. message }
+				elseif lnum then
 					result[#result + 1] = {
 						lnum = tonumber(lnum) - 1, col = tonumber(col) - 1,
 						severity = severity == "error" and vim.diagnostic.severity.ERROR or vim.diagnostic.severity.WARN,

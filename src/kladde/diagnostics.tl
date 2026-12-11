@@ -1,6 +1,5 @@
 local type ParserIssue = require("kladde.issue")
 local delimiters = require("kladde.delimiters")
-local spans = require("kladde.spans")
 
 local enum WarningCategory
 	"math-delimiter"
@@ -49,29 +48,6 @@ end
 local function warning(source: string, position: integer, fields: Warning): Warning
 	fields.line, fields.column = source_position(source, position)
 	return fields
-end
-
--- Blank out fenced code and code spans (keeping newlines, so positions stay
--- valid) with the rules every pass shares (see spans).
-local function mask_code(source: string): string
-	local output: {string} = {}
-	local position = 1
-	while position <= #source do
-		local at_line_start = position == 1 or source:sub(position - 1, position - 1) == "\n"
-		local indent = at_line_start and #source:match("^[ \t]*", position) or 0
-		local fence = at_line_start and spans.fence_end(source, position + indent) or nil
-		local code = not fence and source:sub(position, position) == "`" and spans.code_end(source, position) or nil
-		local ending = fence or code
-		if ending then
-			output[#output + 1] = (source:sub(position, ending):gsub("[^\n]", " "))
-			position = ending + 1
-		else
-			local run = math.max(spans.run_length(source, position), 1)
-			output[#output + 1] = source:sub(position, position + run - 1)
-			position = position + run
-		end
-	end
-	return table.concat(output)
 end
 
 local function display_warnings(scanned: string, source: string, warnings: {Warning})
@@ -164,7 +140,7 @@ end
 
 function diagnostics.collect(source: string): {Warning}
 	local warnings: {Warning} = {}
-	local scanned = links.mask_destinations(mask_code(source))
+	local scanned = links.mask_destinations(source)
 	display_warnings(scanned, source, warnings)
 	environment_warnings(scanned, source, warnings)
 	return warnings

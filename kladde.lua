@@ -217,30 +217,60 @@ local spans = require("kladde.spans")
 
 
 
+
+
+
+
+
+
+
 local comments = {}
 
 
 
-function comments.protect(source)
+
+function comments.protect(source, find_fences)
    local prefix = "KLADDECOMMENT"
    while source:find(prefix, 1, true) do
       prefix = prefix .. "X"
    end
    local output, masked = {}, {}
    local tokens = {}
-   local position, protected_position = 1, 1
+   local fences = {}
+   local starts = {}
+   local fence_source = source
+   if source:find("```", 1, true) or source:find("~~~", 1, true) then
+      local start = 1
+      while start do
+         starts[#starts + 1] = start
+         local newline = source:find("\n", start, true)
+         start = newline and newline + 1
+      end
+      fences = find_fences(fence_source)
+   end
+   local position, protected_position, line = 1, 1, 1
    while position <= #source do
 
-      local at_line_start = position == 1 or source:sub(position - 1, position - 1) == "\n"
-      local code_end = at_line_start and spans.line_fence_end(source, position) or nil
+      local fence = position == starts[line] and fences[line]
+      local code_end = fence and ((starts[fence.last_line + 1] or (#source + 1)) - 1) or nil
+      local literal_end
       if not code_end and source:sub(position, position) == "`" then
-         code_end = spans.code_or_run_end(source, position)
+         code_end = spans.code_end(source, position)
+         literal_end = position + spans.run_length(source, position) - 1
+         local next_line = line + 1
+         while code_end and starts[next_line] and starts[next_line] <= code_end do
+            if fences[next_line] then
+               code_end = nil
+               break
+            end
+            next_line = next_line + 1
+         end
       end
       if code_end then
-         local ending = code_end
-         local code = source:sub(position, ending)
-         output[#output + 1], masked[#masked + 1] = code, code
-         position = ending + 1
+         local code = source:sub(position, code_end)
+         output[#output + 1] = code
+         masked[#masked + 1] = code:gsub("[^\n]", " ")
+         position = code_end + 1
       elseif source:sub(position, position + 3) == "<!--" then
          local closing = source:find("-->", position + 4, true)
          local ending = closing and closing + 2 or #source
@@ -252,19 +282,34 @@ function comments.protect(source)
             content = content,
             source_end = ending + 1,
             protected_position = protected_position,
+            closed = closing ~= nil,
          }
          output[#output + 1] = token
 
-         masked[#masked + 1] = original:gsub("[^\r\n]", " ")
+         local blank = original:gsub("[^\r\n]", " ")
+         masked[#masked + 1] = blank
+
+
+         local comment_line = line + 1
+         while starts[comment_line] and starts[comment_line] <= ending do
+            if fences[comment_line] then
+               fence_source = fence_source:sub(1, position - 1) .. blank .. fence_source:sub(ending + 1)
+               fences = find_fences(fence_source)
+               break
+            end
+            comment_line = comment_line + 1
+         end
          position = ending + 1
       else
-         local character = source:sub(position, position)
-         output[#output + 1], masked[#masked + 1] = character, character
-         position = position + 1
+         local ending = literal_end or position
+         local literal = source:sub(position, ending)
+         output[#output + 1], masked[#masked + 1] = literal, literal
+         position = ending + 1
       end
+      while starts[line + 1] and starts[line + 1] <= position do line = line + 1 end
       protected_position = protected_position + #output[#output]
    end
-   return table.concat(output), tokens, table.concat(masked)
+   return table.concat(output), tokens, table.concat(masked), fences
 end
 
 
@@ -380,7 +425,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v32"
+local CACHE_VERSION = "v33"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -504,9 +549,10 @@ local function serialize_value(value)
    return string.format("%s:%s", value_type, tostring(value))
 end
 
-local function build_cache_key(content, config)
+local function build_cache_key(source, content, config)
    local serialized = table.concat({
       CACHE_VERSION,
+      serialize_value(source),
       serialize_value(content),
       serialize_value(config),
    }, "\n")
@@ -529,8 +575,11 @@ function core.map_path(output_path)
    return (output_path:gsub("%.tex$", "")) .. ".map"
 end
 
-function core.format_map(source, map, offset)
-   local lines = { "% kladde source map 1", "source " .. source }
+local MAP_HEADER = "% kladde source map 2 "
+
+function core.format_map(source, map, offset, cache_key)
+   local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
+   local lines = { header, "source " .. source }
    for _, pair in ipairs(map) do
       local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
       lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
@@ -566,13 +615,13 @@ function core.convert(input_path, cfg)
       kpse.record_input_file(input_path)
    end
 
-   local cache_key = build_cache_key(content, config)
+   local cache_key = build_cache_key(input_path, content, config)
+   local tex_header = "% cache:" .. cache_key
+   local map_path = core.map_path(output_path)
 
 
-   local last_conversion = fu.getFirstLine(output_path)
 
-
-   if last_conversion == "% cache:" .. cache_key and fu.getFirstLine(core.map_path(output_path)) then
+   if fu.getFirstLine(output_path) == tex_header and fu.getFirstLine(map_path) == MAP_HEADER .. cache_key then
       return output_path
    end
 
@@ -587,12 +636,13 @@ function core.convert(input_path, cfg)
    if config.final_par then tex = tex .. "\n\\par\n" end
 
 
-   tex = "% cache:" .. cache_key .. "\n" .. tex
+   tex = tex_header .. "\n" .. tex
 
-   local success, err = fu.save_file(output_path, tex)
+
+
+   local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
    if success then
-
-      success, err = fu.save_file(core.map_path(output_path), core.format_map(input_path, map, 1))
+      success, err = fu.save_file(output_path, tex)
    end
    if not success then
       return nil, err
@@ -707,7 +757,6 @@ package.preload["kladde.diagnostics"] = function(...)
 	return assert(load([[
 
 local delimiters = require("kladde.delimiters")
-local spans = require("kladde.spans")
 
 
 
@@ -756,29 +805,6 @@ end
 local function warning(source, position, fields)
    fields.line, fields.column = source_position(source, position)
    return fields
-end
-
-
-
-local function mask_code(source)
-   local output = {}
-   local position = 1
-   while position <= #source do
-      local at_line_start = position == 1 or source:sub(position - 1, position - 1) == "\n"
-      local indent = at_line_start and #source:match("^[ \t]*", position) or 0
-      local fence = at_line_start and spans.fence_end(source, position + indent) or nil
-      local code = not fence and source:sub(position, position) == "`" and spans.code_end(source, position) or nil
-      local ending = fence or code
-      if ending then
-         output[#output + 1] = (source:sub(position, ending):gsub("[^\n]", " "))
-         position = ending + 1
-      else
-         local run = math.max(spans.run_length(source, position), 1)
-         output[#output + 1] = source:sub(position, position + run - 1)
-         position = position + run
-      end
-   end
-   return table.concat(output)
 end
 
 local function display_warnings(scanned, source, warnings)
@@ -871,7 +897,7 @@ end
 
 function diagnostics.collect(source)
    local warnings = {}
-   local scanned = links.mask_destinations(mask_code(source))
+   local scanned = links.mask_destinations(source)
    display_warnings(scanned, source, warnings)
    environment_warnings(scanned, source, warnings)
    return warnings
@@ -1278,14 +1304,49 @@ end
 
 
 
+
+
+
 function fileutils.save_file(path, content)
-   local file = io.open(path, "w")
-   if not file then
-      return nil, "Unable to write file: " .. path
+   local message = "Unable to write file: " .. path
+   local parent = path:match("^(.*[/\\])") or ""
+   local stamp, attempt = os.time(), 0
+   local stage
+   while true do
+      attempt = attempt + 1
+      stage = parent .. ("kladde-tmp-%d-%d"):format(stamp, attempt)
+      local created, problem = lfs.mkdir(stage)
+      if created then break end
+      if not lfs.symlinkattributes(stage, "mode") then return nil, message .. ": " .. problem end
    end
-   file:write(content)
-   file:close()
-   return true
+   local temporary = join_path(stage, "output")
+   local file, problem = io.open(temporary, "w")
+   if file then
+      local written, write_error = file:write(content)
+      local closed, close_error = file:close()
+      if not written then
+         problem = write_error
+      elseif not closed then
+         problem = close_error
+      else
+         local published
+         published, problem = os.rename(temporary, path)
+
+
+         if not published and path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
+            local removed
+            removed, problem = os.remove(path)
+            if removed then published, problem = os.rename(temporary, path) end
+         end
+         if published then
+            lfs.rmdir(stage)
+            return true
+         end
+      end
+   end
+   os.remove(temporary)
+   lfs.rmdir(stage)
+   return nil, message .. ": " .. tostring(problem)
 end
 
 
@@ -1378,8 +1439,8 @@ local function literal(source)
    return result
 end
 
-local function footnote_warning(kind, identifier)
-   return { category = "footnote", kind = kind, identifier = identifier }
+local function footnote_warning(kind, identifier, position)
+   return { category = "footnote", kind = kind, identifier = identifier, position = position }
 end
 
 
@@ -1393,9 +1454,9 @@ function footnotes.protect(
    local output = {}
    local tokens = {}
    local warnings = {}
-   local function add(node)
+   local function add(node, first, last)
       local token = placeholders.make(prefix, #tokens + 1)
-      tokens[#tokens + 1] = { token = token, node = node }
+      tokens[#tokens + 1] = { token = token, node = node, source_start = first, source_end = last }
       output[#output + 1] = token
    end
    local index = 1
@@ -1431,7 +1492,7 @@ function footnotes.protect(
             node = resolve and resolve(identifier)
             if not node then kind = "undefined" end
          else
-            local parsed, inner_warnings = parse_content(content)
+            local parsed, inner_warnings = parse_content(content, index + 2)
             for _, warning in ipairs(inner_warnings) do warnings[#warnings + 1] = warning end
             local footnote = nodes.footnote(parsed)
             footnote.inline = true
@@ -1439,22 +1500,22 @@ function footnotes.protect(
          end
          if not node then
             node = nodes.other(literal(source:sub(index, finish)))
-            warnings[#warnings + 1] = footnote_warning(kind, identifier or "inline")
+            warnings[#warnings + 1] = footnote_warning(kind, identifier or "inline", index)
          end
-         add(node)
+         add(node, index, finish)
          index = finish + 1
       elseif last or link then
          local ending = last or link.finish
          output[#output + 1], index = source:sub(index, ending), ending + 1
       elseif source:sub(index, index + 1) == "^[" then
 
-         add(nodes.literal("^"))
-         warnings[#warnings + 1] = footnote_warning("unclosed", "inline")
+         add(nodes.literal("^"), index, index)
+         warnings[#warnings + 1] = footnote_warning("unclosed", "inline", index)
          index = index + 1
       elseif source:sub(index, index + 1) == "[^" then
          output[#output + 1] = "["
-         add(nodes.literal("^"))
-         warnings[#warnings + 1] = footnote_warning("unclosed", "reference")
+         add(nodes.literal("^"), index + 1, index + 1)
+         warnings[#warnings + 1] = footnote_warning("unclosed", "reference", index)
          index = index + 2
       else
          output[#output + 1], index = source:sub(index, index), index + 1
@@ -1468,7 +1529,7 @@ return footnotes
 end
 
 package.preload["kladde.front_matter"] = function(...)
-	return assert(load([[
+	return assert(load([=[
 
 
 
@@ -1502,12 +1563,35 @@ local function trim(text)
    return (text:match("^%s*(.-)%s*$"))
 end
 
+local function quote_end(text, start)
+   local quote = text:sub(start, start)
+   local position = start + 1
+   while position <= #text do
+      local character = text:sub(position, position)
+      if character == "\\" and quote == '"' then
+         position = position + 1
+      elseif character == quote then
+         if quote ~= "'" or text:sub(position + 1, position + 1) ~= "'" then return position end
+         position = position + 1
+      end
+      position = position + 1
+   end
+   return nil
+end
+
+local function empty_or_comment(text)
+   return text:match("^%s*$") ~= nil or text:match("^%s+#") ~= nil
+end
+
 
 local function scalar(text)
    text = trim(text)
    local quote = text:sub(1, 1)
-   if (quote == '"' or quote == "'") and #text >= 2 and text:sub(-1) == quote then
-      local inner = text:sub(2, -2)
+   if quote == '"' or quote == "'" then
+      local ending = quote_end(text, 1)
+      if not ending then return nil, "unclosed quoted value" end
+      if not empty_or_comment(text:sub(ending + 1)) then return nil, "unexpected text after quoted value" end
+      local inner = text:sub(2, ending - 1)
       if quote == "'" then return (inner:gsub("''", "'")) end
       return (inner:gsub('\\(.)', { ['"'] = '"', ["\\"] = "\\", n = "\n", t = "\t" }))
    end
@@ -1521,25 +1605,31 @@ end
 
 local function flow_list(text)
    local items = {}
-   local current = {}
-   local quote = nil
-   for character in text:gmatch(".") do
-      if quote then
-         current[#current + 1] = character
-         if character == quote then quote = nil end
-      elseif character == '"' or character == "'" then
-         quote = character
-         current[#current + 1] = character
-      elseif character == "," then
-         items[#items + 1] = tostring(scalar(table.concat(current)))
-         current = {}
-      else
-         current[#current + 1] = character
+   local start = 2
+   while true do
+      local first = text:find("%S", start)
+      local quote = first and text:sub(first, first)
+      local scan = start
+      if quote == '"' or quote == "'" then
+         local ending = quote_end(text, first)
+         if not ending then return nil, "unclosed quoted value" end
+         scan = ending + 1
       end
+      local boundary = text:find("[,%]]", scan)
+      if not boundary then return nil, "unclosed list" end
+      local closing = text:sub(boundary, boundary) == "]"
+      local item = text:sub(start, boundary - 1)
+      if not closing or #items > 0 or trim(item) ~= "" then
+         local value, problem = scalar(item)
+         if problem then return nil, problem end
+         items[#items + 1] = tostring(value)
+      end
+      if closing then
+         if not empty_or_comment(text:sub(boundary + 1)) then return nil, "unexpected text after list" end
+         return items
+      end
+      start = boundary + 1
    end
-   local last = trim(table.concat(current))
-   if last ~= "" or #items > 0 then items[#items + 1] = tostring(scalar(last)) end
-   return items
 end
 
 local function is_fence(line, closing)
@@ -1550,6 +1640,7 @@ end
 
 local function entries(lines, first, last)
    local metadata = {}
+   local key_lines = {}
    local list_key
    for index = first, last do
       local line = lines[index]
@@ -1562,29 +1653,37 @@ local function entries(lines, first, last)
       elseif line:match("^%s+%-%s") or line:match("^%-%s") then
          if not list_key then return fail("list item without a key above it") end
          local items = metadata[list_key]
-         items[#items + 1] = tostring(scalar(text:match("^%-%s+(.*)$")))
+         local value, problem = scalar(text:match("^%-%s+(.*)$"))
+         if problem then return fail(problem .. " for " .. list_key) end
+         items[#items + 1] = tostring(value)
       else
          local key, rest = line:match(KEY)
          if not key then return fail("expected key: value, got " .. text) end
          if metadata[key] ~= nil then return fail("duplicate key " .. key) end
+         key_lines[key] = index
          rest = trim(rest)
          list_key = nil
          if rest == "" then
 
             metadata[key] = {}
             list_key = key
-         elseif rest:sub(1, 1) == "[" then
-            if rest:sub(-1) ~= "]" then return fail("unclosed list for " .. key) end
-            metadata[key] = flow_list(rest:sub(2, -2))
          else
-            metadata[key] = scalar(rest)
+            local value
+            local problem
+            if rest:sub(1, 1) == "[" then
+               value, problem = flow_list(rest)
+            else
+               value, problem = scalar(rest)
+            end
+            if problem then return fail(problem .. " for " .. key) end
+            metadata[key] = value
          end
       end
    end
    for key, value in pairs(metadata) do
       if type(value) == "table" and #value == 0 then metadata[key] = "" end
    end
-   return metadata
+   return metadata, nil, nil, key_lines
 end
 
 local function split_lines(text)
@@ -1620,16 +1719,16 @@ function front_matter.split(source)
    end
    if not first_entry or not first_entry:match(KEY) then return nil, source end
 
-   local metadata, err, line = entries(lines, 2, closing - 1)
+   local metadata, err, line, key_lines = entries(lines, 2, closing - 1)
    if not metadata then return nil, source, err, line end
 
    local body = {}
    for index = 1, #lines do body[index] = index <= closing and "" or lines[index] end
-   return metadata, table.concat(body, "\n")
+   return metadata, table.concat(body, "\n"), nil, nil, key_lines
 end
 
 return front_matter
-]], "@src/kladde/front_matter.tl"))(...)
+]=], "@src/kladde/front_matter.tl"))(...)
 end
 
 package.preload["kladde.layout"] = function(...)
@@ -1884,6 +1983,8 @@ local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
 local attributes = require("kladde.attributes")
+
+
 
 
 
@@ -2175,13 +2276,14 @@ end
 function links.protect(source, parse_label, options)
    options = options or {}
    local prefix = placeholders.prefix(source, "L")
+   local paren_prefix = placeholders.prefix(source, placeholders.PAREN)
    local tokens = {}
    local output = {}
    local warnings = {}
    local index = 1
-   local function add(node)
-      local token = placeholders.make(prefix, #tokens + 1)
-      tokens[#tokens + 1] = { token = token, node = node }
+   local function add(node, first, last, token_prefix)
+      local token = placeholders.make(token_prefix or prefix, #tokens + 1)
+      tokens[#tokens + 1] = { token = token, node = node, source_start = first, source_end = last }
       output[#output + 1] = token
    end
 
@@ -2195,12 +2297,15 @@ function links.protect(source, parse_label, options)
       local malformed, malformed_label
       if not literal_end and not last and not match then malformed, malformed_label = malformed_end(source, index) end
       if literal_end then
-         add(literal_suffix(source, index, literal_end))
+
+
+         add(literal_suffix(source, index, literal_end), index, literal_end,
+         source:sub(index, index) == "(" and paren_prefix or nil)
          index = literal_end + 1
       elseif match and match.kind == "span" then
-         local content, label_warnings = parse_label(match.label)
+         local content, label_warnings = parse_label(match.label, index + 1)
          for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
-         add(nodes.span(match.classes, match.overlay, content))
+         add(nodes.span(match.classes, match.overlay, content), index, match.finish)
          index = match.finish + 1
       elseif match then
          local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1) and
@@ -2212,12 +2317,13 @@ function links.protect(source, parse_label, options)
             local size, problem
             if braces then size, problem = attributes.image_size(braces) end
             if problem then
-               local image_error = { snippet = source:sub(match.label_end, match.finish + #braces + 2),
+               local image_error = { line = options.line_at and options.line_at(index - 1),
 message = problem, }
                error(image_error, 0)
             end
-            add(nodes.inline_image(match.destination, size))
-            index = match.finish + 1 + (size and #braces + 2 or 0)
+            local finish = match.finish + (size and #braces + 2 or 0)
+            add(nodes.inline_image(match.destination, size), index - 1, finish)
+            index = finish + 1
          elseif image or options.disable_links then
 
             output[#output + 1] = source:sub(index, index)
@@ -2227,10 +2333,10 @@ message = problem, }
             local content = { nodes.text(match.label) }
             if match.kind == "inline" then
                local label_warnings
-               content, label_warnings = parse_label(match.label)
+               content, label_warnings = parse_label(match.label, index + 1)
                for _, warning in ipairs(label_warnings) do warnings[#warnings + 1] = warning end
             end
-            add(nodes.link(match.destination, content, match.title, match.kind))
+            add(nodes.link(match.destination, content, match.title, match.kind), index, match.finish)
             index = match.finish + 1
          end
       elseif malformed then
@@ -2239,7 +2345,7 @@ message = problem, }
          literal_until[malformed_label + 1] = malformed
          index = index + 1
       elseif options.link_label and not (last and source:sub(index, index + 1) == "\\(") and source:sub(index, index) == "\\" and punctuation:find(source:sub(index + 1, index + 1), 1, true) then
-         add(nodes.literal(source:sub(index + 1, index + 1)))
+         add(nodes.literal(source:sub(index + 1, index + 1)), index, index + 1)
          index = index + 2
       elseif last then
          output[#output + 1] = source:sub(index, last)
@@ -2250,6 +2356,20 @@ message = problem, }
       end
    end
    return table.concat(output), tokens, warnings
+end
+
+
+
+function links.source_position(protected, tokens, position)
+   local offset, cursor = 0, 1
+   for _, token in ipairs(tokens) do
+      local first, last = protected:find(token.token, cursor, true)
+      if not first or first > position then break end
+      if position <= last then return token.source_start end
+      offset = token.source_end - last
+      cursor = last + 1
+   end
+   return position + offset
 end
 
 
@@ -2340,6 +2460,7 @@ local lecture = require("kladde.lecture")
 local core = require("kladde.core")
 local diagnostics = require("kladde.diagnostics")
 local front_matter = require("kladde.front_matter")
+local settings = require("kladde.settings")
 
 
 
@@ -2359,21 +2480,13 @@ local lint = {}
 
 
 
-local FORMATS = { text = true, handout = true, slides = true }
-
-local function list(value)
-   if type(value) == "string" then return { value } end
-   if type(value) == "table" then return value end
-   return {}
-end
-
 
 
 
 local function variants(source, metadata)
    local formats = {}
-   for _, format in ipairs(list(metadata and metadata.format)) do
-      if FORMATS[format] then formats[#formats + 1] = format end
+   for _, format in ipairs(settings.list(metadata and metadata.format)) do
+      if not settings.choice_error("format", format) then formats[#formats + 1] = format end
    end
    if #formats == 0 then formats = { "text" } end
    local audiences = { "student" }
@@ -2444,10 +2557,8 @@ end
 
 function lint.check(source, source_id, defaults)
    source_id = source_id or "Markdown"
-   local own = front_matter.split((source:gsub("\r\n", "\n")))
+   local own, _, _, _, key_lines = front_matter.split((source:gsub("\r\n", "\n")))
    local metadata = {}
-   for key, value in pairs(defaults or {}) do metadata[key] = value end
-   for key, value in pairs(own or {}) do metadata[key] = value end
    local result = {}
    local seen = {}
    local function add(diagnostic)
@@ -2456,6 +2567,20 @@ diagnostic.severity, diagnostic.category, diagnostic.message, }, "\0")
       if seen[key] then return end
       seen[key] = true
       result[#result + 1] = diagnostic
+   end
+   for _, key in ipairs(settings.keys(own or {})) do
+      local value = own[key]
+      local canonical = (key:gsub("_", "-"))
+      local problem = settings.problem(key, value)
+      if problem then
+         add({ line = key_lines[key], column = 1, severity = "error", category = "front-matter", message = problem })
+      elseif metadata[canonical] == nil then
+         metadata[canonical] = value
+      end
+   end
+   for _, key in ipairs(settings.keys(defaults or {})) do
+      local canonical = (key:gsub("_", "-"))
+      if metadata[canonical] == nil then metadata[canonical] = defaults[key] end
    end
 
    for _, overrides in ipairs(variants(source, metadata)) do
@@ -2563,11 +2688,12 @@ local function add_token(tokens, node)
    return placeholders.make(tokens.prefix, #tokens.nodes)
 end
 
-local function warn(warnings, kind, delimiter)
+local function warn(warnings, kind, delimiter, position)
    warnings[#warnings + 1] = {
       category = "math-delimiter",
       kind = kind,
       delimiter = delimiter,
+      position = position,
    }
 end
 
@@ -2601,7 +2727,7 @@ function math_parser.protect_inlines(input, options)
             output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing + 1)))
             index = closing + 2
          else
-            warn(warnings, closing and "empty" or "unclosed", "\\(")
+            warn(warnings, closing and "empty" or "unclosed", "\\(", index)
             local ending = closing and closing + 1 or index + 1
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
             index = ending + 1
@@ -2611,11 +2737,11 @@ function math_parser.protect_inlines(input, options)
             output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
             index = closing + 2
          elseif closing and closing > index + 2 then
-            warn(warnings, "display-in-table", "\\[")
+            warn(warnings, "display-in-table", "\\[", index)
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
             index = closing + 2
          else
-            warn(warnings, closing and "empty" or "unclosed", "\\[")
+            warn(warnings, closing and "empty" or "unclosed", "\\[", index)
             local ending = closing and closing + 1 or index + 1
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
             index = ending + 1
@@ -2625,11 +2751,11 @@ function math_parser.protect_inlines(input, options)
             output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
             index = closing + 2
          elseif closing and closing > index + 2 then
-            warn(warnings, "display-in-table", "$$")
+            warn(warnings, "display-in-table", "$$", index)
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
             index = closing + 2
          else
-            warn(warnings, closing and "empty" or "unclosed", "$$")
+            warn(warnings, closing and "empty" or "unclosed", "$$", index)
             local ending = closing and closing + 1 or index + 1
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
             index = ending + 1
@@ -2639,7 +2765,7 @@ function math_parser.protect_inlines(input, options)
             output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing)))
             index = closing + 1
          else
-            warn(warnings, closing and "empty" or "unclosed", "$")
+            warn(warnings, closing and "empty" or "unclosed", "$", index)
             local ending = closing or index
             output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
             index = ending + 1
@@ -2713,6 +2839,7 @@ package.preload["kladde.nodes"] = function(...)
 	return assert(load([[
 
 local attributes = require("kladde.attributes")
+
 
 
 
@@ -3304,12 +3431,18 @@ end
 function outline.read(source)
    local _, body = front_matter.split((source:gsub("\r\n", "\n")))
    local text = "\n" .. body
-   local protected, tokens = comments.protect(text)
+   local protected, tokens = comments.protect(text, function(input)
+      return parse_blocks.fence_lines(input, true)
+   end)
    local lines = comments.line_numbers(text, protected, tokens)
    local entries = {}
-   local open = {}
 
-   local function walk(blocks)
+
+
+
+
+   local function walk(blocks, depth)
+      local open = {}
       for _, block in ipairs(blocks or {}) do
          if block.type == "header" then
             local title = comments.restore(block.content, tokens):gsub("%s+", " ")
@@ -3317,7 +3450,7 @@ function outline.read(source)
 text = title:match("^%s*(.-)%s*$"), }
          elseif block.type == "div_fence" then
             if block.attributes ~= "" then
-               local entry = { type = "div", line = block.line, level = #open + 1,
+               local entry = { type = "div", line = block.line, level = depth + #open + 1,
 text = div_label(block.attributes), }
                entries[#entries + 1] = entry
                open[#open + 1] = entry
@@ -3328,14 +3461,14 @@ text = div_label(block.attributes), }
          elseif block.type == "slide_break" then
             entries[#entries + 1] = { type = "slide_break", line = nodes.source_lines[block] }
          elseif block.type == "list" then
-            for _, item in ipairs(block.content) do walk(item.blocks) end
+            for _, item in ipairs(block.content) do walk(item.blocks, depth + #open) end
          elseif block.type == "blockquote" then
-            walk(block.blocks)
+            walk(block.blocks, depth + #open)
          end
       end
    end
 
-   walk(parse_blocks(protected, true, false, lines))
+   walk(parse_blocks.parse(protected, true, false, lines), 0)
    return entries
 end
 
@@ -3407,6 +3540,8 @@ local md5 = require("md5")
 
 
 
+
+
 local function normalize_input(str)
    return "\n" .. str
 end
@@ -3416,7 +3551,9 @@ local function same_warning(left, right)
    left.kind == right.kind and
    left.delimiter == right.delimiter and
    left.environment == right.environment and
-   left.identifier == right.identifier
+   left.identifier == right.identifier and
+   left.line == right.line and
+   left.column == right.column
 end
 
 local function append_warning(warnings, candidate)
@@ -3432,8 +3569,29 @@ local add_inline_nodes
 
 
 add_inline_nodes = function(ast, warnings, context, disabled)
-   local function parse_content(content, allow_display, disable_footnotes)
+   local function expand_comments(text)
+      return (text:gsub("KLADDECOMMENTX*%d+END", context.comment_source))
+   end
+   local function parse_content(content, line, allow_display, disable_footnotes, start_column)
+
+
+      local leading = content:match("^%s*")
+
+      local _, leading_lines = expand_comments(leading):gsub("\n", "")
       local parsed, content_warnings = parse_inlines(content, {
+         locate = function(position)
+            if not line then return nil, nil end
+            local prefix = expand_comments(content:sub(1, position - 1))
+            local _, preceding_lines = prefix:gsub("\n", "")
+            local target_line = line + preceding_lines - leading_lines
+            local prefix_on_line = prefix:match("[^\n]*$")
+            local rest = expand_comments(content:sub(position)):match("^[^\n]*")
+
+
+            local source_line = context.source_lines[target_line] or ""
+            local start = source_line:find(prefix_on_line .. rest, start_column or 1, true) or 1
+            return target_line, start + #prefix_on_line
+         end,
          allow_display = allow_display,
          resolve_footnote = context.resolve,
          resolve_reference = context.resolve_reference,
@@ -3455,23 +3613,54 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          local parsed = { type = "blockquote", content = add_inline_nodes(element.blocks, warnings, context, disabled) }
          block = parsed
       elseif element.type == "table" then
-         local headers = {}
-         for index, cell in ipairs(element.headers) do
-            headers[index] = parse_content(cell, false)
+         local raw = element
+         local alignments = {}
+         for index, alignment in ipairs(raw.alignments) do
+            alignments[index] = alignment
          end
-         local rows = {}
-         for row_index, row in ipairs(element.rows) do
-            local cells = {}
-            for index, cell in ipairs(row) do
-               cells[index] = parse_content(cell, false)
+         local expected = #alignments
+         local function check_width(cells)
+            if #cells ~= expected then
+               warnings[#warnings + 1] = {
+                  category = "table", kind = "column-count", line = nodes.source_lines[cells], column = 1,
+                  message = ("Expected %d table cells, found %d"):format(expected, #cells),
+               }
             end
-            rows[row_index] = cells
+            for index = #alignments + 1, #cells do
+               alignments[index] = "l"
+            end
          end
-         local parsed = { type = "table", headers = headers, alignments = element.alignments, rows = rows }
+         local function parse_row(row)
+            check_width(row)
+            local line = nodes.source_lines[row]
+            local cells = {}
+            local column = 1
+            for index, cell in ipairs(row) do
+
+
+               local expanded = expand_comments(cell)
+               local source_line = line and context.source_lines[line] or ""
+               local start, finish = source_line:find(expanded:match("^[^\n]*"), column, true)
+               cells[index] = parse_content(cell, line, false, nil, start)
+               local _, breaks = expanded:gsub("\n", "")
+               if breaks > 0 and line then
+                  line = line + breaks
+                  local _, last_end = (context.source_lines[line] or ""):find(expanded:match("[^\n]*$"), 1, true)
+                  column = (last_end or 0) + 1
+               elseif finish then
+                  column = finish + 1
+               end
+            end
+            return cells
+         end
+         local headers = parse_row(raw.headers)
+         local rows = {}
+         for index, row in ipairs(raw.rows) do rows[index] = parse_row(row) end
+         local parsed = { type = "table", headers = headers, alignments = alignments, rows = rows }
          block = parsed
       elseif element.type == "header" then
          local parsed = { type = "header", level = element.level, indented = element.indented, id = element.id,
-options = element.options, overlay = element.overlay, content = parse_content(element.content, nil, true), }
+options = element.options, overlay = element.overlay, content = parse_content(element.content, nodes.source_lines[element], nil, true), }
          block = parsed
       elseif element.type == "list" then
          local items = {}
@@ -3481,14 +3670,14 @@ options = element.options, overlay = element.overlay, content = parse_content(el
          local parsed = { type = "list", kind = element.kind, start = element.start, content = items }
          block = parsed
       elseif element.type == "paragraph" then
-         block = nodes.paragraph(parse_content(element.content))
+         block = nodes.paragraph(parse_content(element.content, nodes.source_lines[element]))
       elseif element.type == "slide_note" then
 
          element.content = add_inline_nodes(element.blocks, warnings, context, true)
          element.blocks = nil
          block = element
       elseif element.type == "environment_begin" then
-         if element.title then element.heading = parse_content(element.title, false, true) end
+         if element.title then element.heading = parse_content(element.title, nodes.source_lines[element], false, true) end
          block = element
       elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" then
 
@@ -3522,18 +3711,18 @@ target = { destination = element.destination, title = element.title }, }
             local duplicate = { category = "footnote", kind = "duplicate", identifier = element.identifier }
             append_warning(warnings, duplicate)
          else
-            context.definitions[element.identifier] = element.content
+            context.definitions[element.identifier] = element
          end
       else
          if element.type == "footnote_definition" then
             element = nodes.raw_paragraph("[^" .. element.identifier .. "]: " .. element.content)
          elseif element.type == "blockquote" then
 
-            element.blocks = collect_definitions(element.blocks or parse_blocks(normalize_input(element.content), false, true),
+            element.blocks = collect_definitions(element.blocks or parse_blocks.parse(normalize_input(element.content), false, true),
             context, warnings, disabled)
          elseif element.type == "list" then
             for _, item in ipairs(element.content) do
-               item.blocks = collect_definitions(item.blocks or parse_blocks(normalize_input(item.content), false, true),
+               item.blocks = collect_definitions(item.blocks or parse_blocks.parse(normalize_input(item.content), false, true),
                context, warnings, disabled)
             end
          end
@@ -3552,13 +3741,23 @@ local function parse(str, config, source_id)
       error((source_id or "Markdown") .. ":" .. metadata_line .. ": front matter: " .. metadata_error, 0)
    end
    local source = normalize_input(body)
-   local protected, comment_tokens, masked = comments.protect(source)
+   local protected, comment_tokens, masked, fences = comments.protect(source, function(input)
+      return parse_blocks.fence_lines(input, lecture_profile)
+   end)
    local warnings = {}
    for _, warning in ipairs(diagnostics.collect(masked:sub(2))) do
       warnings[#warnings + 1] = warning
    end
+   for line, fence in pairs(fences) do
+      if not fence.closed then
+         warnings[#warnings + 1] = {
+            category = "code-fence", kind = "unclosed", line = line - 1, column = 1,
+            message = "unclosed code fence",
+         }
+      end
+   end
    local lines = comments.line_numbers(source, protected, comment_tokens)
-   local block_ast = divs.select(parse_blocks(protected, lecture_profile, false, lines), protected,
+   local block_ast = divs.select(parse_blocks.parse(protected, lecture_profile, false, lines), protected,
    config, source_id, warnings)
    local fingerprint
    if config and config.document_id then
@@ -3566,7 +3765,17 @@ local function parse(str, config, source_id)
    else
       fingerprint = md5.sumhexa(source_id and (source_id .. "\0" .. str) or str)
    end
-   local context = { definitions = {}, seen = {}, count = 0, references = {}, reference_order = {} }
+   local context = {
+      definitions = {}, seen = {}, count = 0, references = {}, reference_order = {},
+      source_lines = {}, comment_source = {},
+   }
+   for text in (body .. "\n"):gmatch("([^\n]*)\n") do
+      context.source_lines[#context.source_lines + 1] = text
+   end
+   for _, token in ipairs(comment_tokens) do
+
+      context.comment_source[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
+   end
    block_ast = collect_definitions(block_ast, context, warnings)
    context.resolve_reference = function(label)
       local entry = context.references[label]
@@ -3581,22 +3790,22 @@ local function parse(str, config, source_id)
       context.count = context.count + 1
       local label = "kladde:footnote:" .. fingerprint .. ":" .. context.count
       context.seen[identifier] = label
-      local blocks = collect_definitions(parse_blocks(normalize_input(definition), false, true), context, warnings, true)
+      local definition_source = normalize_input(definition.content)
+      local line_map = {}
+      local line = nodes.source_lines[definition] + (definition.content_line_offset or 0) - 1
+      for _ in (definition_source .. "\n"):gmatch("[^\n]*\n") do
+         line_map[#line_map + 1] = line
+         line = line + 1
+      end
+      local blocks = collect_definitions(parse_blocks.parse(definition_source, false, true, line_map), context, warnings, true)
       return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
    end
    local document = { comments = comment_tokens, warnings = warnings }
    local ok, result = pcall(add_inline_nodes, block_ast, warnings, context)
    if not ok then
       if type(result) ~= "table" then error(result, 0) end
-
-
       local failure = result
-      local found = body:find(failure.snippet, 1, true)
-      local location = ""
-      if found then
-         local _, newlines = body:sub(1, found):gsub("\n", "")
-         location = ":" .. (newlines + 1)
-      end
+      local location = failure.line and (":" .. failure.line) or ""
       error((source_id or "Markdown") .. location .. ": " .. failure.message, 0)
    end
    for index, block in ipairs(result) do document[index] = block end
@@ -3616,11 +3825,12 @@ return parse
 end
 
 package.preload["kladde.parse_blocks"] = function(...)
-	return assert(load([[
+	return assert(load([=[
 local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
+local delimiters = require("kladde.delimiters")
 local comments = require("kladde.comments")
 local attribute_lists = require("kladde.attributes")
 
@@ -3659,7 +3869,10 @@ C((P(1) - S("[] \t\r\n")) ^ 1) * P("]:") *
 C((P(1) - newline) ^ 0 * footnote_continuation ^ 0) /
 function(identifier, content)
    content = content:gsub("\n    ", "\n"):gsub("\n\t", "\n")
-   return nodes.footnote_definition(identifier, content:match("^%s*(.-)%s*$"))
+   local definition = nodes.footnote_definition(identifier, content:match("^%s*(.-)%s*$"))
+   local _, leading_lines = content:match("^%s*"):gsub("\n", "")
+   definition.content_line_offset = leading_lines
+   return definition
 end
 
 
@@ -3879,6 +4092,10 @@ end
 
 
 
+local block_parser = {}
+
+
+
 
 
 
@@ -3987,25 +4204,10 @@ local function scan_list(subject, line_start)
          elseif indent > marker_indent then
 
 
-            local fence_end = spans.line_fence_end(subject, next_start)
-            if fence_end then
-               text_stop = subject:find("\n", fence_end, true) or #subject + 1
-               local fenced_lines = {}
-               for fenced_line in subject:sub(next_start, text_stop - 1):gmatch("[^\n]*") do
-                  local fenced_indent, fenced_rest = indentation(fenced_line)
-                  if fenced_rest ~= "" and fenced_indent <= marker_indent then
-                     fenced_lines = nil
-                     break
-                  end
-                  fenced_lines[#fenced_lines + 1] = strip_columns(fenced_line, column)
-               end
-               if not fenced_lines then break end
-               for _ = 1, pending do lines[#lines + 1] = "" end
-               for _, fenced_line in ipairs(fenced_lines) do lines[#lines + 1] = fenced_line end
-            else
-               for _ = 1, pending do lines[#lines + 1] = "" end
-               lines[#lines + 1] = strip_columns(text, column)
-            end
+
+            if indent < column and spans.line_fence(subject, next_start) then break end
+            for _ = 1, pending do lines[#lines + 1] = "" end
+            lines[#lines + 1] = strip_columns(text, column)
             pending = 0
             keep_open(lazy, lines[#lines])
             finish = text_stop
@@ -4052,36 +4254,26 @@ Cmt(newline, scan_list)
 
 
 
-
-
-
-
-local function fenced(character)
-   return newline * Cmt(Cp() * P(" ") ^ (-3) * P(character) ^ 3 * C(rest_of_line ^ (-1)) * newline * Cp(),
-   function(subject, _, line_start, info, content_start)
-      local finish, indent = spans.line_fence_end(subject, line_start)
-      if not finish then return false end
-      local closing = finish
-      while subject:sub(closing - 1, closing - 1) == character do closing = closing - 1 end
-
-
-      if closing < content_start then return false end
-      local content = subject:sub(content_start, closing - 1)
-      if indent > 0 then
-         content = ("\n" .. content):gsub("\n" .. (" ?"):rep(indent), "\n"):sub(2)
-      end
-
-      return finish + 1, info, (content:gsub("\n +$", "\n"))
-   end)
-end
-
-grammar.code = (fenced("`") + fenced("~")) /
-function(code_type, content)
-   if code_type == "tex" then
-      return nodes.latex(content)
+grammar.code = Cmt(newline, function(subject, line_start)
+   local finish, indent, content_start, closing, info = spans.line_fence(subject, line_start)
+   if not finish then return false end
+   if context.fences and not context.probing then
+      local first = context.first_line
+      local last = first + count_lines(subject:sub(line_start, finish - 1))
+      context.fences[context.lines[first]] = { last_line = context.lines[last], closed = closing ~= nil }
    end
-   return nodes.code(code_type, content)
-end
+   local content = subject:sub(content_start, (closing or finish) - 1)
+   if indent > 0 then
+      content = ("\n" .. content):gsub("\n" .. (" ?"):rep(indent), "\n"):sub(2)
+   end
+   if closing and info == "tex" then
+      return finish, nodes.latex(content)
+   end
+   if content ~= "" and content:sub(-1) ~= "\n" then
+      content = content .. "\n"
+   end
+   return finish, nodes.code(info, content)
+end)
 
 
 
@@ -4132,29 +4324,34 @@ end
 
 local function split_table_row(line)
    line = trim(line)
+   local has_pipe = false
    if line:sub(1, 1) == "|" then
+      has_pipe = true
       line = line:sub(2)
    end
-   if line:sub(-1) == "|" then
+   if line:sub(-1) == "|" and not delimiters.is_escaped(line, #line) then
+      has_pipe = true
       line = line:sub(1, -2)
    end
 
    local cells = {}
    local cell_start = 1
-   local in_math = false
    local scanned = links.mask_destinations(line)
    local index = 1
 
    while index <= #line do
       local character = scanned:sub(index, index)
-      local previous = index > 1 and line:sub(index - 1, index - 1) or ""
-
-      if character == "`" and previous ~= "\\" and not in_math then
-
+      local opening, closing = spans.math_span(scanned, index)
+      if character == "`" and not delimiters.is_escaped(scanned, index) then
          index = spans.code_or_run_end(scanned, index)
-      elseif character == "$" and previous ~= "\\" then
-         in_math = not in_math
-      elseif character == "|" and previous ~= "\\" and not in_math then
+      elseif closing then
+         index = closing + #spans.math_closer(opening) - 1
+      elseif opening then
+         index = index + #opening - 1
+      elseif character == "\\" then
+         index = spans.command_end(scanned, index) or index
+      elseif character == "|" and not delimiters.is_escaped(scanned, index) then
+         has_pipe = true
          table.insert(cells, trim(line:sub(cell_start, index - 1)))
          cell_start = index + 1
       end
@@ -4162,7 +4359,7 @@ local function split_table_row(line)
    end
 
    table.insert(cells, trim(line:sub(cell_start)))
-   return cells
+   return cells, has_pipe
 end
 
 local function table_alignment(separator)
@@ -4174,25 +4371,28 @@ local function table_alignment(separator)
    return "l"
 end
 
-local table_line = C(#((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1)
+local raw_table_line = #((P(1) - newline - P("|")) ^ 0 * P("|")) * (P(1) - newline) ^ 1
+local table_line = Cmt(C(raw_table_line),
+function(_, finish, text)
+   local cells, has_pipe = split_table_row(text)
+   if not has_pipe then return false end
+   return finish, cells
+end)
 local separator_cell = horizontal_space * P(":") ^ (-1) * P("-") ^ 1 * P(":") ^ (-1) * horizontal_space
 local separator_line = C(horizontal_space * P("|") ^ (-1) * separator_cell * (P("|") * separator_cell) ^ 1 * P("|") ^ (-1) * horizontal_space)
 
 grammar.table = newline *
+#(raw_table_line * newline * separator_line) *
 table_line *
 newline *
 separator_line *
 (newline * table_line) ^ 0 /
-function(header_line, separator, ...)
-   local rows = {}
+function(headers, separator, ...)
    local alignments = {}
-   for _, cell in ipairs(split_table_row(separator)) do
+   for _, cell in ipairs((split_table_row(separator))) do
       table.insert(alignments, table_alignment(cell))
    end
-   for index, row in ipairs({ ... }) do
-      rows[index] = split_table_row(row)
-   end
-   return nodes.table(split_table_row(header_line), alignments, rows)
+   return nodes.table(headers, alignments, { ... })
 end
 
 
@@ -4380,6 +4580,7 @@ local function read_blocks(rules, subject, lines)
       local first = #blocks + 1
       add_text(blocks, text)
       local cursor = 1
+      local line_cursor, visible_line = 1, first_line
       for index = first, #blocks do
          local block = blocks[index]
          local at
@@ -4393,7 +4594,10 @@ local function read_blocks(rules, subject, lines)
          end
          if at and not (block.type == "blank") then
             local visible = text:find("%S", at) or at
-            nodes.source_lines[block] = source_line(first_line + count_lines(text:sub(1, visible - 1)))
+
+            visible_line = visible_line + count_lines(text:sub(line_cursor, visible - 1))
+            line_cursor = visible
+            nodes.source_lines[block] = source_line(visible_line)
          end
       end
    end
@@ -4415,6 +4619,12 @@ local function read_blocks(rules, subject, lines)
             node.column = node.position - position
          else
             nodes.source_lines[node] = source_line(line + 1)
+         end
+         if node.type == "table" then
+            nodes.source_lines[node.headers] = source_line(line + 1)
+            for index, row in ipairs(node.rows) do
+               nodes.source_lines[row] = source_line(line + 2 + index)
+            end
          end
          blocks[#blocks + 1] = node
       else
@@ -4442,7 +4652,10 @@ setext_headings = function(block, result)
       local indent = line:match("^( *)=+[ \t]*$")
       if indent and #indent <= 3 and paragraph_start then
 
-         local before = content:sub(consumed, paragraph_start - 2)
+
+
+
+         local before = paragraph_start > consumed and content:sub(consumed, paragraph_start - 2) or ""
          if before:find("%S") then result[#result + 1] = nodes.raw_paragraph(before) end
          local lines = {}
          for text in content:sub(paragraph_start, position - 2):gmatch("[^\n]+") do
@@ -4477,13 +4690,23 @@ end
 
 
 
-local function parse_blocks(str, lecture_profile, nested, lines)
+function block_parser.parse(str, lecture_profile, nested, lines)
    if nested then return parse_content(str, lines) end
    return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines)
 end
 
-return parse_blocks
-]], "@src/kladde/parse_blocks.tl"))(...)
+function block_parser.fence_lines(str, lecture_profile, nested)
+   local lines = {}
+   for index = 1, count_lines(str) + 1 do lines[index] = index end
+   local fences = {}
+   context.fences = fences
+   block_parser.parse(str, lecture_profile, nested, lines)
+   context.fences = nil
+   return fences
+end
+
+return block_parser
+]=], "@src/kladde/parse_blocks.tl"))(...)
 end
 
 package.preload["kladde.parse_inlines"] = function(...)
@@ -4495,6 +4718,9 @@ local links = require("kladde.links")
 local footnotes = require("kladde.footnotes")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
+
+
+
 
 
 
@@ -4719,18 +4945,45 @@ end
 
 local function parse_inlines(str, options)
    options = options or {}
-   local footnote_protected, footnote_tokens, footnote_warnings = footnotes.protect(str, options.resolve_footnote, function(content)
-      return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference })
+   local function offset_locator(start, locate)
+      if not locate then return nil end
+      return function(position)
+         return locate(start + position - 1)
+      end
+   end
+   local footnote_protected, footnote_tokens, footnote_warnings = footnotes.protect(str, options.resolve_footnote,
+   function(content, position)
+      return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference,
+locate = offset_locator(position, options.locate), })
    end, options.disable_footnotes)
-   local link_protected, link_tokens, link_warnings = links.protect(footnote_protected, function(label)
-      return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true, disable_footnotes = true })
+   local function locate_after_footnotes(position)
+      if not options.locate then return nil, nil end
+      return options.locate(links.source_position(footnote_protected, footnote_tokens, position))
+   end
+   local link_protected, link_tokens, link_warnings = links.protect(footnote_protected,
+   function(label, position)
+      return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true,
+disable_footnotes = true, locate = offset_locator(position, locate_after_footnotes), })
    end, { disable_links = options.disable_links, link_label = options.link_label,
-resolve_reference = options.resolve_reference, })
+   resolve_reference = options.resolve_reference,
+   line_at = function(position)
+      local line = locate_after_footnotes(position)
+      return line
+   end, })
    local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
    local warnings = {}
-   for _, warning in ipairs(math_warnings) do warnings[#warnings + 1] = warning end
+   for _, warning in ipairs(math_warnings) do
+      warning.line, warning.column = locate_after_footnotes(
+      links.source_position(link_protected, link_tokens, warning.position))
+      warnings[#warnings + 1] = warning
+   end
    for _, warning in ipairs(link_warnings) do warnings[#warnings + 1] = warning end
-   for _, warning in ipairs(footnote_warnings) do warnings[#warnings + 1] = warning end
+   for _, warning in ipairs(footnote_warnings) do
+      if not warning.line and warning.position and options.locate then
+         warning.line, warning.column = options.locate(warning.position)
+      end
+      warnings[#warnings + 1] = warning
+   end
    local parsed = inline_pattern:match(protected)
    if parsed == nil then
       parsed = { nodes.text(protected) }
@@ -4741,6 +4994,108 @@ end
 
 return parse_inlines
 ]], "@src/kladde/parse_inlines.tl"))(...)
+end
+
+package.preload["kladde.settings"] = function(...)
+	return assert(load([[
+
+
+
+
+local settings = {}
+
+
+
+
+settings.choices = {
+   { "format", "--format", "text", "handout", "slides" },
+   { "paper", "--paper", "a4", "letter" },
+   { "font_size", "--font-size", "10", "11", "12" },
+   { "slide_level", "--slide-level", "1", "2", "3", "4", "5", "6" },
+   { "h1", "--h1", "section", "frame", "hide", "outline" },
+   { "audience", "--audience", "student", "instructor" },
+}
+
+
+function settings.choice_error(field, value)
+   for _, choice in ipairs(settings.choices) do
+      if choice[1] == field then
+         for position = 3, #choice do
+            if value == choice[position] then return nil end
+         end
+         return "one of " .. table.concat(choice, ", ", 3)
+      end
+   end
+   return nil
+end
+
+
+
+local FRONT_MATTER = {
+   title = { "title", "text" }, author = { "author", "text" }, date = { "date", "text" },
+   format = { "formats", "list", "format" }, audience = { "audiences", "list", "audience" },
+   paper = { "paper", "text" }, language = { "language", "text" },
+   ["font-size"] = { "font_size", "text" }, ["slide-level"] = { "slide_level", "text" },
+   h1 = { "h1", "text" }, ["citation-style"] = { "citation_style", "text" },
+   template = { "template", "path" }, ["title-image"] = { "title_image", "path" },
+   toc = { "toc", "flag" }, numbered = { "numbered", "flag" },
+   ["writing-margin"] = { "writing_margin", "flag" }, ["no-footer"] = { "no_footer", "flag" },
+   ["no-bibliography"] = { "no_bibliography", "flag" }, bibliography = { "document_bibliography", "paths" },
+}
+
+function settings.entry(key)
+   return FRONT_MATTER[(key:gsub("_", "-"))]
+end
+
+function settings.keys(metadata)
+   local keys = {}
+   for key in pairs(metadata) do keys[#keys + 1] = key end
+   table.sort(keys)
+   return keys
+end
+
+function settings.value_error(field, value)
+   if field == "language" or field == "citation_style" then
+      if not value:match("^%a[%w-]*$") then
+         return field == "language" and "one Babel language name" or "one biblatex style name"
+      end
+   end
+   return settings.choice_error(field, value)
+end
+
+function settings.list(value)
+   if type(value) == "string" then return { value } end
+   if type(value) == "table" then return value end
+   return {}
+end
+
+function settings.problem(key, value)
+   local entry = settings.entry(key)
+   if not entry then return nil end
+   local kind = entry[2]
+   local expected
+   if kind == "flag" then
+      if not (type(value) == "boolean") then expected = "true or false" end
+   elseif kind == "list" or kind == "paths" then
+      if type(value) == "boolean" then
+         expected = kind == "list" and "a value or a list of values" or "a file or a list of files"
+      elseif kind == "list" then
+         for _, item in ipairs(settings.list(value)) do
+            expected = settings.choice_error(entry[3], item)
+            if expected then break end
+         end
+      end
+   elseif type(value) == "table" then
+      expected = "a single value"
+   else
+      expected = settings.value_error(entry[1], tostring(value))
+   end
+   if expected then return ("key %s expects %s"):format(key, expected) end
+   return nil
+end
+
+return settings
+]], "@src/kladde/settings.tl"))(...)
 end
 
 package.preload["kladde.spans"] = function(...)
@@ -4882,9 +5237,8 @@ function spans.command_end(source, position)
 
 
 
-      local following = source:sub(last + 1, last + 1)
-      if optional and following ~= "" and
-         (following == "(" or placeholders.markers:find(following, 1, true)) then          break end
+
+      if optional and (source:sub(last + 1, last + 1) == "(" or placeholders.is_paren(source, last + 1)) then break end
       index = last + 1
    end
    return index - 1
@@ -4893,30 +5247,24 @@ end
 
 
 
-
-function spans.fence_end(source, position)
-   local character = source:sub(position, position)
-   if character ~= "`" and character ~= "~" then return nil end
-   local pattern = character == "`" and "`+" or "~+"
-   local run = source:match("^" .. pattern, position)
-   if #run < 3 then return nil end
-   local index = position + #run
-   while true do
-      local first, last = source:find(pattern, index)
-      if not first then return nil end
-      if last - first + 1 >= #run then return last end
-      index = last + 1
-   end
-end
-
-
-
-
-function spans.line_fence_end(source, position)
+function spans.line_fence(source, position)
    local indent = #source:match("^ ? ? ?", position)
-   local finish = spans.fence_end(source, position + indent)
-   if finish then return finish, indent end
-   return nil
+   local opening = position + indent
+   local character = source:sub(opening, opening)
+   if character ~= "`" and character ~= "~" then return nil end
+   local run, info = source:match("^(" .. character .. "+)([^\n]*)", opening)
+   if #run < 3 or (character == "`" and info:find("`", 1, true)) then return nil end
+   local newline = source:find("\n", opening, true) or #source + 1
+   local content = math.min(newline + 1, #source + 1)
+   local line = content
+   local closing = "^ ? ? ?(" .. character .. "+)[ \t]*$"
+   while line <= #source do
+      local stop = source:find("\n", line, true) or #source + 1
+      local candidate = source:sub(line, stop - 1):match(closing)
+      if candidate and #candidate >= #run then return stop, indent, content, line, info end
+      line = stop + 1
+   end
+   return #source + 1, indent, content, nil, info
 end
 
 return spans
@@ -4938,6 +5286,11 @@ local tokens = {}
 
 
 
+
+
+
+tokens.PAREN = "P"
+
 tokens.markers = START .. FINISH
 
 
@@ -4949,6 +5302,13 @@ function tokens.prefix(source, kind)
       prefix = prefix .. "x"
    end
    return prefix
+end
+
+
+
+
+function tokens.is_paren(source, position)
+   return source:match("^" .. START .. tokens.PAREN .. "x*%d", position) ~= nil
 end
 
 
@@ -5029,11 +5389,23 @@ local function split_trailing_markers(text)
 end
 
 
+
+
+
 local function remove_trailing_indent(out)
-   local body, markers = split_trailing_markers(table.concat(out.parts))
+   local parts = out.parts
+   local first = #parts + 1
+   local body, markers
+   repeat
+      first = first - 1
+      body, markers = split_trailing_markers(table.concat(parts, "", math.max(first, 1)))
+   until first <= 1 or body:find("[^ \t]")
+   first = math.max(first, 1)
    local trimmed, removed = body:gsub("\n[ \t]+$", "\n")
-   out.parts = { trimmed .. markers }
-   return removed > 0
+   if removed == 0 then return false end
+   for index = #parts, first + 1, -1 do parts[index] = nil end
+   parts[first] = trimmed .. markers
+   return true
 end
 
 
@@ -5125,6 +5497,7 @@ inline_length = function(node)
    elseif node.type == "strikethrough" then return cell_length(node.content)
    elseif node.type == "link" then return cell_length(node.content)
    elseif node.type == "other" then return cell_length(node.content)
+   elseif node.type == "span" then return cell_length(node.content)
    elseif node.type == "paren_citation" then
       local length = 0
       for _, key in ipairs(node.content) do length = length + text_length(key) end
@@ -5308,7 +5681,7 @@ local function write_slide_frame(ast, out, config)
 
 
    local line = marking and nodes.source_lines[ast]
-   if line then emit(out, "\1", tostring(line), "f\2") end
+   if line then emit(out, "\1" .. tostring(line) .. "f\2") end
    emit(out, "\n\\end{frame}\n")
 end
 
@@ -5523,7 +5896,7 @@ write_block = function(node, out, config)
 
    if marking and not (node.type == "blank") then
       local line = nodes.source_lines[node]
-      if line then emit(out, "\1", tostring(line), node.type == "paragraph" and "p" or "", "\2") end
+      if line then emit(out, "\1" .. tostring(line) .. (node.type == "paragraph" and "p" or "") .. "\2") end
    end
    if node.type == "paragraph" then walk_nodes(node.content, out, config)
    elseif node.type == "blank" then emit(out, node.content)

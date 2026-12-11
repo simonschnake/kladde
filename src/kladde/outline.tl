@@ -42,12 +42,18 @@ end
 function outline.read(source: string): {Entry}
 	local _, body = front_matter.split((source:gsub("\r\n", "\n")))
 	local text = "\n" .. body
-	local protected, tokens = comments.protect(text)
+	local protected, tokens = comments.protect(text, function(input: string): {integer: comments.Fence}
+		return parse_blocks.fence_lines(input, true)
+	end)
 	local lines = comments.line_numbers(text, protected, tokens)
 	local entries: {Entry} = {}
-	local open: {Entry} = {}
 
-	local function walk(blocks: {RawBlock})
+	-- Divs belong to the container they start in, as divs.select reads them:
+	-- a closing fence closes only a div of its own container, and a div left
+	-- open in a list item or quote ends with it. depth is the number of divs
+	-- open around the container.
+	local function walk(blocks: {RawBlock}, depth: integer)
+		local open: {Entry} = {}
 		for _, block in ipairs(blocks or {}) do
 			if block is nodes.RawHeader then
 				local title = comments.restore(block.content, tokens):gsub("%s+", " ")
@@ -55,7 +61,7 @@ function outline.read(source: string): {Entry}
 					text = title:match("^%s*(.-)%s*$") }
 			elseif block is nodes.DivFence then
 				if block.attributes ~= "" then
-					local entry: Entry = { type = "div", line = block.line, level = #open + 1,
+					local entry: Entry = { type = "div", line = block.line, level = depth + #open + 1,
 						text = div_label(block.attributes) }
 					entries[#entries + 1] = entry
 					open[#open + 1] = entry
@@ -66,14 +72,14 @@ function outline.read(source: string): {Entry}
 			elseif block is nodes.SlideBreak then
 				entries[#entries + 1] = { type = "slide_break", line = nodes.source_lines[block] }
 			elseif block is nodes.RawList then
-				for _, item in ipairs(block.content) do walk(item.blocks) end
+				for _, item in ipairs(block.content) do walk(item.blocks, depth + #open) end
 			elseif block is nodes.RawBlockquote then
-				walk(block.blocks)
+				walk(block.blocks, depth + #open)
 			end
 		end
 	end
 
-	walk(parse_blocks(protected, true, false, lines))
+	walk(parse_blocks.parse(protected, true, false, lines), 0)
 	return entries
 end
 

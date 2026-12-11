@@ -13,6 +13,7 @@ local lecture = require("kladde.lecture")
 local core = require("kladde.core")
 local diagnostics = require("kladde.diagnostics")
 local front_matter = require("kladde.front_matter")
+local settings = require("kladde.settings")
 
 local enum Severity
 	"error"
@@ -32,21 +33,13 @@ local record lint
 	type Severity = Severity
 end
 
-local FORMATS: {string: boolean} = { text = true, handout = true, slides = true }
-
-local function list(value: front_matter.Value): {string}
-	if value is string then return { value } end
-	if value is {string} then return value end
-	return {}
-end
-
 -- The parser configurations to check: each format the front matter names
 -- (text by default), for students and instructors. Without a div or heading
 -- for one audience both read the same, and one pass is enough.
 local function variants(source: string, metadata: {string: front_matter.Value}): {{string: any}}
 	local formats: {string} = {}
-	for _, format in ipairs(list(metadata and metadata.format)) do
-		if FORMATS[format] then formats[#formats + 1] = format end
+	for _, format in ipairs(settings.list(metadata and metadata.format)) do
+		if not settings.choice_error("format", format) then formats[#formats + 1] = format end
 	end
 	if #formats == 0 then formats = { "text" } end
 	local audiences = { "student" }
@@ -117,10 +110,8 @@ end
 -- those of the project's .kladde file (kladde --check).
 function lint.check(source: string, source_id?: string, defaults?: {string: front_matter.Value}): {Diagnostic}
 	source_id = source_id or "Markdown"
-	local own = front_matter.split((source:gsub("\r\n", "\n")))
+	local own, _, _, _, key_lines = front_matter.split((source:gsub("\r\n", "\n")))
 	local metadata: {string: front_matter.Value} = {}
-	for key, value in pairs(defaults or {}) do metadata[key] = value end
-	for key, value in pairs(own or {}) do metadata[key] = value end
 	local result: {Diagnostic} = {}
 	local seen: {string: boolean} = {}
 	local function add(diagnostic: Diagnostic)
@@ -129,6 +120,20 @@ function lint.check(source: string, source_id?: string, defaults?: {string: fron
 		if seen[key] then return end
 		seen[key] = true
 		result[#result + 1] = diagnostic
+	end
+	for _, key in ipairs(settings.keys(own or {})) do
+		local value = own[key]
+		local canonical = (key:gsub("_", "-"))
+		local problem = settings.problem(key, value)
+		if problem then
+			add({ line = key_lines[key], column = 1, severity = "error", category = "front-matter", message = problem })
+		elseif metadata[canonical] == nil then
+			metadata[canonical] = value
+		end
+	end
+	for _, key in ipairs(settings.keys(defaults or {})) do
+		local canonical = (key:gsub("_", "-"))
+		if metadata[canonical] == nil then metadata[canonical] = defaults[key] end
 	end
 
 	for _, overrides in ipairs(variants(source, metadata)) do

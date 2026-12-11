@@ -37,6 +37,7 @@ local lfs = require("lfs")
 
 
 
+
 local VERSION = "0.4.0"
 
 
@@ -395,29 +396,6 @@ local function lua_literal(value)
 end
 
 
-local CHOICES = {
-   { "format", "--format", "text", "handout", "slides" },
-   { "paper", "--paper", "a4", "letter" },
-   { "font_size", "--font-size", "10", "11", "12" },
-   { "slide_level", "--slide-level", "1", "2", "3", "4", "5", "6" },
-   { "h1", "--h1", "section", "frame", "hide", "outline" },
-   { "audience", "--audience", "student", "instructor" },
-}
-
-
-local function choice_error(field, value)
-   for _, choice in ipairs(CHOICES) do
-      if choice[1] == field then
-         for position = 3, #choice do
-            if value == choice[position] then return nil end
-         end
-         return "one of " .. table.concat(choice, ", ", 3)
-      end
-   end
-   return nil
-end
-
-
 local DEFAULTS = {
    author = "", date = "", paper = "a4", language = "ngerman",
    template = "stix", citation_style = "numeric",
@@ -494,22 +472,25 @@ local function parse_arguments(arguments)
       table.insert(options.audiences, "instructor")
       options.instructor = nil
    end
-   for _, choice in ipairs(CHOICES) do
+   return options
+end
+
+local function check_argument_values(options, settings)
+   for _, choice in ipairs(settings.choices) do
       local value = (options)[choice[1]]
-      local expected = value ~= nil and choice_error(choice[1], value)
+      local expected = value ~= nil and settings.choice_error(choice[1], value)
       if expected then fail(("%s expects %s"):format(choice[2], expected)) end
    end
    local function check_list(name, list)
       if not list then return end
       if #list == 0 then fail(("--%s expects a value"):format(name)) end
       for _, item in ipairs(list) do
-         local expected = choice_error(name, item)
+         local expected = settings.choice_error(name, item)
          if expected then fail(("--%s expects %s"):format(name, expected)) end
       end
    end
    check_list("format", options.formats)
    check_list("audience", options.audiences)
-   return options
 end
 
 local function extension_of(path)
@@ -598,8 +579,11 @@ local function validate(options)
    if options.speaker_notes and not slides then fail("--speaker-notes requires --format slides") end
    if options.h1 and not slides then fail("--h1 requires --format slides") end
    if options.slide_level and options.format == "text" then fail("--slide-level requires --format handout or slides") end
-   if not options.language:match("^%a[%w-]*$") then fail("--language must be one Babel language name") end
-   if not options.citation_style:match("^%a[%w-]*$") then fail("--citation-style must be one biblatex style name") end
+   local schema = require("kladde.settings")
+   local language_error = schema.value_error("language", options.language)
+   if language_error then fail("--language must be " .. language_error) end
+   local style_error = schema.value_error("citation_style", options.citation_style)
+   if style_error then fail("--citation-style must be " .. style_error) end
    if options.no_bibliography and #options.bibliography > 0 then
       fail("--no-bibliography only turns off $" .. BIBLIOGRAPHY_VARIABLE .. "; drop one of them")
    end
@@ -658,21 +642,9 @@ local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
 
 
 
-local FRONT_MATTER = {
-   title = { "title", "text" }, author = { "author", "text" }, date = { "date", "text" },
-   format = { "formats", "list", "format" }, audience = { "audiences", "list", "audience" },
-   paper = { "paper", "text" }, language = { "language", "text" },
-   ["font-size"] = { "font_size", "text" }, ["slide-level"] = { "slide_level", "text" },
-   h1 = { "h1", "text" }, ["citation-style"] = { "citation_style", "text" },
-   template = { "template", "path" }, ["title-image"] = { "title_image", "path" },
-   toc = { "toc", "flag" }, numbered = { "numbered", "flag" },
-   ["writing-margin"] = { "writing_margin", "flag" }, ["no-footer"] = { "no_footer", "flag" },
-   ["no-bibliography"] = { "no_bibliography", "flag" }, bibliography = { "document_bibliography", "paths" },
-}
-
-
-
+local bundle_loaded = false
 local function load_bundle(root)
+   if bundle_loaded then return end
    local bundle = root .. "/kladde.lua"
    if not is_file(bundle) then
       kpse.set_program_name("luatex")
@@ -680,6 +652,7 @@ local function load_bundle(root)
       if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
    end
    dofile(bundle)
+   bundle_loaded = true
 end
 
 local function front_matter_module(root)
@@ -801,26 +774,40 @@ local function check(arguments, root)
    end
    load_bundle(root)
    if only_kladde and not is_kladde_document(name, content) then return 0 end
+   local lint = (require)("kladde.lint")
+   local status = 0
+   local counts = { error = 0, warning = 0 }
+   local function report(file, diagnostic)
+      if json then
+         io.write(json_diagnostic(file, diagnostic.line, diagnostic.column, diagnostic.severity,
+         diagnostic.category, diagnostic.message))
+      else
+         io.write(lint.format(diagnostic, file), "\n")
+      end
+      counts[diagnostic.severity] = counts[diagnostic.severity] + 1
+      if diagnostic.severity == "error" then status = 1 end
+   end
    local defaults = nil
    local marker = kladde_marker(name)
    if marker then
       local front_matter = (require)("kladde.front_matter")
-      local metadata, problem, line = front_matter.read(read_file(marker))
+      local metadata, problem, line, lines = front_matter.read(read_file(marker))
       if not metadata and problem then fail(("%s:%d: %s"):format(marker, line or 1, problem)) end
+
+
+      local settings = (require)("kladde.settings")
+      for _, key in ipairs(settings.keys(metadata)) do
+         local wrong = settings.problem(key, metadata[key])
+         if wrong then
+            report(marker, { line = lines[key] or 1, column = 1, severity = "error", category = "front-matter",
+message = wrong, })
+            metadata[key] = nil
+         end
+      end
       defaults = metadata
    end
-   local lint = (require)("kladde.lint")
-   local status = 0
-   local counts = { error = 0, warning = 0 }
    for _, diagnostic in ipairs(lint.check(content, name, defaults)) do
-      if json then
-         io.write(json_diagnostic(name, diagnostic.line, diagnostic.column, diagnostic.severity,
-         diagnostic.category, diagnostic.message))
-      else
-         io.write(lint.format(diagnostic, name), "\n")
-      end
-      counts[diagnostic.severity] = counts[diagnostic.severity] + 1
-      if diagnostic.severity == "error" then status = 1 end
+      report(name, diagnostic)
    end
    if json then
       io.write(json_line("type", "result", "ok", status == 0, "errors", counts.error, "warnings", counts.warning))
@@ -870,48 +857,37 @@ end
 
 
 
-local function apply_settings(options, metadata, base, where)
+local function apply_settings(options, metadata, base, where,
+   lines, front_matter)
+   local schema = require("kladde.settings")
    local function path_of(value)
       if value:sub(1, 1) == "/" or value:sub(1, 1) == "~" then return absolute(value) end
       return absolute(base .. "/" .. value)
    end
-   local keys = {}
-   for key in pairs(metadata) do keys[#keys + 1] = key end
-   table.sort(keys)
    local fields = options
-   for _, key in ipairs(keys) do
+   for _, key in ipairs(schema.keys(metadata)) do
       local value = metadata[key]
-      local entry = FRONT_MATTER[(key:gsub("_", "-"))]
-      local function wrong(expected)
-         fail(("%s: key %s expects %s"):format(where, key, expected))
-      end
+      local entry = schema.entry(key)
+      local problem = schema.problem(key, value)
+      local location = ("%s:%d%s"):format(where, lines[key] or 1, front_matter and ": front matter" or "")
+      if problem then fail(location .. ": " .. problem) end
       if not entry then
 
          if not os.getenv(QUIET_VARIABLE) then
-            io.stderr:write(("kladde: %s: key %s is not used\n"):format(where, key))
+            io.stderr:write(("kladde: %s: key %s is not used\n"):format(location, key))
          end
       elseif entry[2] == "flag" then
-         if not (type(value) == "boolean") then wrong("true or false") end
          if fields[entry[1]] == nil then fields[entry[1]] = value end
       elseif entry[2] == "list" then
-         if type(value) == "boolean" then wrong("a value or a list of values") end
-         local list = type(value) == "string" and { value } or value
-         for _, item in ipairs(list) do
-            local expected = choice_error(entry[3], item)
-            if expected then wrong(expected) end
-         end
+         local list = schema.list(value)
          if #list > 0 and fields[entry[1]] == nil then fields[entry[1]] = list end
       elseif entry[2] == "paths" then
-         if type(value) == "boolean" then wrong("a file or a list of files") end
-         local list = type(value) == "string" and { value } or value
+         local list = schema.list(value)
          for _, path in ipairs(list) do
             if path ~= "" then table.insert(options.document_bibliography, path_of(path)) end
          end
       else
-         if type(value) == "table" then wrong("a single value") end
          local setting = tostring(value)
-         local expected = choice_error(entry[1], setting)
-         if expected then wrong(expected) end
          if entry[2] == "path" and not (entry[1] == "template" and (setting == "stix" or is_template_name(setting))) then
             setting = path_of(setting)
          end
@@ -926,10 +902,10 @@ local function apply_front_matter(options, root)
    if not is_file(source) then return end
    local text = read_file(source)
    if not text:match("^%-%-%-") then return end
-   local metadata, _, err, line = front_matter_module(root).split((text:gsub("\r\n", "\n")))
+   local metadata, _, err, line, lines = front_matter_module(root).split((text:gsub("\r\n", "\n")))
    if err then fail(("%s:%d: front matter: %s"):format(source, line, err)) end
    if not metadata then return end
-   apply_settings(options, metadata, directory_of(source), source .. ": front matter")
+   apply_settings(options, metadata, directory_of(source), source, lines, true)
 end
 
 local TEMPLATES_VARIABLE = "KLADDE_TEMPLATES"
@@ -985,7 +961,7 @@ local template_folder
 local apply_template_file
 apply_template_file = function(options, root, directory)
    local file = directory .. "/template.yaml"
-   local metadata, err, line = front_matter_module(root).read(read_file(file))
+   local metadata, err, line, lines = front_matter_module(root).read(read_file(file))
    if not metadata then fail(("%s:%d: %s"):format(file, line, err)) end
    local settings = {}
    local parent
@@ -1021,7 +997,7 @@ apply_template_file = function(options, root, directory)
          settings[key] = setting
       end
    end
-   apply_settings(options, settings, directory, file)
+   apply_settings(options, settings, directory, file, lines)
    return parent
 end
 
@@ -1114,6 +1090,8 @@ end
 local function prepare(arguments, root)
    local options = parse_arguments(arguments)
    if options.clean_all then return options end
+   load_bundle(root)
+   check_argument_values(options, require("kladde.settings"))
    apply_front_matter(options, root)
    apply_template(options, root)
    local fields = options
@@ -1491,16 +1469,36 @@ end
 
 
 
+local function read_source_map(fragment)
+   local map = io.open(fragment:gsub("%.tex$", "") .. ".map", "r")
+   if not map then return nil end
+   local text = map:read("a")
+   map:close()
+   if not text then return nil end
+   local header = text:match("^([^\r\n]+)")
+   if header == "% kladde source map 1" then return text end
+   local key = header and header:match("^%% kladde source map 2 ([0-9a-f]+)$")
+   if not key then return nil end
+   local tex = io.open(fragment, "r")
+   if not tex then return nil end
+   local tex_header = tex:read("l")
+   tex:close()
+   if tex_header == "% cache:" .. key then return text end
+   return nil
+end
+
+
+
 
 
 local function source_position(bases, file, tex_line)
-   local map_file
+   local text
    for _, base in ipairs(file:sub(1, 1) == "/" and { "" } or bases) do
-      local candidate = ((base == "" and "" or base .. "/") .. file:gsub("^%./", "")):gsub("%.tex$", "") .. ".map"
-      if is_file(candidate) then map_file = candidate; break end
+      local candidate = (base == "" and "" or base .. "/") .. file:gsub("^%./", "")
+      text = read_source_map(candidate)
+      if text then break end
    end
-   if not map_file then return nil end
-   local text = read_file(map_file)
+   if not text then return nil end
    local source = text:match("\nsource ([^\n]*)")
    local found = nil
    local slide, paragraph = false, false
@@ -1658,7 +1656,9 @@ end
 local function fragment_map(build)
    for name in lfs.dir(build .. "/kladde") do
       if name:match("%.map$") then
-         return "kladde/" .. name:gsub("%.map$", ".tex"), read_file(build .. "/kladde/" .. name)
+         local fragment = "kladde/" .. name:gsub("%.map$", ".tex")
+         local map = read_source_map(build .. "/" .. fragment)
+         if map then return fragment, map end
       end
    end
    return nil

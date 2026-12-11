@@ -19,10 +19,10 @@ local record front_matter
 	-- Metadata (nil without a block) and the source with the block's lines
 	-- blanked, so line numbers stay put. A malformed block gives nil, the
 	-- source, an error message and its line.
-	split: function(source: string): {string: Value}, string, string, integer
+	split: function(source: string): {string: Value}, string, string, integer, {string: integer}
 	-- The same entries in a file of their own (no --- fences), such as a
 	-- template's template.yaml: metadata, or nil, an error and its line.
-	read: function(text: string): {string: Value}, string, integer
+	read: function(text: string): {string: Value}, string, integer, {string: integer}
 end
 
 local KEY = "^([%a_][%w_-]*):(.*)$"
@@ -31,12 +31,35 @@ local function trim(text: string): string
 	return (text:match("^%s*(.-)%s*$"))
 end
 
+local function quote_end(text: string, start: integer): integer
+	local quote = text:sub(start, start)
+	local position = start + 1
+	while position <= #text do
+		local character = text:sub(position, position)
+		if character == "\\" and quote == '"' then
+			position = position + 1
+		elseif character == quote then
+			if quote ~= "'" or text:sub(position + 1, position + 1) ~= "'" then return position end
+			position = position + 1
+		end
+		position = position + 1
+	end
+	return nil
+end
+
+local function empty_or_comment(text: string): boolean
+	return text:match("^%s*$") ~= nil or text:match("^%s+#") ~= nil
+end
+
 -- A scalar: quotes are removed, unquoted words may be booleans.
-local function scalar(text: string): string | boolean
+local function scalar(text: string): string | boolean, string
 	text = trim(text)
 	local quote = text:sub(1, 1)
-	if (quote == '"' or quote == "'") and #text >= 2 and text:sub(-1) == quote then
-		local inner = text:sub(2, -2)
+	if quote == '"' or quote == "'" then
+		local ending = quote_end(text, 1)
+		if not ending then return nil, "unclosed quoted value" end
+		if not empty_or_comment(text:sub(ending + 1)) then return nil, "unexpected text after quoted value" end
+		local inner = text:sub(2, ending - 1)
 		if quote == "'" then return (inner:gsub("''", "'")) end
 		return (inner:gsub('\\(.)', { ['"'] = '"', ["\\"] = "\\", n = "\n", t = "\t" }))
 	end
@@ -47,28 +70,34 @@ local function scalar(text: string): string | boolean
 	return text
 end
 
--- [a, "b, c", d] split at commas outside quotes.
-local function flow_list(text: string): {string}
+-- [a, "b, c", d] split at commas outside quoted items.
+local function flow_list(text: string): {string}, string
 	local items: {string} = {}
-	local current: {string} = {}
-	local quote: string = nil
-	for character in text:gmatch(".") do
-		if quote then
-			current[#current + 1] = character
-			if character == quote then quote = nil end
-		elseif character == '"' or character == "'" then
-			quote = character
-			current[#current + 1] = character
-		elseif character == "," then
-			items[#items + 1] = tostring(scalar(table.concat(current)))
-			current = {}
-		else
-			current[#current + 1] = character
+	local start = 2
+	while true do
+		local first = text:find("%S", start)
+		local quote = first and text:sub(first, first)
+		local scan = start
+		if quote == '"' or quote == "'" then
+			local ending = quote_end(text, first)
+			if not ending then return nil, "unclosed quoted value" end
+			scan = ending + 1
 		end
+		local boundary = text:find("[,%]]", scan)
+		if not boundary then return nil, "unclosed list" end
+		local closing = text:sub(boundary, boundary) == "]"
+		local item = text:sub(start, boundary - 1)
+		if not closing or #items > 0 or trim(item) ~= "" then
+			local value, problem = scalar(item)
+			if problem then return nil, problem end
+			items[#items + 1] = tostring(value)
+		end
+		if closing then
+			if not empty_or_comment(text:sub(boundary + 1)) then return nil, "unexpected text after list" end
+			return items
+		end
+		start = boundary + 1
 	end
-	local last = trim(table.concat(current))
-	if last ~= "" or #items > 0 then items[#items + 1] = tostring(scalar(last)) end
-	return items
 end
 
 local function is_fence(line: string, closing: boolean): boolean
@@ -77,8 +106,9 @@ local function is_fence(line: string, closing: boolean): boolean
 end
 
 -- The entries on lines first to last: metadata, or nil, an error and its line.
-local function entries(lines: {string}, first: integer, last: integer): {string: Value}, string, integer
+local function entries(lines: {string}, first: integer, last: integer): {string: Value}, string, integer, {string: integer}
 	local metadata: {string: Value} = {}
+	local key_lines: {string: integer} = {}
 	local list_key: string
 	for index = first, last do
 		local line = lines[index]
@@ -91,29 +121,37 @@ local function entries(lines: {string}, first: integer, last: integer): {string:
 		elseif line:match("^%s+%-%s") or line:match("^%-%s") then
 			if not list_key then return fail("list item without a key above it") end
 			local items = metadata[list_key] as {string}
-			items[#items + 1] = tostring(scalar(text:match("^%-%s+(.*)$")))
+			local value, problem = scalar(text:match("^%-%s+(.*)$"))
+			if problem then return fail(problem .. " for " .. list_key) end
+			items[#items + 1] = tostring(value)
 		else
 			local key, rest = line:match(KEY)
 			if not key then return fail("expected key: value, got " .. text) end
 			if metadata[key] ~= nil then return fail("duplicate key " .. key) end
+			key_lines[key] = index
 			rest = trim(rest)
 			list_key = nil
 			if rest == "" then
 				-- A list may follow; without items the value is empty.
 				metadata[key] = {}
 				list_key = key
-			elseif rest:sub(1, 1) == "[" then
-				if rest:sub(-1) ~= "]" then return fail("unclosed list for " .. key) end
-				metadata[key] = flow_list(rest:sub(2, -2))
 			else
-				metadata[key] = scalar(rest)
+				local value: Value
+				local problem: string
+				if rest:sub(1, 1) == "[" then
+					value, problem = flow_list(rest)
+				else
+					value, problem = scalar(rest)
+				end
+				if problem then return fail(problem .. " for " .. key) end
+				metadata[key] = value
 			end
 		end
 	end
 	for key, value in pairs(metadata) do
 		if value is {string} and #value == 0 then metadata[key] = "" end
 	end
-	return metadata
+	return metadata, nil, nil, key_lines
 end
 
 local function split_lines(text: string): {string}
@@ -122,12 +160,12 @@ local function split_lines(text: string): {string}
 	return lines
 end
 
-function front_matter.read(text: string): {string: Value}, string, integer
+function front_matter.read(text: string): {string: Value}, string, integer, {string: integer}
 	local lines = split_lines((text:gsub("\r\n", "\n")))
 	return entries(lines, 1, #lines)
 end
 
-function front_matter.split(source: string): {string: Value}, string, string, integer
+function front_matter.split(source: string): {string: Value}, string, string, integer, {string: integer}
 	local lines = split_lines(source)
 	if not lines[1] or not is_fence(lines[1], false) then return nil, source end
 
@@ -149,12 +187,12 @@ function front_matter.split(source: string): {string: Value}, string, string, in
 	end
 	if not first_entry or not first_entry:match(KEY) then return nil, source end
 
-	local metadata, err, line = entries(lines, 2, closing - 1)
+	local metadata, err, line, key_lines = entries(lines, 2, closing - 1)
 	if not metadata then return nil, source, err, line end
 
 	local body: {string} = {}
 	for index = 1, #lines do body[index] = index <= closing and "" or lines[index] end
-	return metadata, table.concat(body, "\n")
+	return metadata, table.concat(body, "\n"), nil, nil, key_lines
 end
 
 return front_matter

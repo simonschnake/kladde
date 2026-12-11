@@ -10,7 +10,10 @@ local type diagnostics = require("kladde.diagnostics")
 local type Issue = diagnostics.Issue
 local type Inline = nodes.Inline
 
+local type Locate = function(integer): (integer, integer)
+
 local record Options
+	locate: Locate
 	allow_display: boolean
 	disable_links: boolean
 	link_label: boolean
@@ -229,18 +232,45 @@ end
 
 local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 	options = options or {}
-	local footnote_protected, footnote_tokens, footnote_warnings = footnotes.protect(str, options.resolve_footnote, function(content: string): {Inline}, {Issue}
-		return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference })
-	end, options.disable_footnotes)
-	local link_protected, link_tokens, link_warnings = links.protect(footnote_protected, function(label: string): {Inline}, {Issue}
-		return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true, disable_footnotes = true })
-	end, { disable_links = options.disable_links, link_label = options.link_label,
-		resolve_reference = options.resolve_reference })
+	local function offset_locator(start: integer, locate: Locate): Locate
+		if not locate then return nil end
+		return function(position: integer): integer, integer
+			return locate(start + position - 1)
+		end
+	end
+	local footnote_protected, footnote_tokens, footnote_warnings = footnotes.protect(str, options.resolve_footnote,
+		function(content: string, position: integer): {Inline}, {Issue}
+			return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference,
+				locate = offset_locator(position, options.locate) })
+		end, options.disable_footnotes)
+	local function locate_after_footnotes(position: integer): integer, integer
+		if not options.locate then return nil, nil end
+		return options.locate(links.source_position(footnote_protected, footnote_tokens, position))
+	end
+	local link_protected, link_tokens, link_warnings = links.protect(footnote_protected,
+		function(label: string, position: integer): {Inline}, {Issue}
+			return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true,
+				disable_footnotes = true, locate = offset_locator(position, locate_after_footnotes) })
+		end, { disable_links = options.disable_links, link_label = options.link_label,
+			resolve_reference = options.resolve_reference,
+			line_at = function(position: integer): integer
+				local line = locate_after_footnotes(position)
+				return line
+			end })
 	local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
 	local warnings: {Issue} = {}
-	for _, warning in ipairs(math_warnings) do warnings[#warnings + 1] = warning end
+	for _, warning in ipairs(math_warnings) do
+		warning.line, warning.column = locate_after_footnotes(
+			links.source_position(link_protected, link_tokens, warning.position))
+		warnings[#warnings + 1] = warning
+	end
 	for _, warning in ipairs(link_warnings) do warnings[#warnings + 1] = warning end
-	for _, warning in ipairs(footnote_warnings) do warnings[#warnings + 1] = warning end
+	for _, warning in ipairs(footnote_warnings) do
+		if not warning.line and warning.position and options.locate then
+			warning.line, warning.column = options.locate(warning.position)
+		end
+		warnings[#warnings + 1] = warning
+	end
 	local parsed = inline_pattern:match(protected) as {Inline}
 	if parsed == nil then
 		parsed = { nodes.text(protected) }

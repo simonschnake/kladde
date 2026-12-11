@@ -154,30 +154,34 @@ return function(unit)
 
 	function test_commonmark_thematic_breaks_and_atx_closing()
 		for _, rule in ipairs({ "---", "***", "___", "- - -", "* * *", "_ _ _", "  ***  ", "-----" }) do
-			unit.assertEquals(types(parse_blocks("\n" .. rule)), "horizontal_rule")
+			unit.assertEquals(types(parse_blocks.parse("\n" .. rule)), "horizontal_rule")
 		end
 		for _, text in ipairs({ "--", "**", "***bold***", "- -", "-- -x" }) do
-			unit.assertNotNil(types(parse_blocks("\n" .. text)) ~= "horizontal_rule" or nil)
+			unit.assertNotNil(types(parse_blocks.parse("\n" .. text)) ~= "horizontal_rule" or nil)
 		end
-		unit.assertEquals(parse_blocks("\n## a ##")[1].content, "a")
-		unit.assertEquals(parse_blocks("\n## a#")[1].content, "a#")
-		unit.assertEquals(parse_blocks("\n## a \\#")[1].content, "a \\#")
-		unit.assertEquals(parse_blocks("\n# #")[1].content, "")
+		unit.assertEquals(parse_blocks.parse("\n## a ##")[1].content, "a")
+		unit.assertEquals(parse_blocks.parse("\n## a#")[1].content, "a#")
+		unit.assertEquals(parse_blocks.parse("\n## a \\#")[1].content, "a \\#")
+		unit.assertEquals(parse_blocks.parse("\n# #")[1].content, "")
 	end
 
 	function test_commonmark_setext_headings()
-		local blocks = parse_blocks("\nintro\n\nTitle\n  ===\nbody")
+		local blocks = parse_blocks.parse("\nintro\n\nTitle\n  ===\nbody")
 		unit.assertEquals(types(blocks), "paragraph header paragraph")
 		unit.assertEquals(blocks[2].level, 1)
 		unit.assertEquals(blocks[2].content, "Title")
 		-- Four spaces of indentation, a blank line, or other characters: no heading.
 		for _, source in ipairs({ "\nTitle\n    ===", "\nTitle\n=== x", "\n===" }) do
-			unit.assertEquals(types(parse_blocks(source)), "paragraph")
+			unit.assertEquals(types(parse_blocks.parse(source)), "paragraph")
 		end
 		-- After a blank line, === is a paragraph of its own.
-		unit.assertEquals(types(parse_blocks("\nTitle\n\n===")), "paragraph paragraph")
+		unit.assertEquals(types(parse_blocks.parse("\nTitle\n\n===")), "paragraph paragraph")
 		-- --- under text stays a rule, as before.
-		unit.assertEquals(types(parse_blocks("\nTitle\n---")), "paragraph horizontal_rule")
+		unit.assertEquals(types(parse_blocks.parse("\nTitle\n---")), "paragraph horizontal_rule")
+		-- Text after display math on the same line, underlined: a heading, and
+		-- the text after it appears once (it was written twice).
+		unit.assertEquals(helpers.transform("Text\n\n$$x$$ Rest\n=\n\nMore\n"),
+			"Text\n\n\\[x\\]\n\\section{Rest}\n\nMore\n")
 	end
 
 	function test_commonmark_indented_fences_and_quotes()
@@ -192,8 +196,9 @@ return function(unit)
 			"\\begin{itemize}\n\\item a\n\\begin{verbatim}\nx\n\\end{verbatim}\n\\item b\n\\end{itemize}")
 		unit.assertEquals(helpers.transform("- a\n```\nx\n```\n- b"),
 			"\\begin{itemize}\n\\item a\n\\end{itemize}\n\\begin{verbatim}\nx\n\\end{verbatim}\n\\begin{itemize}\n\\item b\n\\end{itemize}")
-		-- An unclosed fence line stays item text.
-		unit.assertEquals(helpers.transform("- a\n  ```b"), "\\begin{itemize}\n\\item a\n```b\n\\end{itemize}")
+		-- A fence at the end of the item opens an empty code block.
+		unit.assertEquals(helpers.transform("- a\n  ```b"),
+			"\\begin{itemize}\n\\item a\n\\begin{verbatim}\n\\end{verbatim}\n\\end{itemize}")
 		-- Four spaces are no fence (no indented code blocks either).
 		unit.assertEquals(parse("    ```\n    x\n    ```")[1].type, "paragraph")
 		-- Comments inside an indented fence stay literal, as in every fence.

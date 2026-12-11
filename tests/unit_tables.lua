@@ -1,5 +1,36 @@
 local h = require('tests.helpers')
 return function(t)
+ local lint = require('kladde.lint')
+ function test_table_math_pipes_stay_in_one_cell()
+  for _, math in ipairs({ '$a|b$', '\\(a|b\\)', '$$a|b$$', '\\[a|b\\]' }) do
+   local source = '| A | B |\n|---|---|\n| ' .. math .. ' | End |'
+   t.assertStrContains(h.transform(source), 'a|b')
+   for _, diagnostic in ipairs(lint.check(source)) do
+    t.assertEquals(diagnostic.category == 'table', false)
+   end
+  end
+ end
+ function test_only_structural_pipes_extend_a_table()
+  local source = '| A | B |\n|---|---|\n| a | escaped \\|\nText with \\(a|b\\)'
+  local output = h.transform(source)
+  t.assertStrContains(output, 'a & escaped | ')
+  t.assertStrContains(output, '\\end{tabulary}\n\\par\\endgroup\n\\addvspace{\\medskipamount}\nText with')
+  t.assertEquals(lint.check(source), {})
+ end
+ function test_table_width_mismatches_keep_cells_and_report_source_lines()
+  local source = '> | A | B | EXTRA HEADER |\n> |---|---|\n> | a | b | WICHTIG |\n> | c | d | MORE |\n> | only one |'
+  local output = h.transform(source)
+  t.assertStrContains(output, 'EXTRA HEADER')
+  t.assertStrContains(output, 'WICHTIG')
+  t.assertStrContains(output, 'MORE')
+  t.assertStrContains(output, 'only one')
+  local lines = {}
+  for _, diagnostic in ipairs(lint.check(source)) do
+   t.assertEquals(diagnostic.category, 'table')
+   lines[#lines + 1] = diagnostic.line
+  end
+  t.assertEquals(lines, { 1, 3, 4, 5 })
+ end
  local function preamble(md)
   return h.transform(md):match('begin{tabulary}{\\linewidth}{([^\n]+)}\n')
  end
@@ -10,6 +41,13 @@ return function(t)
   local formatted = plain:gsub('äöüßé', '**äöüßé**')
   t.assertEquals(preamble(plain), '@{}rL@{}')
   t.assertEquals(preamble(formatted), '@{}rL@{}')
+ end
+ -- Text in a span counts like plain text (it counted as nothing).
+ function test_table_span_text_counts_as_width()
+  local plain = '| a | b |\n|---|---|\n| x | a very long sentence that should definitely wrap in a narrow column of a table |'
+  local span = plain:gsub('(a very long[^|]-) |', '[%1]{.alert} |')
+  t.assertEquals(preamble(plain), '@{}lL@{}')
+  t.assertEquals(preamble(span), '@{}lL@{}')
  end
  -- A comment shows nothing: a column of comments stays compact.
  function test_table_comments_do_not_count_as_width()

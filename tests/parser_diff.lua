@@ -134,10 +134,21 @@ local function raw_blocks(source)
 		local _, split_body = front_matter.split(body)
 		body = split_body or body
 	end
-	local protected = comments.protect("\n" .. body)
 	local parts = {}
 	for _, case in ipairs({ { "classic", false, false }, { "lecture", true, false }, { "nested", false, true } }) do
-		local ok, blocks = pcall(parse_blocks, protected, case[2], case[3])
+		local protected, read
+		if type(parse_blocks) == "table" then
+			read = parse_blocks.parse
+			protected = comments.protect("\n" .. body, function(text)
+				return parse_blocks.fence_lines(text, case[2], case[3])
+			end)
+		else
+			read = parse_blocks
+			protected = comments.protect("\n" .. body, function(text, fences)
+				parse_blocks(text, case[2], case[3], nil, fences)
+			end)
+		end
+		local ok, blocks = pcall(read, protected, case[2], case[3])
 		parts[#parts + 1] = case[1] .. ": " .. table.concat(serialize(ok and blocks or ("error: " .. tostring(blocks)), {}, IGNORED_KEYS))
 	end
 	return table.concat(parts, "\n")
