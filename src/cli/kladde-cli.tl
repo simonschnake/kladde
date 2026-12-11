@@ -36,7 +36,7 @@ local type Lint = record
 	format: function(diagnostic: LintDiagnostic, path: string): string
 end
 
-local VERSION = "0.2.0"
+local VERSION = "0.3.0"
 
 -- LuaTeX additions to the Lua standard library.
 local record TexOs

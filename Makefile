@@ -2,8 +2,8 @@
 
 LUA ?= lua
 PACKAGE ?= kladde
-VERSION ?= 0.2.0
-REVISION ?= 2
+VERSION ?= 0.3.0
+REVISION ?= 3
 DIST_DIR ?= dist
 DIST_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)
 DIST_ARCHIVE := $(DIST_DIR)/$(PACKAGE).tar.xz

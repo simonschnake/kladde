@@ -1,4 +1,4 @@
--- Kladde 0.2.0: Markdown-like fragments for LuaLaTeX.
+-- Kladde 0.3.0: Markdown-like fragments for LuaLaTeX.
 -- Generated from src/kladde/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
