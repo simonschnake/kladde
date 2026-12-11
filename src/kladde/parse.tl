@@ -210,7 +210,21 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 		return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
 	end
 	local document: Document = { comments = comment_tokens, warnings = warnings }
-	for index, block in ipairs(add_inline_nodes(block_ast, warnings, context)) do document[index] = block end
+	local ok, result = pcall(add_inline_nodes, block_ast, warnings, context)
+	if not ok then
+		if type(result) ~= "table" then error(result, 0) end
+		-- An image with attributes it cannot take (see links): name the file
+		-- and the line the image is on, as written in the source.
+		local failure = result as links.ImageError
+		local found = body:find(failure.snippet, 1, true)
+		local location = ""
+		if found then
+			local _, newlines = body:sub(1, found):gsub("\n", "")
+			location = ":" .. (newlines + 1)
+		end
+		error((source_id or "Markdown") .. location .. ": " .. failure.message, 0)
+	end
+	for index, block in ipairs(result as {Block}) do document[index] = block end
 	-- An unused definition may be a paragraph line that was meant as text.
 	for _, entry in ipairs(context.reference_order) do
 		if not entry.used then

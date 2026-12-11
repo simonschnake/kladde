@@ -28,9 +28,17 @@ local record Token
 	node: Inline
 end
 
+-- An image attribute error: raised as this table so that parse, which knows
+-- the file, can name it and the line of snippet, the source from "](" to "}".
+local record ImageError
+	snippet: string
+	message: string
+end
+
 -- Types are exported as aliases: nested records would emit runtime tables.
 local record links
 	type Token = Token
+	type ImageError = ImageError
 	type Reference = Reference
 	protected_end: function(source: string, position: integer): integer
 end
@@ -282,7 +290,6 @@ local function image_path(destination: string): boolean
 		and not destination:find("[%%#{}\\%^~]")
 end
 
-local em_width = "^{width=(%d+%.?%d*em)}"
 
 
 -- Label warnings come from the inline parser and are passed through unchanged.
@@ -322,9 +329,16 @@ function links.protect<W>(source: string, parse_label: function(string): ({Inlin
 			if image and image_path(match.destination) then
 				-- The "!" was copied as a character of its own.
 				output[#output] = nil
-				local width = source:match(em_width, match.finish + 1)
-				add(nodes.inline_image(match.destination, width))
-				index = match.finish + 1 + (width and #"{width=}" + #width or 0)
+				local braces = source:match("^{([^}\n]*)}", match.finish + 1)
+				local size, problem: string, string
+				if braces then size, problem = attributes.image_size(braces) end
+				if problem then
+					local image_error: ImageError = { snippet = source:sub(match.label_end, match.finish + #braces + 2),
+						message = problem }
+					error(image_error, 0)
+				end
+				add(nodes.inline_image(match.destination, size))
+				index = match.finish + 1 + (size and #braces + 2 or 0)
 			elseif image or options.disable_links then
 				-- Not a link here (an image, or a link inside a link label).
 				output[#output + 1] = source:sub(index, index)

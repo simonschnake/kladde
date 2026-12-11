@@ -85,6 +85,64 @@ function attributes.parse(text)
    return result
 end
 
+local length_units = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
+
+
+
+local function size_value(value, relative_to)
+   local number, unit = value:match("^(%d*%.?%d+)(%a*)$")
+   if not number then
+      number = value:match("^(%d*%.?%d+)%%$")
+      if not number then return nil end
+      local fraction = string.format("%.4f", tonumber(number) / 100):gsub("0+$", ""):gsub("%.$", "")
+      return fraction .. relative_to
+   end
+   if length_units[unit] then return value end
+   return nil
+end
+
+local size_hint = "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in"
+
+
+
+
+
+function attributes.size(pairs_list)
+   local width, height
+   for _, pair in ipairs(pairs_list) do
+      local key, value = pair[1], pair[2]
+      if key == "width" or key == "height" then
+         local tex = size_value(value, key == "width" and "\\linewidth" or "\\textheight")
+         if not tex then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
+         if key == "width" then width = tex else height = tex end
+      end
+   end
+   local keys = ""
+   if width then keys = keys .. "width=" .. width .. "," end
+   if height then keys = keys .. "height=" .. height .. "," end
+   if width and height then keys = keys .. "keepaspectratio," end
+   return keys
+end
+
+
+
+
+function attributes.image_size(text)
+   local parsed = attributes.parse(text)
+   if not parsed then return nil, nil end
+   if parsed.id or #parsed.classes > 0 or parsed.overlay then
+      return nil, "image attributes {" .. text .. "}: only width= and height= are supported"
+   end
+   for _, pair in ipairs(parsed.pairs) do
+      if pair[1] ~= "width" and pair[1] ~= "height" then
+         return nil, "image attribute " .. pair[1] .. "= is not supported; only width= and height= are"
+      end
+   end
+   local keys, problem = attributes.size(parsed.pairs)
+   if problem then return nil, "image attribute " .. problem end
+   return keys
+end
+
 
 function attributes.overlay(spec)
    if not spec or spec == "" then return "" end
@@ -292,7 +350,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v29"
+local CACHE_VERSION = "v30"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -1030,11 +1088,9 @@ line = at_line, column = at_column, }
                      table.insert(parent.columns, marker)
                   elseif class == "figure" then
                      node.layout = class
-                     local width = node.attributes:match("%swidth=([^%s}]+)")
-                     if width and not (width:match("^%d+em$") or width:match("^%d+%.%d+em$")) then
-                        fail("figure width must be expressed in em", node.line)
-                     end
-                     local size = width and ("width=" .. width .. ",") or ""
+                     local parsed = attributes.parse(node.attributes:sub(2, -2))
+                     local size, problem = attributes.size(parsed and parsed.pairs or {})
+                     if problem then fail("figure " .. problem, node.line) end
                      tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. size .. "max width=\\linewidth}")
                   elseif class == "caption" then
                      if not parent or parent.layout ~= "figure" or parent.caption then fail("expected one caption in figure", node.line) end
@@ -1653,7 +1709,15 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
+
+
+
+
+
 local links = {}
+
 
 
 
@@ -1906,7 +1970,6 @@ local function image_path(destination)
    not destination:find("[%%#{}\\%^~]")
 end
 
-local em_width = "^{width=(%d+%.?%d*em)}"
 
 
 
@@ -1946,9 +2009,16 @@ function links.protect(source, parse_label, options)
          if image and image_path(match.destination) then
 
             output[#output] = nil
-            local width = source:match(em_width, match.finish + 1)
-            add(nodes.inline_image(match.destination, width))
-            index = match.finish + 1 + (width and #"{width=}" + #width or 0)
+            local braces = source:match("^{([^}\n]*)}", match.finish + 1)
+            local size, problem
+            if braces then size, problem = attributes.image_size(braces) end
+            if problem then
+               local image_error = { snippet = source:sub(match.label_end, match.finish + #braces + 2),
+message = problem, }
+               error(image_error, 0)
+            end
+            add(nodes.inline_image(match.destination, size))
+            index = match.finish + 1 + (size and #braces + 2 or 0)
          elseif image or options.disable_links then
 
             output[#output + 1] = source:sub(index, index)
@@ -2577,6 +2647,8 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
 local nodes = {}
 
 
@@ -2782,8 +2854,8 @@ function nodes.line_break()
    return { type = "line_break" }
 end
 
-function nodes.inline_image(path, width)
-   return { type = "inline_image", path = path, width = width or "" }
+function nodes.inline_image(path, size)
+   return { type = "inline_image", path = path, size = size or "" }
 end
 
 function nodes.literal(content)
@@ -3008,7 +3080,21 @@ local function parse(str, config, source_id)
       return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
    end
    local document = { comments = comment_tokens, warnings = warnings }
-   for index, block in ipairs(add_inline_nodes(block_ast, warnings, context)) do document[index] = block end
+   local ok, result = pcall(add_inline_nodes, block_ast, warnings, context)
+   if not ok then
+      if type(result) ~= "table" then error(result, 0) end
+
+
+      local failure = result
+      local found = body:find(failure.snippet, 1, true)
+      local location = ""
+      if found then
+         local _, newlines = body:sub(1, found):gsub("\n", "")
+         location = ":" .. (newlines + 1)
+      end
+      error((source_id or "Markdown") .. location .. ": " .. failure.message, 0)
+   end
+   for index, block in ipairs(result) do document[index] = block end
 
    for _, entry in ipairs(context.reference_order) do
       if not entry.used then
@@ -3031,6 +3117,7 @@ local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
 local comments = require("kladde.comments")
+local attribute_lists = require("kladde.attributes")
 
 
 
@@ -3633,13 +3720,21 @@ length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("
 end
 
 
+
+
 local image_path = C((P(1) - S("(){}%#\\\n")) ^ 1)
-local em_width = R("09") ^ 1 * (P(".") * R("09") ^ 1) ^ (-1) * P("em")
-grammar.image = newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0 *
-P("](") * image_path * P(")") * (P("{width=") * C(em_width) * P("}") + C(P(""))) *
-horizontal_space * line_end / function(path, width)
-   return { type = "image", path = path, width = width }
-end
+
+local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
+grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0 *
+P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
+function(_, position, path, braces)
+   local size = ""
+   if type(braces) == "string" then
+      size = attribute_lists.image_size(braces)
+      if not size then return nil end
+   end
+   return position, { type = "image", path = path, size = size }
+end)
 
 local lecture = {}
 for key, pattern in pairs(grammar) do
@@ -4644,13 +4739,11 @@ local function write_lecture_annotations(ast, out)
 end
 
 local function write_image(ast, out)
-   local size = ast.width ~= "" and ("width=" .. ast.width .. ",") or ""
-   emit(out, "\n\\adjustbox{", size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+   emit(out, "\n\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_inline_image(ast, out)
-   local size = ast.width ~= "" and ("width=" .. ast.width .. ",") or ""
-   emit(out, "\\adjustbox{", size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+   emit(out, "\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_list(ast, out, config)

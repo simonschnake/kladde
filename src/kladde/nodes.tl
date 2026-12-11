@@ -100,7 +100,8 @@ end
 -- An image inside text; standalone image lines are Image blocks.
 local record InlineImage is NodeBase where self.type == "inline_image"
 	path: string
-	width: string
+	-- adjustbox keys from {width=... height=...}, each ending in a comma, or "".
+	size: string
 end
 
 local type Inline = Text | Bold | Italic | Strikethrough | Verbatim | LatexCmd
@@ -125,7 +126,8 @@ end
 
 local record Image is NodeBase where self.type == "image"
 	path: string
-	width: string
+	-- As for InlineImage.
+	size: string
 end
 
 local record SlideBreak is NodeBase where self.type == "slide_break"
@@ -523,8 +525,8 @@ function nodes.line_break(): LineBreak
 	return { type = "line_break" }
 end
 
-function nodes.inline_image(path: string, width?: string): InlineImage
-	return { type = "inline_image", path = path, width = width or "" }
+function nodes.inline_image(path: string, size?: string): InlineImage
+	return { type = "inline_image", path = path, size = size or "" }
 end
 
 function nodes.literal(content: string): Literal

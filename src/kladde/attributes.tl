@@ -79,6 +79,64 @@ function attributes.parse(text: string): Attributes
 	return result
 end
 
+local length_units: {string: boolean} = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
+
+-- A size value in Markdown as TeX: a length in one of length_units, or a
+-- percentage of relative_to (60% is 0.6\linewidth). nil for anything else.
+local function size_value(value: string, relative_to: string): string
+	local number, unit = value:match("^(%d*%.?%d+)(%a*)$")
+	if not number then
+		number = value:match("^(%d*%.?%d+)%%$")
+		if not number then return nil end
+		local fraction = string.format("%.4f", tonumber(number) / 100):gsub("0+$", ""):gsub("%.$", "")
+		return fraction .. relative_to
+	end
+	if length_units[unit] then return value end
+	return nil
+end
+
+local size_hint = "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in"
+
+-- The adjustbox keys for width= and height= (each optional), or nil and a
+-- message naming the first value that is not a size. Percentages are of
+-- \linewidth for a width and \textheight for a height. With both, the image
+-- keeps its aspect ratio and fits inside them.
+function attributes.size(pairs_list: {{string}}): string, string
+	local width, height: string, string
+	for _, pair in ipairs(pairs_list) do
+		local key, value = pair[1], pair[2]
+		if key == "width" or key == "height" then
+			local tex = size_value(value, key == "width" and "\\linewidth" or "\\textheight")
+			if not tex then return nil, key .. "=" .. value .. " is not a size; " .. size_hint end
+			if key == "width" then width = tex else height = tex end
+		end
+	end
+	local keys = ""
+	if width then keys = keys .. "width=" .. width .. "," end
+	if height then keys = keys .. "height=" .. height .. "," end
+	if width and height then keys = keys .. "keepaspectratio," end
+	return keys
+end
+
+-- The size keys of an image's {...}, text being the part between the braces.
+-- nil and nil when text is no attribute list (it stays text, as {x} does);
+-- nil and a message for attributes an image cannot take.
+function attributes.image_size(text: string): string, string
+	local parsed = attributes.parse(text)
+	if not parsed then return nil, nil end
+	if parsed.id or #parsed.classes > 0 or parsed.overlay then
+		return nil, "image attributes {" .. text .. "}: only width= and height= are supported"
+	end
+	for _, pair in ipairs(parsed.pairs) do
+		if pair[1] ~= "width" and pair[1] ~= "height" then
+			return nil, "image attribute " .. pair[1] .. "= is not supported; only width= and height= are"
+		end
+	end
+	local keys, problem = attributes.size(parsed.pairs)
+	if problem then return nil, "image attribute " .. problem end
+	return keys
+end
+
 -- The overlay specification as Beamer writes it, or "".
 function attributes.overlay(spec: string): string
 	if not spec or spec == "" then return "" end

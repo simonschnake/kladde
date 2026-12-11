@@ -510,10 +510,19 @@ div such as `::: {.figure width=12em}` accepts a raw `tikzpicture`,
 [heat conduction example](examples/cli/waermeleitung.md) shows all fences.
 
 Use `![Description](diagram.pdf){width=12em}` for a standalone image
-with an explicit width. Widths in em scale with the surrounding type.
-An omitted width preserves the natural size. Both are capped at the
-available line width. The kladde package loads TikZ and adjustbox;
-load any drawing-specific TikZ libraries in your template.
+with an explicit width, or `{height=60%}` for a tall diagram on a slide.
+A size is a length in `em`, `ex`, `cm`, `mm`, `pt`, or `in`, or a
+percentage: `width=60%` is `0.6\linewidth`, `height=60%` is
+`0.6\textheight`. Widths in em scale with the surrounding type. Given
+both, the image keeps its aspect ratio and fits inside them. An omitted
+size preserves the natural size. Every image is capped at the available
+line width. A figure div takes the same `width=` and `height=`.
+
+Anything else in an image's braces, such as `{scale=0.5}`,
+`{height=0.62\textheight}`, or a class, stops the build with the name
+of the Markdown file and the line of the image. Braces that hold no
+attributes, such as `{x}`, stay text. The kladde package loads TikZ and
+adjustbox; load any drawing-specific TikZ libraries in your template.
 
 Use `::: script` for standard and handout output, `::: slides` for slides,
 `::: instructor` for the instructor edition, and `::: student` for the
@@ -714,7 +723,7 @@ The current parser intentionally supports only a small, tested subset:
 - inline code with backticks, e.g. `` `code` ``; LaTeX special characters stay literal
 - inline links (`[label](target)`), reference links (`[label][ref]`,
   `[ref][]`, `[ref]` with `[ref]: target`), URL autolinks, and email autolinks
-- inline images (`![alt](path)`, optionally `{width=2em}`), also by reference
+- inline images (`![alt](path)`, optionally `{width=2em}` or `{height=30%}`), also by reference
 - backslash escapes for Markdown punctuation that TeX does not use:
   `\*`, `\+`, `\<`, `\>`, `\|`, `\?`, and `` \` ``
 - fenced code blocks with three or more backticks or tildes, indented by up

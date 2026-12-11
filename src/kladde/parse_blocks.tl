@@ -3,6 +3,7 @@ local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
 local comments = require("kladde.comments")
+local attribute_lists = require("kladde.attributes")
 
 local type RawBlock = nodes.RawBlock
 local type Pattern = lpeg.Pattern
@@ -604,14 +605,22 @@ grammar.div_fence = (fence * Cp()) / function(position: integer, delimiter: stri
 		length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("%s+$", "")) }
 end
 
--- A standalone image can carry a width or inherit its figure's width.
+-- A standalone image can carry a size, {width=... height=...}, or inherit
+-- its figure's. Braces that hold no valid size leave the line to the
+-- paragraph: the inline parser keeps {x} literal and reports bad attributes.
 local image_path = C((P(1) - S("(){}%#\\\n")) ^ 1)
-local em_width = R("09") ^ 1 * (P(".") * R("09") ^ 1) ^ -1 * P("em")
-grammar.image = newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0
-	* P("](") * image_path * P(")") * (P("{width=") * C(em_width) * P("}") + C(P("")))
-	* horizontal_space * line_end / function(path: string, width: string): RawBlock
-		return { type = "image", path = path, width = width }
-	end
+-- Without braces, the position stands in for them.
+local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
+grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0
+	* P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
+	function(_: string, position: integer, path: string, braces: string | integer): integer, RawBlock
+		local size = ""
+		if braces is string then
+			size = attribute_lists.image_size(braces)
+			if not size then return nil end
+		end
+		return position, { type = "image", path = path, size = size }
+	end)
 
 local lecture: Grammar = {}
 for key, pattern in pairs(grammar) do

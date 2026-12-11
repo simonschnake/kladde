@@ -42,7 +42,8 @@ local INTENDED_ERRORS = {
 	"unexpected div closing fence",
 	"columns needs at least two visible column blocks",
 	"column requires columns",
-	"figure width must be expressed in em",
+	"is not a size; use a percentage",
+	"image attribute",
 	"expected one caption in figure",
 	"unclosed div fence",
 }
@@ -126,7 +127,7 @@ local INLINE_ATOMS = {
 	function(depth) return "[" .. inline(depth + 1) .. "](" .. pick(DESTINATIONS) .. (chance(20) and ' "title"' or "") .. ")" end,
 	function() return "<https://example.org/" .. pick({ "a", "b_c", "x%20y" }) .. ">" end,
 	function() return "<someone@example.org>" end,
-	function() return "![alt](image.png)" .. (chance(30) and "{width=2em}" or "") end,
+	function() return "![alt](image.png)" .. (chance(30) and pick({ "{width=2em}", "{width=40%}", "{height=1cm}" }) or "") end,
 	-- Reference links resolve only when a definition block names the label.
 	function(depth) return "[" .. inline(depth + 1) .. "]" .. pick({ "[ref]", "[]", "[missing]", "" }) end,
 	function() return pick({ "[ref]", "[Ref]", "![alt][img]" }) end,
@@ -192,7 +193,7 @@ local BLOCKS = {
 	function() return inline() .. "\n" .. ("="):rep(random(1, 5)) end,
 	function() return pick({ "[ref]", "[img]", "[REF]" }) .. ": " .. pick(DESTINATIONS) .. (chance(30) and ' "title"' or "") end,
 	function() return ". . ." end,
-	function() return "![alt](figure.pdf)" .. (chance(50) and "{width=10em}" or "") end,
+	function() return "![alt](figure.pdf)" .. (chance(50) and pick({ "{width=10em}", "{height=60%}", "{width=80% height=50%}" }) or "") end,
 	function(depth) return (":"):rep(random(3, 5)) .. " " .. pick(CLASSES) .. "\n" .. block(depth + 1) .. "\n" .. (":"):rep(random(3, 5)) end,
 	function() return "<!--\n" .. words(3) .. "\n-->" end,
 }

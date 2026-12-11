@@ -182,10 +182,60 @@ return function(luaunit)
 		luaunit.assertEquals(helpers.transform("Cost $a$$b$ here\n"):find("Cost $a$$b$ here", 1, true) ~= nil, true)
 	end
 
-	function test_figure_width_must_be_in_em()
-		local ok, err = pcall(parse, "::: {.figure width=3cm}\n![x](a.png)\n:::\n", default_config)
+	function test_figure_size_must_be_a_length_or_percentage()
+		local ok, err = pcall(parse, "::: {.figure width=0.5\\linewidth}\n![x](a.png)\n:::\n", default_config, "f.md")
 		luaunit.assertEquals(ok, false)
-		luaunit.assertEquals(tostring(err):find("figure width must be expressed in em", 1, true) ~= nil, true)
+		luaunit.assertEquals(tostring(err), "f.md:1: figure width=0.5\\linewidth is not a size; "
+			.. "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in")
+		luaunit.assertEquals(helpers.transform("::: {.figure width=50%}\n![x](a.png)\n:::\n"):find(
+			"\\begin{adjustbox}{width=0.5\\linewidth,max width=\\linewidth}", 1, true) ~= nil, true)
+		luaunit.assertEquals(helpers.transform("::: {.figure width=3cm}\n![x](a.png)\n:::\n"):find(
+			"\\begin{adjustbox}{width=3cm,max width=\\linewidth}", 1, true) ~= nil, true)
+	end
+
+	function test_image_sizes()
+		local function image(markdown, keys)
+			local text = helpers.transform(markdown)
+			luaunit.assertEquals(text:find("\\adjustbox{" .. keys .. "max width=\\linewidth}{\\includegraphics{a.png}}", 1, true) ~= nil,
+				true, text)
+		end
+		image("![x](a.png){width=60%}\n", "width=0.6\\linewidth,")
+		image("![x](a.png){height=62.5%}\n", "height=0.625\\textheight,")
+		image("![x](a.png){width=100%}\n", "width=1\\linewidth,")
+		image("![x](a.png){height=4cm width=8cm}\n", "width=8cm,height=4cm,keepaspectratio,")
+		image("Text ![x](a.png){width=.5in} mehr\n", "width=.5in,")
+		image("Text ![x](a.png){height=30%} mehr\n", "height=0.3\\textheight,")
+		-- Braces that hold no attributes stay text, after a standalone image too.
+		luaunit.assertEquals(helpers.transform("![x](a.png){x}\n"):find("{\\includegraphics{a.png}}{x}", 1, true) ~= nil, true)
+		luaunit.assertEquals(helpers.transform("![x](a.png){}\n"):find("{\\includegraphics{a.png}}{}", 1, true) ~= nil, true)
+	end
+
+	-- Attributes an image cannot take stop the build with the Markdown file
+	-- and line, instead of reaching TeX as text.
+	function test_image_attribute_errors_name_file_and_line()
+		local function fails(markdown, message)
+			local ok, err = pcall(parse, markdown, default_config, "folie.md")
+			luaunit.assertEquals(ok, false)
+			luaunit.assertEquals(tostring(err), message)
+		end
+		fails("# T\n\nText\n\n![x](a.png){height=0.62\\textheight}\n",
+			"folie.md:5: image attribute height=0.62\\textheight is not a size; "
+			.. "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in")
+		fails("a\n\nText ![x](a.png){scale=0.5} b\n",
+			"folie.md:3: image attribute scale= is not supported; only width= and height= are")
+		fails("![x](a.png){.wide}\n", "folie.md:1: image attributes {.wide}: only width= and height= are supported")
+		fails("![x](a.png){width=5em on=2-}\n",
+			"folie.md:1: image attributes {width=5em on=2-}: only width= and height= are supported")
+		fails("a[^1]\n\n[^1]: Siehe ![x](a.png){width=10} hier\n",
+			"folie.md:3: image attribute width=10 is not a size; "
+			.. "use a percentage (width=60%, height=60%) or a length in em, ex, cm, mm, pt or in")
+		-- Without a source name, the message still says what is wrong.
+		local ok, err = pcall(parse, "![x](a.png){width=1x}\n")
+		luaunit.assertEquals(ok, false)
+		luaunit.assertEquals(tostring(err):match("^Markdown:1: image attribute width=1x") ~= nil, true)
+		-- Other errors pass through unchanged.
+		ok, err = pcall(parse, "a\n\n:::\n", default_config, "f.md")
+		luaunit.assertEquals(tostring(err), "f.md:3: unexpected div closing fence")
 	end
 
 	function test_standalone_image_with_and_without_width()

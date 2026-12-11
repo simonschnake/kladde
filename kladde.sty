@@ -129,7 +129,8 @@
 
     local output_path, err = kladde.convert(path, cfg)
     if not output_path then
-      tex.error("Kladde failed to convert " .. path, { err or "unknown error" })
+      -- The reason goes in the message: -halt-on-error never shows the help.
+      tex.error("Kladde failed to convert " .. path .. ": " .. (err or "unknown error"))
       return
     end
 

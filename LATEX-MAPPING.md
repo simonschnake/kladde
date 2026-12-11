@@ -105,6 +105,20 @@ The fence line is the `\begin` line without `\begin`:
 The text is Markdown. Brackets followed by braces without a class, such as
 `[a]{b}`, stay text. Links and images keep their syntax.
 
+## Images
+
+```markdown
+![x](a.pdf){width=60%}          \adjustbox{width=0.6\linewidth,max width=\linewidth}{\includegraphics{a.pdf}}
+![x](a.pdf){height=60%}         \adjustbox{height=0.6\textheight,max width=\linewidth}{...}
+![x](a.pdf){width=8cm height=4cm}  ...{width=8cm,height=4cm,keepaspectratio,max width=\linewidth}...
+```
+
+- Only `width=` and `height=` are attributes of an image. A value is a
+  length in em, ex, cm, mm, pt or in, or a percentage of `\linewidth`
+  (width) or `\textheight` (height). A `.figure` div takes the same.
+- Any other attribute, class or value is an error naming the Markdown file
+  and line; it never reaches LaTeX. Braces without attributes stay text.
+
 ## Raw LaTeX
 
 Everything without Markdown content is written as LaTeX, as before:

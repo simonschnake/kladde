@@ -260,11 +260,9 @@ function divs.select(
 							table.insert(parent.columns, marker)
 						elseif class == "figure" then
 							node.layout = class
-							local width = node.attributes:match("%swidth=([^%s}]+)")
-							if width and not (width:match("^%d+em$") or width:match("^%d+%.%d+em$")) then
-								fail("figure width must be expressed in em", node.line)
-							end
-							local size = width and ("width=" .. width .. ",") or ""
+							local parsed = attributes.parse(node.attributes:sub(2, -2))
+							local size, problem = attributes.size(parsed and parsed.pairs or {})
+							if problem then fail("figure " .. problem, node.line) end
 							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" .. size .. "max width=\\linewidth}")
 						elseif class == "caption" then
 							if not parent or parent.layout ~= "figure" or parent.caption then fail("expected one caption in figure", node.line) end

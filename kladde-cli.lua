@@ -57,7 +57,8 @@ if kpse.record_output_file then
 end
 local output, err = kladde.convert(settings.source, settings.config)
 if not output then
-  tex.error("Kladde failed to convert " .. settings.source, { err or "unknown error" })
+  -- The reason goes in the message: -halt-on-error never shows the help.
+  tex.error("Kladde failed to convert " .. settings.source .. ": " .. (err or "unknown error"))
   return
 end
 local file = io.open(output, "rb")

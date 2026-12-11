@@ -310,13 +310,11 @@ local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buf
 end
 
 local function write_image(ast: nodes.Image, out: Buffer)
-	local size = ast.width ~= "" and ("width=" .. ast.width .. ",") or ""
-	emit(out, "\n\\adjustbox{", size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+	emit(out, "\n\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_inline_image(ast: nodes.InlineImage, out: Buffer)
-	local size = ast.width ~= "" and ("width=" .. ast.width .. ",") or ""
-	emit(out, "\\adjustbox{", size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+	emit(out, "\\adjustbox{", ast.size, "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
 local function write_list(ast: nodes.List, out: Buffer, config: Config)

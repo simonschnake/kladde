@@ -101,7 +101,7 @@ return function(unit)
 		local image = parse_inlines("a ![alt](img/x.png){width=2em} b")[2]
 		unit.assertEquals(image.type, "inline_image")
 		unit.assertEquals(image.path, "img/x.png")
-		unit.assertEquals(image.width, "2em")
+		unit.assertEquals(image.size, "width=2em,")
 		-- Remote or TeX-unsafe paths stay literal.
 		for _, source in ipairs({ "![x](https://e.org/a.png)", "![x](a%b.png)", "![x](a#b.png)", "![x]()" }) do
 			unit.assertEquals(helpers.find_node(parse_inlines(source), "inline_image"), nil)
