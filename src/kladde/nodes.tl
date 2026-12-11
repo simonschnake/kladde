@@ -397,6 +397,89 @@ function nodes.content(node: Any): string | {Any | string}
 end
 
 --------------------
+-- Traversal
+--------------------
+
+local NO_CHILDREN: {{Any}} = {}
+
+-- The lists of child nodes of a parsed node, in source order (none for a
+-- leaf). This is the one place that knows which nodes have children; every
+-- traversal goes through it, so a new container is seen everywhere at once.
+function nodes.children(node: Any): {{Any}}
+	if node is Bold or node is Italic or node is Strikethrough or node is Link or node is Other
+		or node is Span or node is Paragraph or node is Header or node is SlideSubheading then
+		return { node.content as {Any} }
+	elseif node is Blockquote or node is ListItem or node is SlideNote then
+		return { node.content as {Any} }
+	elseif node is List then
+		return { node.content as {Any} }
+	elseif node is Footnote then
+		local lists: {{Any}} = {}
+		if node.content then lists[#lists + 1] = node.content as {Any} end
+		if node.blocks then lists[#lists + 1] = node.blocks as {Any} end
+		return lists
+	elseif node is EnvironmentBegin then
+		return node.heading and { node.heading as {Any} } or NO_CHILDREN
+	elseif node is Table then
+		local lists: {{Any}} = {}
+		for _, cell in ipairs(node.headers) do lists[#lists + 1] = cell as {Any} end
+		for _, row in ipairs(node.rows) do
+			for _, cell in ipairs(row) do lists[#lists + 1] = cell as {Any} end
+		end
+		return lists
+	elseif node is SlideFrame then
+		local lists: {{Any}} = {}
+		if node.title then lists[#lists + 1] = node.title as {Any} end
+		if node.subtitle then lists[#lists + 1] = node.subtitle as {Any} end
+		lists[#lists + 1] = node.content as {Any}
+		for _, note in ipairs(node.notes or {}) do lists[#lists + 1] = note as {Any} end
+		return lists
+	elseif node is LectureAnnotations then
+		local lists: {{Any}} = {}
+		for _, note in ipairs(node.notes) do lists[#lists + 1] = note as {Any} end
+		return lists
+	end
+	return NO_CHILDREN
+end
+
+-- Visit every node of list and below it, in source order. When visit
+-- returns false, the node's children are left out.
+function nodes.walk(list: {Any}, visit: function(Any): boolean)
+	for _, node in ipairs(list) do
+		if visit(node) ~= false then
+			for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit) end
+		end
+	end
+end
+
+-- Whether some node of list or below it satisfies test.
+function nodes.any(list: {Any}, test: function(Any): boolean): boolean
+	for _, node in ipairs(list) do
+		if test(node) then return true end
+		for _, children in ipairs(nodes.children(node)) do
+			if nodes.any(children, test) then return true end
+		end
+	end
+	return false
+end
+
+-- The inlines inside an inline written in place (emphasis, links, spans and
+-- the like), or nil. Footnotes are left out: the passes that use this put
+-- them into the tree last.
+function nodes.inline_content(node: Inline): {Inline}
+	if node is Bold or node is Italic or node is Strikethrough or node is Link or node is Other or node is Span then
+		return node.content
+	end
+	return nil
+end
+
+-- Replace the elements of list, in place, by those of items.
+function nodes.refill<T>(list: {T}, items: {T})
+	for index = #list, 1, -1 do list[index] = nil end
+	for index, item in ipairs(items) do list[index] = item end
+end
+
+--------------------
 -- Constructors
 --------------------
 

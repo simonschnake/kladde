@@ -414,10 +414,8 @@ function links.expand(ast: {Inline}, tokens: {Token}): {Inline}
 				result[#result + 1], position = replacement, last + 1
 			end
 		else
-			if node is nodes.Bold or node is nodes.Italic or node is nodes.Strikethrough
-				or node is nodes.Link or node is nodes.Other or node is nodes.Span then
-				node.content = links.expand(node.content, tokens)
-			end
+			local inner = nodes.inline_content(node)
+			if inner then nodes.refill(inner, links.expand(inner, tokens)) end
 			result[#result + 1] = node
 		end
 	end

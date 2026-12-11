@@ -269,6 +269,13 @@ return function(luaunit)
 		luaunit.assertStrContains(helpers.transform("[\\ref{a}[x](u)](v)\n"), "\\href{\\detokenize{v}}{\\ref{a}[x](u)}")
 	end
 
+	-- Every traversal goes through nodes.children: a link only in an
+	-- environment's title still requires hyperref (it was overlooked).
+	function test_link_in_environment_title_requires_hyperref()
+		luaunit.assertStrContains(helpers.transform("::: theorem See [source](https://e.org)\nText\n:::\n"),
+			"\\PackageError{kladde}{Markdown links require hyperref}")
+	end
+
 	function test_nested_footnote_definitions_stay_literal()
 		local text = helpers.transform("See[^a].\n\n[^a]: Outer text.\n\n    [^b]: Nested definition.\n")
 		luaunit.assertEquals(text:find("Outer text.\n[\\textasciicircum{}b]: Nested definition.}", 1, true) ~= nil, true)

@@ -176,10 +176,8 @@ local function expand_node(node: Inline, tokens: Tokens): {Inline}
 		end
 		return result
 	end
-	if node is nodes.Bold or node is nodes.Italic or node is nodes.Strikethrough
-		or node is nodes.Link or node is nodes.Other or node is nodes.Span then
-		node.content = math_parser.expand_tokens(node.content, tokens)
-	end
+	local inner = nodes.inline_content(node)
+	if inner then nodes.refill(inner, math_parser.expand_tokens(inner, tokens)) end
 	return { node }
 end
 

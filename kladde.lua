@@ -2392,10 +2392,8 @@ function links.expand(ast, tokens)
             result[#result + 1], position = replacement, last + 1
          end
       else
-         if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or
-            node.type == "link" or node.type == "other" or node.type == "span" then
-            node.content = links.expand(node.content, tokens)
-         end
+         local inner = nodes.inline_content(node)
+         if inner then nodes.refill(inner, links.expand(inner, tokens)) end
          result[#result + 1] = node
       end
    end
@@ -2813,10 +2811,8 @@ local function expand_node(node, tokens)
       end
       return result
    end
-   if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or
-      node.type == "link" or node.type == "other" or node.type == "span" then
-      node.content = math_parser.expand_tokens(node.content, tokens)
-   end
+   local inner = nodes.inline_content(node)
+   if inner then nodes.refill(inner, math_parser.expand_tokens(inner, tokens)) end
    return { node }
 end
 
@@ -3233,6 +3229,89 @@ function nodes.content(node)
       return node.blocks
    end
    return (node).content
+end
+
+
+
+
+
+local NO_CHILDREN = {}
+
+
+
+
+function nodes.children(node)
+   if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or node.type == "link" or node.type == "other" or
+      node.type == "span" or node.type == "paragraph" or node.type == "header" or node.type == "slide_subheading" then
+      return { node.content }
+   elseif node.type == "blockquote" or node.type == "list_item" or node.type == "slide_note" then
+      return { node.content }
+   elseif node.type == "list" then
+      return { node.content }
+   elseif node.type == "footnote" then
+      local lists = {}
+      if node.content then lists[#lists + 1] = node.content end
+      if node.blocks then lists[#lists + 1] = node.blocks end
+      return lists
+   elseif node.type == "environment_begin" then
+      return node.heading and { node.heading } or NO_CHILDREN
+   elseif node.type == "table" then
+      local lists = {}
+      for _, cell in ipairs(node.headers) do lists[#lists + 1] = cell end
+      for _, row in ipairs(node.rows) do
+         for _, cell in ipairs(row) do lists[#lists + 1] = cell end
+      end
+      return lists
+   elseif node.type == "slide_frame" then
+      local lists = {}
+      if node.title then lists[#lists + 1] = node.title end
+      if node.subtitle then lists[#lists + 1] = node.subtitle end
+      lists[#lists + 1] = node.content
+      for _, note in ipairs(node.notes or {}) do lists[#lists + 1] = note end
+      return lists
+   elseif node.type == "lecture_annotations" then
+      local lists = {}
+      for _, note in ipairs(node.notes) do lists[#lists + 1] = note end
+      return lists
+   end
+   return NO_CHILDREN
+end
+
+
+
+function nodes.walk(list, visit)
+   for _, node in ipairs(list) do
+      if visit(node) ~= false then
+         for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit) end
+      end
+   end
+end
+
+
+function nodes.any(list, test)
+   for _, node in ipairs(list) do
+      if test(node) then return true end
+      for _, children in ipairs(nodes.children(node)) do
+         if nodes.any(children, test) then return true end
+      end
+   end
+   return false
+end
+
+
+
+
+function nodes.inline_content(node)
+   if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or node.type == "link" or node.type == "other" or node.type == "span" then
+      return node.content
+   end
+   return nil
+end
+
+
+function nodes.refill(list, items)
+   for index = #list, 1, -1 do list[index] = nil end
+   for index, item in ipairs(items) do list[index] = item end
 end
 
 
@@ -5469,62 +5548,23 @@ local function text_length(text)
    return count
 end
 
-local inline_length
-local block_length
+
+
+
+local TEXT_NODES = { text = true, verbatim = true, latex_cmd = true, citation = true,
+inline_math = true, display_math = true, literal = true, blank = true, latex = true, }
 
 local function cell_length(list)
    local length = 0
-   for _, node in ipairs(list) do length = length + inline_length(node) end
+   nodes.walk(list, function(node)
+      if TEXT_NODES[node.type] then
+         length = length + text_length((node).content)
+      elseif node.type == "paren_citation" then
+         for _, key in ipairs(node.content) do length = length + text_length(key) end
+      end
+      return not (node.type == "table")
+   end)
    return length
-end
-
-local function blocks_length(list)
-   local length = 0
-   for _, node in ipairs(list) do length = length + block_length(node) end
-   return length
-end
-
-inline_length = function(node)
-   if node.type == "text" then return text_length(node.content)
-   elseif node.type == "verbatim" then return text_length(node.content)
-   elseif node.type == "latex_cmd" then return text_length(node.content)
-   elseif node.type == "citation" then return text_length(node.content)
-   elseif node.type == "inline_math" then return text_length(node.content)
-   elseif node.type == "display_math" then return text_length(node.content)
-   elseif node.type == "literal" then return text_length(node.content)
-   elseif node.type == "bold" then return cell_length(node.content)
-   elseif node.type == "italic" then return cell_length(node.content)
-   elseif node.type == "strikethrough" then return cell_length(node.content)
-   elseif node.type == "link" then return cell_length(node.content)
-   elseif node.type == "other" then return cell_length(node.content)
-   elseif node.type == "span" then return cell_length(node.content)
-   elseif node.type == "paren_citation" then
-      local length = 0
-      for _, key in ipairs(node.content) do length = length + text_length(key) end
-      return length
-   elseif node.type == "footnote" then
-      if node.blocks then return blocks_length(node.blocks) end
-      return node.content and cell_length(node.content) or 0
-   end
-
-   return 0
-end
-
-block_length = function(node)
-   if node.type == "paragraph" then return cell_length(node.content)
-   elseif node.type == "header" then return cell_length(node.content)
-   elseif node.type == "blank" then return text_length(node.content)
-   elseif node.type == "latex" then return text_length(node.content)
-   elseif node.type == "display_math" then return text_length(node.content)
-   elseif node.type == "blockquote" then return blocks_length(node.content)
-   elseif node.type == "list" then
-      local length = 0
-      for _, item in ipairs(node.content) do length = length + blocks_length(item.content) end
-      return length
-   end
-
-
-   return 0
 end
 
 
@@ -5590,20 +5630,9 @@ local function write_annotation(text)
 end
 
 local function has_verbatim(blocks)
-   for _, node in ipairs(blocks) do
-      if node.type == "code" or
-         (node.type == "latex" and node.content:find("\\begin{verbatim", 1, true)) or
-         (node.type == "blockquote" and has_verbatim(node.content)) or
-         (node.type == "list_item" and has_verbatim(node.content)) then
-         return true
-      end
-      if node.type == "list" then
-         for _, item in ipairs(node.content) do
-            if has_verbatim(item.content) then return true end
-         end
-      end
-   end
-   return false
+   return nodes.any(blocks, function(node)
+      return node.type == "code" or (node.type == "latex" and node.content:find("\\begin{verbatim", 1, true) ~= nil)
+   end)
 end
 
 
@@ -5921,62 +5950,8 @@ write_block = function(node, out, config)
    end
 end
 
-local inline_links
-local block_links
-
-local function any_inline_links(list)
-   for _, node in ipairs(list) do
-      if inline_links(node) then return true end
-   end
-   return false
-end
-
-local function any_block_links(list)
-   for _, node in ipairs(list) do
-      if block_links(node) then return true end
-   end
-   return false
-end
-
-inline_links = function(node)
-   if node.type == "link" then return true
-   elseif node.type == "bold" then return any_inline_links(node.content)
-   elseif node.type == "italic" then return any_inline_links(node.content)
-   elseif node.type == "strikethrough" then return any_inline_links(node.content)
-   elseif node.type == "other" then return any_inline_links(node.content)
-   elseif node.type == "footnote" then
-      if node.blocks then return any_block_links(node.blocks) end
-      return node.content ~= nil and any_inline_links(node.content)
-   end
-   return false
-end
-
-block_links = function(node)
-   if node.type == "paragraph" then return any_inline_links(node.content)
-   elseif node.type == "header" then return any_inline_links(node.content)
-   elseif node.type == "slide_subheading" then return any_inline_links(node.content)
-   elseif node.type == "blockquote" then return any_block_links(node.content)
-   elseif node.type == "list_item" then return any_block_links(node.content)
-   elseif node.type == "list" then
-      for _, item in ipairs(node.content) do
-         if any_block_links(item.content) then return true end
-      end
-   elseif node.type == "slide_frame" then
-      if any_block_links(node.content) or (node.title ~= nil and any_inline_links(node.title)) then return true end
-      for _, note in ipairs(node.notes or {}) do
-         if any_block_links(note) then return true end
-      end
-   elseif node.type == "lecture_annotations" then
-      for _, note in ipairs(node.notes) do
-         if any_block_links(note) then return true end
-      end
-   elseif node.type == "table" then
-      for _, cell in ipairs(node.headers) do if any_inline_links(cell) then return true end end
-      for _, row in ipairs(node.rows) do
-         for _, cell in ipairs(row) do if any_inline_links(cell) then return true end end
-      end
-   end
-   return false
+local function is_link(node)
+   return node.type == "link"
 end
 
 write_blocks = function(ast, config, nested, comment_tokens)
@@ -5987,7 +5962,7 @@ write_blocks = function(ast, config, nested, comment_tokens)
 
 
    local result = comments.restore(drop_first_newline(table.concat(out.parts)), comment_tokens)
-   if not nested and any_block_links(ast) then
+   if not nested and nodes.any(ast, is_link) then
       result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
    end
    return result
