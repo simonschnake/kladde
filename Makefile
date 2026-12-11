@@ -223,6 +223,7 @@ $(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex
 		echo "depend kvoptions"; \
 		echo "depend ulem"; \
 		echo "depend tools"; \
+		echo "depend tabulary"; \
 		echo "depend adjustbox"; \
 		echo "depend pgf"; \
 		echo "depend booktabs"; \

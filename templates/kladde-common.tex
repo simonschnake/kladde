@@ -23,6 +23,9 @@
 \AddToHook{env/tabularx/begin}{%
   \let\tabular\MarkTwoTeXTabular
   \let\endtabular\EndMarkTwoTeXTabular}
+\AddToHook{env/tabulary/begin}{%
+  \let\tabular\MarkTwoTeXTabular
+  \let\endtabular\EndMarkTwoTeXTabular}
 \providecommand{\diff}{\mathop{}\!\mathrm{d}}
 \DeclareMathSizes{12.75bp}{12.75bp}{9bp}{6.75bp}
 \newcommand{\MarkTwoTeXBody}{@BODY@}

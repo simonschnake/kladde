@@ -763,7 +763,7 @@ The output is LaTeX-like:
 - `[@key, p. 433]` becomes `\parencite[p. 433]{key}` by default
 - lists become `itemize` or `enumerate`
 - blockquotes become LaTeX `quote` environments
-- pipe tables become full-width `tabularx` environments with wrapping cells and automatic compact/text column selection; delimiter colons preserve alignment
+- pipe tables become `tabulary` environments: natural width when they fit, wrapping cells up to the line width when they do not; delimiter colons preserve alignment
 - normal code blocks are emitted as `verbatim`
 - `tex` code blocks are emitted unchanged as LaTeX
 - `$$...$$` is normalized to `\\[...\\]`; `\\[...\\]` is kept in that form
@@ -907,7 +907,7 @@ three spaces):
 Kladde removes the markers, parses the content as Markdown blocks, and
 wraps the complete block in a LaTeX `quote` environment. This supports paragraphs,
 tables, lists, fenced code, and nested blockquotes (`> > ...`), including the
-usual inline formatting and math. Tables use the available width inside the quote.
+usual inline formatting and math. Tables take at most the width inside the quote.
 Blank lines inside a blockquote must be written as `>` lines.
 
 As in CommonMark, a line without the `>` marker (or without a list item's
@@ -1002,31 +1002,35 @@ contain the supported inline Markdown and LaTeX syntax:
 | Events   | 42    | @sample |
 ```
 
-This produces a `tabularx` spanning `\linewidth`, with left-, center-, and
-right-aligned cells respectively. Font size stays unchanged. `kladde.sty`
-automatically loads `array`, `tabularx`, and `booktabs`; standalone converter
-output requires these packages in your document preamble.
+This produces a `tabulary` that is at most `\linewidth` wide, with left-,
+center-, and right-aligned cells respectively. Font size stays unchanged.
+`kladde.sty` automatically loads `array`, `tabulary`, and `booktabs`;
+standalone converter output requires these packages in your document preamble.
 
-Column selection is automatic and includes the header: a column is compact if
-its maximum cell length is at most 18 characters and its average at most 10.
-Markdown formatting does not count toward length; Unicode characters count once.
-Math and raw TeX use source length as a conservative approximation.
+A table takes the width it needs. A small table, such as a frequency table,
+keeps its natural width and is centered. A table that would not fit wraps its
+cells to the line width. TeX measures the content, so this also holds on
+slides, in columns, and in minipages, where `\linewidth` is narrower.
 
-In mixed tables, compact columns use wrapping `p{...}` cells. Their widths are
-computed from their longest cell and capped at half an equal column share of
-the usable width (after intercolumn padding). Text columns share the remaining
-space equally using `X`. If every column is compact, all columns use `X`, so
-there is always a flexible column and no unused width. There are no weighted
-text columns or per-table settings.
+Kladde decides only which columns may wrap. A column is compact if its maximum
+cell length, header included, is at most 18 characters and its average at most
+10. Markdown formatting does not count toward length; Unicode characters count
+once. Math and raw TeX use source length as a conservative approximation. Next
+to a column of running text, compact columns are `l`, `c`, or `r` and never
+wrap; the others are `L`, `C`, or `R`, which `tabulary` sets at their natural
+width while the table fits and narrows in proportion when it does not. If every
+column is compact, all of them are flexible, so a wide table can still wrap.
+There are no per-table settings.
 
-Tables use `\toprule`, `\midrule`, and `\bottomrule`, without outer column
-padding or a `center` wrapper. Paragraph spacing separates tables from nearby
-text. `\linewidth` also respects narrower containers such as minipages.
+Footnotes in cells work: a cell holds the mark, and the footnote texts follow
+the table, because `tabulary` typesets its cells twice. Tables use `\toprule`,
+`\midrule`, and `\bottomrule`, without outer column padding. Paragraph spacing
+separates tables from nearby text.
 
-This handles ordinary prose by wrapping instead of scaling. Unbreakable words,
-URLs, or long formulas can still overflow, and very many columns can become too
-narrow. `tabularx` does not split tables across pages. For these cases, or for
-captions and custom widths, use a raw LaTeX table.
+Unbreakable words, URLs, or long formulas can still overflow, and very many
+columns can become too narrow. `tabulary` does not split tables across pages.
+For these cases, for `\multirow`, `\multicolumn`, colored cells, captions, or
+custom widths, use a raw LaTeX table.
 
 More complex LaTeX blocks can be written directly in Markdown:
 

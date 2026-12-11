@@ -112,9 +112,13 @@ block_length = function(node: Block): integer
 	return 0
 end
 
+-- The column specification of a tabulary (see write_table). A column whose
+-- cells are all short is l, c or r: it never wraps. The others are L, C or R:
+-- tabulary sets them at their natural width while the table fits the line
+-- and shares the line width among them, wrapping, when it would not. Without
+-- such a column, every column is flexible, so a wide table still fits.
 local function table_columns(ast: nodes.Table): string
 	local count = #ast.alignments
-	local lengths: {integer} = {}
 	local compact: {boolean} = {}
 	local text_columns = 0
 	for index = 1, count do
@@ -125,23 +129,13 @@ local function table_columns(ast: nodes.Table): string
 			maximum = math.max(maximum, length)
 			total = total + length
 		end
-		lengths[index] = maximum
 		compact[index] = maximum <= 18 and total / (#ast.rows + 1) <= 10
 		if not compact[index] then text_columns = text_columns + 1 end
 	end
 
-	local alignment: {string: string} = { l = "raggedright", c = "centering", r = "raggedleft" }
 	local columns: {string} = {}
 	for index, align in ipairs(ast.alignments) do
-		local column = "X"
-		if compact[index] and text_columns > 0 then
-			-- Reserve at least half the usable width for text columns. Subtract
-			-- intercolumn padding before allocating widths; @{} removes outer padding.
-			local fraction = math.min(0.5 / count, 0.04 + lengths[index] * 0.008)
-			column = string.format("p{\\dimexpr %.4f\\linewidth - %.4f\\tabcolsep\\relax}",
-				fraction, fraction * 2 * (count - 1))
-		end
-		columns[index] = ">{\\" .. alignment[align] .. "\\arraybackslash}" .. column
+		columns[index] = (compact[index] and text_columns > 0) and align or align:upper()
 	end
 	return "@{}" .. table.concat(columns) .. "@{}"
 end
@@ -345,8 +339,16 @@ local function write_blockquote(ast: nodes.Blockquote, out: Buffer, config: Conf
 	emit(out, "\n\\begin{quote}\n", write_blocks(ast.content, config, true), "\n\\end{quote}")
 end
 
+-- While a table is written: the footnotes of its cells. tabulary sets the
+-- cells twice, the first time in a box where footnote text is lost, so a
+-- cell holds only \footnotemark and the texts follow the table.
+local table_notes: {nodes.Footnote} = nil
+local write_footnote_text: function(ast: nodes.Footnote, out: Buffer, config: Config)
+
 local function write_table(ast: nodes.Table, out: Buffer, config: Config)
-	emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\noindent\\begin{tabularx}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
+	table_notes = {}
+	-- At most the line width, centred when narrower.
+	emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\begingroup\\centering\n\\begin{tabulary}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
 	for index = 1, #ast.alignments do
 		if index > 1 then emit(out, " & ") end
 		if ast.headers[index] then walk_nodes(ast.headers[index], out, config) end
@@ -362,7 +364,17 @@ local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 		emit(out, " \\\\")
 	end
 
-	emit(out, "\n\\bottomrule\n\\end{tabularx}\n\\par\\addvspace{\\medskipamount}")
+	emit(out, "\n\\bottomrule\n\\end{tabulary}\n\\par\\endgroup")
+	local notes = table_notes
+	table_notes = nil
+	-- Each \footnotemark stepped the counter; step through the same numbers.
+	if #notes > 0 then emit(out, "\n\\addtocounter{footnote}{-", tostring(#notes), "}") end
+	for _, note in ipairs(notes) do
+		emit(out, "\n\\stepcounter{footnote}\\footnotetext{")
+		write_footnote_text(note, out, config)
+		emit(out, "}")
+	end
+	emit(out, "\n\\addvspace{\\medskipamount}")
 end
 
 local function write_paren_citation(ast: nodes.ParenCitation, out: Buffer, config: Config)
@@ -393,19 +405,26 @@ local function write_link(ast: nodes.Link, out: Buffer, config: Config)
 	emit(out, "}")
 end
 
-local function write_footnote(ast: nodes.Footnote, out: Buffer, config: Config)
-	if ast.repeated then
-		emit(out, "\\footref{", ast.label, "}")
-		return
-	end
-	emit(out, "\\footnote{")
+write_footnote_text = function(ast: nodes.Footnote, out: Buffer, config: Config)
 	if ast.label then emit(out, "\\label{", ast.label, "}") end
 	if ast.inline then
 		walk_nodes(ast.content, out, config)
 	else
 		emit(out, write_blocks(ast.blocks, config, true))
 	end
-	emit(out, "}")
+end
+
+local function write_footnote(ast: nodes.Footnote, out: Buffer, config: Config)
+	if ast.repeated then
+		emit(out, "\\footref{", ast.label, "}")
+	elseif table_notes then
+		table_notes[#table_notes + 1] = ast
+		emit(out, "\\footnotemark{}")
+	else
+		emit(out, "\\footnote{")
+		write_footnote_text(ast, out, config)
+		emit(out, "}")
+	end
 end
 
 local LITERAL_ESCAPES: {string: string} = {

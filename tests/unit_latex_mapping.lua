@@ -207,8 +207,7 @@ return function(assertions)
 	-- As in GFM, one hyphen per delimiter cell is enough.
 	function test_table_delimiter_with_one_hyphen()
 		local output = render("| a | b |\n| :- | -: |\n| 1 | 2 |\n")
-		has(output, "\\begin{tabularx}")
-		has(output, "\\raggedleft")
+		has(output, "\\begin{tabulary}{\\linewidth}{@{}LR@{}}")
 	end
 
 	-- With babel ngerman a straight " is an active shorthand.

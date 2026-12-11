@@ -25,11 +25,13 @@ y^2
 \end{quote}
 
 \par\addvspace{\medskipamount}
-\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\begingroup\centering
+\begin{tabulary}{\linewidth}{@{}LL@{}}
 \toprule
 inline & display \\
 \midrule
 $z$ & $$w$$ \\
 \bottomrule
-\end{tabularx}
-\par\addvspace{\medskipamount}
+\end{tabulary}
+\par\endgroup
+\addvspace{\medskipamount}
