@@ -351,7 +351,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v31"
+local CACHE_VERSION = "v32"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -496,6 +496,30 @@ local function build_cache_key(content, config)
 end
 
 
+
+
+
+
+
+
+
+
+
+
+function core.map_path(output_path)
+   return (output_path:gsub("%.tex$", "")) .. ".map"
+end
+
+function core.format_map(source, map, offset)
+   local lines = { "% kladde source map 1", "source " .. source }
+   for _, pair in ipairs(map) do
+      local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
+      lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
+   end
+   return table.concat(lines, "\n") .. "\n"
+end
+
+
 function core.convert(input_path, cfg)
    local config, config_error = resolve_config(cfg)
    if not config then return nil, config_error end
@@ -522,7 +546,9 @@ function core.convert(input_path, cfg)
 
 
    local last_conversion = fu.getFirstLine(output_path)
-   if last_conversion == "% cache:" .. cache_key then
+
+
+   if last_conversion == "% cache:" .. cache_key and fu.getFirstLine(core.map_path(output_path)) then
       return output_path
    end
 
@@ -533,12 +559,16 @@ function core.convert(input_path, cfg)
       io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
    end
    if config.profile then ast = lecture.structure(ast, config) end
-   local tex = write(ast, config)
+   local tex, map = write(ast, config)
 
 
    tex = "% cache:" .. cache_key .. "\n" .. tex
 
    local success, err = fu.save_file(output_path, tex)
+   if success then
+
+      success, err = fu.save_file(core.map_path(output_path), core.format_map(input_path, map, 1))
+   end
    if not success then
       return nil, err
    elseif config.verbose then
@@ -1581,8 +1611,8 @@ return front_matter
 end
 
 package.preload["kladde.lecture"] = function(...)
-	return assert(load([[
-
+	return assert(load([=[
+local nodes = require("kladde.nodes")
 local comments = require("kladde.comments")
 
 
@@ -1650,6 +1680,8 @@ function lecture.structure(ast, config)
    local has_content, pending_pause = false, false
 
    local footer = nil
+
+   local title_line = nil
    local notes = {}
    local section_only = false
    local handout = config.profile == "handout"
@@ -1662,9 +1694,10 @@ function lecture.structure(ast, config)
       elseif title or has_content then
          local frame = { type = "slide_frame", content = body, title = title, id = title_id,
 subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = overlay, footer = footer, notes = notes, }
+         nodes.source_lines[frame] = title_line or (body[1] and nodes.source_lines[body[1]])
          output[#output + 1] = frame
       end
-      body, title, title_id, footer, notes = {}, nil, nil, nil, {}
+      body, title, title_id, footer, notes, title_line = {}, nil, nil, nil, {}, nil
       subtitle, subtitle_id, options, overlay = nil, nil, nil, nil
       has_content, pending_pause, section_only = false, false, false
    end
@@ -1689,7 +1722,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
          notes[#notes + 1] = node.content
       elseif node.type == "header" and not node.indented and node.level <= config.slide_level then
          finish()
-         title, title_id = node.content, node.id
+         title, title_id, title_line = node.content, node.id, nodes.source_lines[node]
          if handout then output[#output + 1] = node end
          section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
          if not section_only then options, overlay = node.options, node.overlay end
@@ -1721,6 +1754,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
          local block = node
          if node.type == "header" then
             local subheading = { type = "slide_subheading", id = node.id, content = node.content }
+            nodes.source_lines[subheading] = nodes.source_lines[node]
             block = subheading
          end
          body[#body + 1] = block
@@ -1733,7 +1767,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = ove
 end
 
 return lecture
-]], "@src/kladde/lecture.tl"))(...)
+]=], "@src/kladde/lecture.tl"))(...)
 end
 
 package.preload["kladde.links"] = function(...)
@@ -2337,7 +2371,7 @@ category = warning.category, message = diagnostics.describe(warning), })
          if not failed then
             local written, failure = pcall(function()
                if config.profile then document = lecture.structure(document, config) end
-               return write(document, config)
+               return (write(document, config))
             end)
             if not written then add(from_error(tostring(failure), source_id)) end
          end
@@ -2953,6 +2987,10 @@ local nodes = {}
 
 
 
+
+
+
+
 function nodes.content(node)
    if node.type == "footnote" and node.blocks then
       return node.blocks
@@ -3035,6 +3073,8 @@ end
 function nodes.table(headers, alignments, rows)
    return { type = "table", headers = headers, alignments = alignments, rows = rows }
 end
+
+nodes.source_lines = setmetatable({}, { __mode = "k" })
 
 function nodes.raw_paragraph(content)
    return { type = "paragraph", content = content }
@@ -3241,6 +3281,7 @@ options = element.options, overlay = element.overlay, content = parse_content(el
 
          error("unexpected " .. element.type .. " block")
       end
+      nodes.source_lines[block] = nodes.source_lines[element]
       result[#result + 1] = block
    end
    return result
@@ -4108,9 +4149,37 @@ end
 
 local function read_blocks(rules, subject, lines)
    local blocks = {}
-   local paragraph_start
+   local paragraph_start, paragraph_line
    local position = 1
    local line = 1
+
+   local function source_line(subject_line)
+      if lines then return lines[subject_line] end
+      return subject_line - 1
+   end
+
+
+   local function add_located_text(text, first_line)
+      local first = #blocks + 1
+      add_text(blocks, text)
+      local cursor = 1
+      for index = first, #blocks do
+         local block = blocks[index]
+         local at
+         if block.type == "paragraph" or block.type == "blank" then
+            at = text:find(block.content, cursor, true)
+            if at then cursor = at + #block.content end
+         elseif block.type == "header" then
+            local first_text = block.content:match("[^\n]+")
+            at = first_text and text:find(first_text, cursor, true)
+            if at then cursor = at + #first_text end
+         end
+         if at and not (block.type == "blank") then
+            local visible = text:find("%S", at) or at
+            nodes.source_lines[block] = source_line(first_line + count_lines(text:sub(1, visible - 1)))
+         end
+      end
+   end
    while position <= #subject do
       local node, finish
       if subject:byte(position) == 10 then
@@ -4121,22 +4190,24 @@ local function read_blocks(rules, subject, lines)
       end
       if node then
          if paragraph_start then
-            add_text(blocks, subject:sub(paragraph_start, position - 1))
+            add_located_text(subject:sub(paragraph_start, position - 1), paragraph_line)
             paragraph_start = nil
          end
          if node.type == "div_fence" then
             node.line = lines and lines[line + 1] or line
             node.column = node.position - position
+         else
+            nodes.source_lines[node] = source_line(line + 1)
          end
          blocks[#blocks + 1] = node
       else
-         paragraph_start = paragraph_start or position
+         if not paragraph_start then paragraph_start, paragraph_line = position, line end
          finish = subject:find("\n", position + 1, true) or #subject + 1
       end
       line = line + count_lines(subject:sub(position, finish - 1))
       position = finish
    end
-   if paragraph_start then add_text(blocks, subject:sub(paragraph_start)) end
+   if paragraph_start then add_located_text(subject:sub(paragraph_start), paragraph_line) end
    return blocks
 end
 
@@ -4717,10 +4788,87 @@ local function emit(out, ...)
 end
 
 
+
+
+
+
+local marking = false
+
+
+
+local MARKER = "\1(%d+)([pf]?)\2"
+local KINDS = { [""] = 0, p = 1, f = 2 }
+local find_marker = string.find
+
+
+local function split_trailing_markers(text)
+   local cut = #text + 1
+   while true do
+      local start = text:sub(1, cut - 1):find("\1%d+[pf]?\2$")
+      if not start then break end
+      cut = start
+   end
+   return text:sub(1, cut - 1), text:sub(cut)
+end
+
+
 local function remove_trailing_indent(out)
-   local trimmed, removed = table.concat(out.parts):gsub("\n[ \t]+$", "\n")
-   out.parts = { trimmed }
+   local body, markers = split_trailing_markers(table.concat(out.parts))
+   local trimmed, removed = body:gsub("\n[ \t]+$", "\n")
+   out.parts = { trimmed .. markers }
    return removed > 0
+end
+
+
+local function drop_first_newline(text)
+   local prefix = 0
+   while true do
+      local _, finish = text:find("^\1%d+[pf]?\2", prefix + 1)
+      if not finish then break end
+      prefix = finish
+   end
+   return text:sub(1, prefix) .. text:sub(prefix + 2)
+end
+
+
+
+
+
+local function source_map(text)
+   local parts = {}
+   local map = {}
+   local line, position = 1, 1
+   while true do
+      local start, finish, number, kind = find_marker(text, MARKER, position)
+      if not start then break end
+      local before = text:sub(position, start - 1)
+      parts[#parts + 1] = before
+      local _, newlines = before:gsub("\n", "")
+      line = line + newlines
+
+      local cursor, skipped = finish + 1, 0
+      while true do
+         local space = text:match("^%s*", cursor)
+         local _, count = space:gsub("\n", "")
+         skipped, cursor = skipped + count, cursor + #space
+         local _, marker_end = text:find("^\1%d+[pf]?\2", cursor)
+         if not marker_end then break end
+         cursor = marker_end + 1
+      end
+      map[#map + 1] = { line + skipped, math.tointeger(tonumber(number)), KINDS[kind] }
+      position = finish + 1
+   end
+   parts[#parts + 1] = text:sub(position)
+   return table.concat(parts), map
+end
+
+
+local function unmarked(fn)
+   local saved = marking
+   marking = false
+   local result = fn()
+   marking = saved
+   return result
 end
 
 
@@ -4901,7 +5049,8 @@ local ALIGNMENTS = { t = true, c = true, b = true }
 
 
 local function write_note(blocks, config)
-   return (write_blocks(blocks, config, true):match("^%s*(.-)%s*$"))
+   local text = unmarked(function() return write_blocks(blocks, config, true) end)
+   return (text:match("^%s*(.-)%s*$"))
 end
 
 local function write_slide_frame(ast, out, config)
@@ -4937,7 +5086,12 @@ local function write_slide_frame(ast, out, config)
       end
       emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
    end
-   emit(out, write_blocks(ast.content, config, true), "\n\\end{frame}\n")
+   emit(out, write_blocks(ast.content, config, true))
+
+
+   local line = marking and nodes.source_lines[ast]
+   if line then emit(out, "\1", tostring(line), "f\2") end
+   emit(out, "\n\\end{frame}\n")
 end
 
 local function write_slide_subheading(ast, out, config)
@@ -5091,7 +5245,7 @@ write_footnote_text = function(ast, out, config)
    if ast.inline then
       walk_nodes(ast.content, out, config)
    else
-      emit(out, write_blocks(ast.blocks, config, true))
+      emit(out, unmarked(function() return write_blocks(ast.blocks, config, true) end))
    end
 end
 
@@ -5148,6 +5302,11 @@ end
 
 
 write_block = function(node, out, config)
+
+   if marking and not (node.type == "blank") then
+      local line = nodes.source_lines[node]
+      if line then emit(out, "\1", tostring(line), node.type == "paragraph" and "p" or "", "\2") end
+   end
    if node.type == "paragraph" then walk_nodes(node.content, out, config)
    elseif node.type == "blank" then emit(out, node.content)
    elseif node.type == "header" then write_header(node, out, config)
@@ -5236,15 +5395,21 @@ write_blocks = function(ast, config, nested, comment_tokens)
    end
 
 
-   local result = comments.restore(table.concat(out.parts):sub(2), comment_tokens)
+   local result = comments.restore(drop_first_newline(table.concat(out.parts)), comment_tokens)
    if not nested and any_block_links(ast) then
       result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
    end
    return result
 end
 
+
+
 local function write(ast, config, nested)
-   return write_blocks(ast, config, nested, ast.comments)
+   marking = not nested
+   local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
+   marking = false
+   if not ok then error(result, 0) end
+   return source_map(result)
 end
 
 return write

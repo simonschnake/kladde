@@ -149,7 +149,7 @@ function lint.check(source: string, source_id?: string): {Diagnostic}
 			if not failed then
 				local written, failure = pcall(function(): string
 					if config.profile then document = lecture.structure(document, config) end
-					return write(document, config)
+					return (write(document, config))
 				end)
 				if not written then add(from_error(tostring(failure), source_id)) end
 			end

@@ -40,11 +40,88 @@ local function emit(out: Buffer, ...: string)
 	end
 end
 
+-- Source line markers: while the top-level document is written, every block
+-- with a source line starts with "\1<line>\2". write takes them out again and
+-- returns where they were (see source_map), so the map survives everything
+-- that changes the text afterwards, such as restoring comments. Notes and
+-- footnotes, whose text is trimmed, get none.
+local marking = false
+
+-- After the number, "p" marks a paragraph, whose TeX keeps its source lines,
+-- and "f" the end of a slide frame.
+local MARKER = "\1(%d+)([pf]?)\2"
+local KINDS: {string: integer} = { [""] = 0, p = 1, f = 2 }
+local find_marker = string.find as function(string, string, integer): integer, integer, string, string
+
+-- text without the markers at its end, and those markers.
+local function split_trailing_markers(text: string): string, string
+	local cut = #text + 1
+	while true do
+		local start = text:sub(1, cut - 1):find("\1%d+[pf]?\2$")
+		if not start then break end
+		cut = start
+	end
+	return text:sub(1, cut - 1), text:sub(cut)
+end
+
 -- Display math joins the buffer to inspect its end; that is rare.
 local function remove_trailing_indent(out: Buffer): boolean
-	local trimmed, removed = table.concat(out.parts):gsub("\n[ \t]+$", "\n")
-	out.parts = { trimmed }
+	local body, markers = split_trailing_markers(table.concat(out.parts))
+	local trimmed, removed = body:gsub("\n[ \t]+$", "\n")
+	out.parts = { trimmed .. markers }
 	return removed > 0
+end
+
+-- Without the newline every block starts with, after any leading markers.
+local function drop_first_newline(text: string): string
+	local prefix = 0
+	while true do
+		local _, finish = text:find("^\1%d+[pf]?\2", prefix + 1)
+		if not finish then break end
+		prefix = finish
+	end
+	return text:sub(1, prefix) .. text:sub(prefix + 2)
+end
+
+-- The text without its markers, and the map from its lines to source
+-- lines: { tex line, source line, kind } in order, where kind is 1 for a
+-- paragraph and 2 for the end of a slide frame (see MARKER). A block
+-- starts on the line of its first visible character.
+local function source_map(text: string): string, {{integer}}
+	local parts: {string} = {}
+	local map: {{integer}} = {}
+	local line, position = 1, 1
+	while true do
+		local start, finish, number, kind = find_marker(text, MARKER, position)
+		if not start then break end
+		local before = text:sub(position, start - 1)
+		parts[#parts + 1] = before
+		local _, newlines = before:gsub("\n", "")
+		line = line + newlines
+		-- Skip the space and further markers before the block's text.
+		local cursor, skipped = finish + 1, 0
+		while true do
+			local space = text:match("^%s*", cursor)
+			local _, count = space:gsub("\n", "")
+			skipped, cursor = skipped + count, cursor + #space
+			local _, marker_end = text:find("^\1%d+[pf]?\2", cursor)
+			if not marker_end then break end
+			cursor = marker_end + 1
+		end
+		map[#map + 1] = { line + skipped, math.tointeger(tonumber(number)), KINDS[kind] }
+		position = finish + 1
+	end
+	parts[#parts + 1] = text:sub(position)
+	return table.concat(parts), map
+end
+
+-- Write without markers (notes and footnotes).
+local function unmarked<T>(fn: function(): T): T
+	local saved = marking
+	marking = false
+	local result = fn()
+	marking = saved
+	return result
 end
 
 -- Estimate displayed text from inline nodes, excluding Markdown formatting.
@@ -225,7 +302,8 @@ local ALIGNMENTS: {string: boolean} = { t = true, c = true, b = true }
 
 -- A note's blocks, without the blank lines around them.
 local function write_note(blocks: {Block}, config: Config): string
-	return (write_blocks(blocks, config, true):match("^%s*(.-)%s*$"))
+	local text = unmarked(function(): string return write_blocks(blocks, config, true) end)
+	return (text:match("^%s*(.-)%s*$"))
 end
 
 local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Config)
@@ -261,7 +339,12 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 		end
 		emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
 	end
-	emit(out, write_blocks(ast.content, config, true), "\n\\end{frame}\n")
+	emit(out, write_blocks(ast.content, config, true))
+	-- beamer reads a frame's body as an argument: an error in it shows at
+	-- \end{frame}, which the map gives the slide's line.
+	local line = marking and nodes.source_lines[ast]
+	if line then emit(out, "\1", tostring(line), "f\2") end
+	emit(out, "\n\\end{frame}\n")
 end
 
 local function write_slide_subheading(ast: nodes.SlideSubheading, out: Buffer, config: Config)
@@ -415,7 +498,7 @@ write_footnote_text = function(ast: nodes.Footnote, out: Buffer, config: Config)
 	if ast.inline then
 		walk_nodes(ast.content, out, config)
 	else
-		emit(out, write_blocks(ast.blocks, config, true))
+		emit(out, unmarked(function(): string return write_blocks(ast.blocks, config, true) end))
 	end
 end
 
@@ -472,6 +555,11 @@ end
 -- slide_break, slide_note and slide_footer are consumed by lecture.structure,
 -- and list items are written by their list.
 write_block = function(node: Block, out: Buffer, config: Config)
+	-- Blank lines are trimmed in places (list items) and need no line.
+	if marking and not (node is nodes.Blank) then
+		local line = nodes.source_lines[node]
+		if line then emit(out, "\1", tostring(line), node is nodes.Paragraph and "p" or "", "\2") end
+	end
 	if node is nodes.Paragraph then walk_nodes(node.content, out, config)
 	elseif node is nodes.Blank then emit(out, node.content)
 	elseif node is nodes.Header then write_header(node, out, config)
@@ -560,15 +648,21 @@ write_blocks = function(ast: {Block}, config: Config, nested: boolean, comment_t
 	end
 
 	-- Every block starts with a newline; drop the one before the first block.
-	local result = comments.restore(table.concat(out.parts):sub(2), comment_tokens)
+	local result = comments.restore(drop_first_newline(table.concat(out.parts)), comment_tokens)
 	if not nested and any_block_links(ast) then
 		result = "\\ifcsname hyper@normalise\\endcsname\\else\\PackageError{kladde}{Markdown links require hyperref}{Load \\string\\usepackage{hyperref} in the document preamble.}\\fi\n" .. result
 	end
 	return result
 end
 
-local function write(ast: Document, config: Config, nested?: boolean): string
-	return write_blocks(ast, config, nested, ast.comments)
+-- The TeX for a document and, for the top level, its source map (see
+-- source_map): which TeX line starts the block from which source line.
+local function write(ast: Document, config: Config, nested?: boolean): string, {{integer}}
+	marking = not nested
+	local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
+	marking = false
+	if not ok then error(result, 0) end
+	return source_map(result)
 end
 
 return write

@@ -466,6 +466,23 @@ prints the generated TeX fragment path. It accepts optional Lua profile
 settings such as `profile=slides slide_level=2`. An explicit `document_id`
 keeps generated footnote label prefixes stable across source edits.
 
+### LaTeX errors at their Markdown line
+
+When LaTeX fails, the CLI prints the end of the log and then each error at
+the Markdown line it comes from:
+
+```text
+notes.md:6:1: error: [latex] Undefined control sequence.
+```
+
+Next to each generated fragment, Kladde writes a source map
+(`kladde/NAME_HASH.map`). The map records which TeX line starts the block
+that came from which Markdown line. In a paragraph the line is exact, since
+its TeX keeps the source lines. Elsewhere it is the line where the block
+starts. beamer reads a whole frame before it typesets it and reports an
+error in a slide at the frame's end, so such errors point to the slide's
+heading. Errors in the template or preamble keep their LaTeX location only.
+
 ### Check a source without building it
 
 `kladde --check notes.md` parses the file as every format its front matter
@@ -494,6 +511,9 @@ In such buffers the plugin:
 - shows the nesting depth of `:::` divs in the sign column and labels each
   fence with its class and the line of its partner,
 - makes `%` on a fence line jump to the matching fence,
+- builds the PDF with `:KladdeBuild [options]` (the options of `kladde`) in
+  the background and shows LaTeX errors at their Markdown lines until the
+  text changes,
 - defines the nvim-lint linters `kladde` (`kladde --check`) and
   `markdownlint-kladde`. The latter runs markdownlint with
   `editors/nvim/markdownlint-kladde.jsonc`, which turns off the rules that

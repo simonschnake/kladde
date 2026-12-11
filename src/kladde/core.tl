@@ -24,7 +24,7 @@ local record core
 end
 -- Increase this whenever parser or writer behavior changes so existing output
 -- files are regenerated instead of serving stale LaTeX from the cache.
-local CACHE_VERSION = "v31"
+local CACHE_VERSION = "v32"
 
 local function copy_table(value: any): any
     if type(value) ~= "table" then
@@ -168,6 +168,30 @@ local function build_cache_key(content: string, config: Config): string
     return md5.sumhexa(serialized)
 end
 
+-- Beside each fragment, which TeX line starts the block from which source
+-- line, so a LaTeX error can be reported at its Markdown line (kladde CLI):
+--
+--   % kladde source map 1
+--   source notes.md
+--   12 4 p
+--
+-- One "TEXLINE SOURCELINE" entry per block, in order; a line between two
+-- entries belongs to the earlier one. "p" marks a paragraph, whose TeX lines
+-- follow its source lines one to one; "f" the end of a slide frame, where
+-- beamer reports the errors of the whole frame, with the slide's line.
+function core.map_path(output_path: string): string
+    return (output_path:gsub("%.tex$", "")) .. ".map"
+end
+
+function core.format_map(source: string, map: {{integer}}, offset: integer): string
+    local lines = { "% kladde source map 1", "source " .. source }
+    for _, pair in ipairs(map) do
+        local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
+        lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
+    end
+    return table.concat(lines, "\n") .. "\n"
+end
+
 -- Main function
 function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
     local config, config_error = resolve_config(cfg)
@@ -195,7 +219,9 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 
     -- Check whether the cached output matches the current content and config.
     local last_conversion = fu.getFirstLine(output_path)
-    if last_conversion == "% cache:" .. cache_key then
+    -- A fragment without its source map (written before there were maps, or
+    -- removed) is converted again.
+    if last_conversion == "% cache:" .. cache_key and fu.getFirstLine(core.map_path(output_path)) then
         return output_path
     end
 
@@ -206,12 +232,16 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 		io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
 	end
 	if config.profile then ast = lecture.structure(ast, config) end
-	local tex = write(ast, config)
+	local tex, map = write(ast, config)
 
     -- Add a cache fingerprint to the first line of the output file.
     tex = "% cache:" .. cache_key .. "\n" .. tex
 
     local success, err = fu.save_file(output_path, tex)
+    if success then
+        -- The cache line moves every TeX line down by one.
+        success, err = fu.save_file(core.map_path(output_path), core.format_map(input_path, map, 1))
+    end
     if not success then
         return nil, err
     elseif config.verbose then

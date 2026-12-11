@@ -129,6 +129,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			-- Definitions were collected and div fences selected before this.
 			error("unexpected " .. element.type .. " block")
 		end
+		nodes.source_lines[block] = nodes.source_lines[element]
 		result[#result + 1] = block
 	end
 	return result

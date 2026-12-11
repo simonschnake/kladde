@@ -320,6 +320,52 @@ function M.markdownlint_linter(base)
 	return linter
 end
 
+local build_namespace = vim.api.nvim_create_namespace("kladde-build")
+
+local function same_file(a, b)
+	return vim.fn.resolve(vim.fn.fnamemodify(a, ":p")) == vim.fn.resolve(vim.fn.fnamemodify(b, ":p"))
+end
+
+-- Build the PDF of the current buffer (kladde FILE ARGS...) in the
+-- background and show LaTeX errors at their Markdown lines until the text
+-- changes.
+function M.build(args)
+	local buf = vim.api.nvim_get_current_buf()
+	local name = vim.api.nvim_buf_get_name(buf)
+	if name == "" then
+		vim.notify("kladde: save the buffer first", vim.log.levels.WARN)
+		return
+	end
+	if vim.bo[buf].modified then vim.cmd("silent write") end
+	vim.diagnostic.reset(build_namespace, buf)
+	local command = vim.list_extend(vim.deepcopy(M.options.cmd), { name })
+	vim.list_extend(command, args or {})
+	vim.notify("kladde: building " .. vim.fn.fnamemodify(name, ":t") .. " …")
+	vim.system(command, { text = true, cwd = vim.fs.dirname(name) }, vim.schedule_wrap(function(result)
+		if not vim.api.nvim_buf_is_valid(buf) then return end
+		local diagnostics = {}
+		for line in (result.stderr or ""):gmatch("[^\n]+") do
+			local path, lnum, col, message = line:match("^(.-):(%d+):(%d+): error: %[latex%] (.*)$")
+			if path and same_file(path, name) then
+				diagnostics[#diagnostics + 1] = { lnum = tonumber(lnum) - 1, col = tonumber(col) - 1,
+					severity = vim.diagnostic.severity.ERROR, source = "LaTeX", message = message }
+			end
+		end
+		vim.diagnostic.set(build_namespace, buf, diagnostics)
+		if result.code == 0 then
+			vim.notify("kladde: " .. vim.trim(result.stdout or ""))
+		else
+			local where = #diagnostics > 0 and (" (" .. #diagnostics .. " at their Markdown line)") or ""
+			vim.notify("kladde: LaTeX failed" .. where, vim.log.levels.ERROR)
+			-- The errors are about the text as it was: gone with the first change.
+			vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+				buffer = buf, once = true,
+				callback = function() vim.diagnostic.reset(build_namespace, buf) end,
+			})
+		end
+	end))
+end
+
 function M.setup(options)
 	M.options = vim.tbl_deep_extend("force", M.options, options or {})
 	highlights()
@@ -341,6 +387,8 @@ function M.setup(options)
 			ltex_sync(event.buf)
 		end,
 	})
+	vim.api.nvim_create_user_command("KladdeBuild", function(command) M.build(command.fargs) end,
+		{ nargs = "*", desc = "Build the PDF; LaTeX errors show at their Markdown lines" })
 	vim.api.nvim_create_user_command("KladdeRefresh", function() M.refresh(0) end,
 		{ desc = "Check again whether this buffer is a Kladde document" })
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do

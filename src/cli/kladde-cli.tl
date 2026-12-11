@@ -1281,6 +1281,9 @@ local function set_search_paths(root: string, options: Options)
 		-- The trailing colon keeps the default TeX search path.
 		texos.setenv(entry[1], table.concat(parts, ":") .. ":")
 	end
+	-- Unbroken log lines, so an error message is one line (see
+	-- report_source_errors); Kpathsea reads it like a texmf.cnf setting.
+	texos.setenv("max_print_line", "10000")
 end
 
 -- Biber runs only with a bibliography; latexmk then decides when it is needed.
@@ -1313,6 +1316,43 @@ local function print_log_tail(build: string)
 	io.stderr:write("Build files: ", build, "\n")
 end
 
+-- A LaTeX error in a Kladde fragment, at its Markdown line. With
+-- -file-line-error LaTeX writes "FILE:LINE: message"; the source map beside
+-- the fragment (see core.format_map) names the Markdown file and line. The
+-- line is the start of the block the error is in.
+local function report_source_errors(build: string)
+	local log = log_of(build)
+	if not log then return end
+	local seen: {string: boolean} = {}
+	for line in (read_file(log) .. "\n"):gmatch("(.-)\r?\n") do
+		local file, number, message = line:match("^(.-%.tex):(%d+): (.*)$")
+		local map_file = file and ((file:sub(1, 1) == "/" and file or build .. "/" .. file:gsub("^%./", ""))
+			:gsub("%.tex$", "") .. ".map")
+		if map_file and is_file(map_file) then
+			local text = read_file(map_file)
+			local source = text:match("\nsource ([^\n]*)")
+			local tex_line = tonumber(number)
+			local found: integer = nil
+			local slide = false
+			for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
+				if tonumber(first) > tex_line then break end
+				found = math.tointeger(tonumber(source_line))
+				-- A paragraph keeps its lines: count on from its start.
+				if kind == "p" then found = found + math.tointeger(tex_line - tonumber(first)) end
+				slide = kind == "f"
+			end
+			if slide then message = message .. " (somewhere on this slide: beamer reports errors at its end)" end
+			-- -halt-on-error adds "==> Fatal error occurred" at the same place.
+			if message:match("^%s*==>") then found = nil end
+			local entry = source and found and ("%s:%d:1: error: [latex] %s"):format(source, found, message)
+			if entry and not seen[entry] then
+				seen[entry] = true
+				io.stderr:write(entry, "\n")
+			end
+		end
+	end
+end
+
 -- latexmk only rebuilds when a recorded input changes. A first run cut short
 -- before the conversion never recorded the Markdown, so later edits would go
 -- unnoticed and latexmk would only repeat the old failure. Start afresh then.
@@ -1342,6 +1382,7 @@ local function build_once(build: string, options: Options): integer
 	copy_log(build, options.log_file)
 	if status ~= 0 or not is_file(build .. "/document.pdf") then
 		if not options.verbose then print_log_tail(build) end
+		report_source_errors(build)
 		io.stderr:write("kladde: LaTeX compilation failed\n")
 		return 1
 	end
@@ -1423,6 +1464,7 @@ local function run_hook(arguments: {string}): integer
 	elseif arguments[1] == "--hook-failure" and arguments[2] then
 		copy_log(arguments[2], arguments[3])
 		print_log_tail(arguments[2])
+		report_source_errors(arguments[2])
 		io.stderr:write("kladde: LaTeX compilation failed; waiting for changes\n")
 		return 0
 	end

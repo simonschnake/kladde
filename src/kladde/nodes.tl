@@ -323,6 +323,10 @@ end
 
 -- Types are exported as aliases: nested records would emit runtime tables.
 local record nodes
+	-- The source line a block starts on, beside the AST so node tables (and
+	-- tests comparing them) stay as they are. Weak keys: it never keeps a
+	-- node alive.
+	source_lines: {any: integer}
 	type Inline = Inline
 	type RawBlock = RawBlock
 	type Block = Block
@@ -466,6 +470,8 @@ end
 function nodes.table(headers: {string}, alignments: {string}, rows: {{string}}): RawTable
 	return { type = "table", headers = headers, alignments = alignments, rows = rows }
 end
+
+nodes.source_lines = setmetatable({} as {any: integer}, { __mode = "k" } as metatable<{any: integer}>)
 
 function nodes.raw_paragraph(content: string): RawParagraph
 	return { type = "paragraph", content = content }

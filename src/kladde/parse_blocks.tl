@@ -747,9 +747,37 @@ end
 -- line and column from it.
 local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}): {RawBlock}
 	local blocks: {RawBlock} = {}
-	local paragraph_start: integer
+	local paragraph_start, paragraph_line: integer, integer
 	local position = 1
 	local line = 1 -- the subject line holding position
+	-- The source line of a subject line (see parse_blocks).
+	local function source_line(subject_line: integer): integer
+		if lines then return lines[subject_line] end
+		return subject_line - 1
+	end
+	-- Paragraph text from subject line first_line on, split into blocks:
+	-- each starts on the line of its first visible character.
+	local function add_located_text(text: string, first_line: integer)
+		local first = #blocks + 1
+		add_text(blocks, text)
+		local cursor = 1
+		for index = first, #blocks do
+			local block = blocks[index]
+			local at: integer
+			if block is nodes.RawParagraph or block is nodes.Blank then
+				at = text:find(block.content, cursor, true)
+				if at then cursor = at + #block.content end
+			elseif block is nodes.RawHeader then
+				local first_text = block.content:match("[^\n]+")
+				at = first_text and text:find(first_text, cursor, true)
+				if at then cursor = at + #first_text end
+			end
+			if at and not (block is nodes.Blank) then
+				local visible = text:find("%S", at) or at
+				nodes.source_lines[block] = source_line(first_line + count_lines(text:sub(1, visible - 1)))
+			end
+		end
+	end
 	while position <= #subject do
 		local node, finish: RawBlock, integer
 		if subject:byte(position) == 10 then
@@ -760,22 +788,24 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 		end
 		if node then
 			if paragraph_start then
-				add_text(blocks, subject:sub(paragraph_start, position - 1))
+				add_located_text(subject:sub(paragraph_start, position - 1), paragraph_line)
 				paragraph_start = nil
 			end
 			if node is nodes.DivFence then
 				node.line = lines and lines[line + 1] or line
 				node.column = node.position - position
+			else
+				nodes.source_lines[node] = source_line(line + 1)
 			end
 			blocks[#blocks + 1] = node
 		else
-			paragraph_start = paragraph_start or position
+			if not paragraph_start then paragraph_start, paragraph_line = position, line end
 			finish = subject:find("\n", position + 1, true) or #subject + 1
 		end
 		line = line + count_lines(subject:sub(position, finish - 1))
 		position = finish
 	end
-	if paragraph_start then add_text(blocks, subject:sub(paragraph_start)) end
+	if paragraph_start then add_located_text(subject:sub(paragraph_start), paragraph_line) end
 	return blocks
 end
 

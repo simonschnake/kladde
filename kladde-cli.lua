@@ -1282,6 +1282,9 @@ local function set_search_paths(root, options)
 
       texos.setenv(entry[1], table.concat(parts, ":") .. ":")
    end
+
+
+   texos.setenv("max_print_line", "10000")
 end
 
 
@@ -1317,6 +1320,43 @@ end
 
 
 
+
+local function report_source_errors(build)
+   local log = log_of(build)
+   if not log then return end
+   local seen = {}
+   for line in (read_file(log) .. "\n"):gmatch("(.-)\r?\n") do
+      local file, number, message = line:match("^(.-%.tex):(%d+): (.*)$")
+      local map_file = file and ((file:sub(1, 1) == "/" and file or build .. "/" .. file:gsub("^%./", "")):
+      gsub("%.tex$", "") .. ".map")
+      if map_file and is_file(map_file) then
+         local text = read_file(map_file)
+         local source = text:match("\nsource ([^\n]*)")
+         local tex_line = tonumber(number)
+         local found = nil
+         local slide = false
+         for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
+            if tonumber(first) > tex_line then break end
+            found = math.tointeger(tonumber(source_line))
+
+            if kind == "p" then found = found + math.tointeger(tex_line - tonumber(first)) end
+            slide = kind == "f"
+         end
+         if slide then message = message .. " (somewhere on this slide: beamer reports errors at its end)" end
+
+         if message:match("^%s*==>") then found = nil end
+         local entry = source and found and ("%s:%d:1: error: [latex] %s"):format(source, found, message)
+         if entry and not seen[entry] then
+            seen[entry] = true
+            io.stderr:write(entry, "\n")
+         end
+      end
+   end
+end
+
+
+
+
 local function forget_incomplete_run(build, source)
    local database = build .. "/document.fdb_latexmk"
    if is_file(database) and not read_file(database):find('"' .. source .. '"', 1, true) then
@@ -1343,6 +1383,7 @@ local function build_once(build, options)
    copy_log(build, options.log_file)
    if status ~= 0 or not is_file(build .. "/document.pdf") then
       if not options.verbose then print_log_tail(build) end
+      report_source_errors(build)
       io.stderr:write("kladde: LaTeX compilation failed\n")
       return 1
    end
@@ -1424,6 +1465,7 @@ local function run_hook(arguments)
    elseif arguments[1] == "--hook-failure" and arguments[2] then
       copy_log(arguments[2], arguments[3])
       print_log_tail(arguments[2])
+      report_source_errors(arguments[2])
       io.stderr:write("kladde: LaTeX compilation failed; waiting for changes\n")
       return 0
    end

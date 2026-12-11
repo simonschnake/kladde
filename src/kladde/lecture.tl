@@ -1,4 +1,4 @@
-local type nodes = require("kladde.nodes")
+local nodes = require("kladde.nodes")
 local comments = require("kladde.comments")
 local type Config = require("kladde.default_config")
 
@@ -66,6 +66,8 @@ function lecture.structure(ast: Document, config: Config): Document
 	local has_content, pending_pause = false, false
 
 	local footer: string = nil
+	-- The source line of the slide's heading (see nodes.source_lines).
+	local title_line: integer = nil
 	local notes: {{Block}} = {}
 	local section_only = false
 	local handout = config.profile == "handout"
@@ -78,9 +80,10 @@ function lecture.structure(ast: Document, config: Config): Document
 		elseif title or has_content then
 			local frame: nodes.SlideFrame = { type = "slide_frame", content = body, title = title, id = title_id,
 				subtitle = subtitle, subtitle_id = subtitle_id, options = options, overlay = overlay, footer = footer, notes = notes }
+			nodes.source_lines[frame] = title_line or (body[1] and nodes.source_lines[body[1]])
 			output[#output + 1] = frame
 		end
-		body, title, title_id, footer, notes = {}, nil, nil, nil, {}
+		body, title, title_id, footer, notes, title_line = {}, nil, nil, nil, {}, nil
 		subtitle, subtitle_id, options, overlay = nil, nil, nil, nil
 		has_content, pending_pause, section_only = false, false, false
 	end
@@ -105,7 +108,7 @@ function lecture.structure(ast: Document, config: Config): Document
 			notes[#notes + 1] = node.content
 		elseif node is nodes.Header and not node.indented and node.level <= config.slide_level then
 			finish()
-			title, title_id = node.content, node.id
+			title, title_id, title_line = node.content, node.id, nodes.source_lines[node]
 			if handout then output[#output + 1] = node end
 			section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
 			if not section_only then options, overlay = node.options, node.overlay end
@@ -137,6 +140,7 @@ function lecture.structure(ast: Document, config: Config): Document
 			local block: Block = node
 			if node is nodes.Header then
 				local subheading: nodes.SlideSubheading = { type = "slide_subheading", id = node.id, content = node.content }
+				nodes.source_lines[subheading] = nodes.source_lines[node]
 				block = subheading
 			end
 			body[#body + 1] = block

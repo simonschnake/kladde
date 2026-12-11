@@ -96,6 +96,12 @@ local function pdf_text(path)
 	return output
 end
 
+local function helpers_lines(text)
+	local result = {}
+	for line in (text .. "\n"):gmatch("(.-)\n") do result[#result + 1] = line end
+	return result
+end
+
 local function exists(path)
 	return lfs.attributes(path, "mode") ~= nil
 end
@@ -209,6 +215,10 @@ test("keeps the previous PDF when LaTeX fails", function()
 	local code, out = kladde("notes.md --title 'Notes & more'")
 	assert(code == 1, "expected exit code 1, got " .. tostring(code))
 	assert(out:find(":4: Undefined control seq", 1, true), "error with line number missing:\n" .. out)
+	-- The same error at its Markdown line, once.
+	local _, count = out:gsub("notes%.md:3:1: error: %[latex%] Undefined control sequence%.\n", "")
+	assert(count == 1, "error at the Markdown line missing:\n" .. out)
+	assert(not out:find("[latex]  ==>", 1, true), out)
 	assert(pdf_text(pdf) == before, "PDF changed after a failed build")
 end)
 
@@ -530,6 +540,18 @@ test("writes --log-file when LaTeX fails", function()
 	local code, out = kladde(quote(broken) .. " --log-file " .. quote(log))
 	assert(code == 1, out)
 	assert(out:find("Build files:", 1, true), out)
+	local broken_lines = helpers_lines(LECTURE .. "\n\\UnknownCalibrationCommand\n")
+	local command = 0
+	for number, line in ipairs(broken_lines) do
+		if line == "\\UnknownCalibrationCommand" then command = number end
+	end
+	assert(out:find("broken.md:" .. command .. ":1: error: [latex] Undefined control sequence.\n", 1, true), out)
+	-- beamer reports an error at the end of its slide. After the learning
+	-- block, the command starts a slide of its own, without a heading.
+	code, out = kladde(quote(broken) .. " --format slides")
+	assert(code == 1, out)
+	assert(out:find("broken.md:" .. command .. ":1: error: [latex] Undefined control sequence. (somewhere on this slide",
+		1, true), out)
 	local file = assert(io.open(log, "rb"))
 	local content = file:read("a")
 	file:close()
