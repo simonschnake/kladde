@@ -20,24 +20,24 @@
    \raggedright\insertframetitle\par}%
   \vskip3mm}
 \setbeamertemplate{navigation symbols}{}
-\setbeamerfont{normal text}{size=\MarkTwoTeXBody}
+\setbeamerfont{normal text}{size=\KladdeBody}
 \AtBeginDocument{\usebeamerfont{normal text}}
 \NewDocumentEnvironment{Lernblock}{s m +b}
   {\begin{frame}[t]{#2}
-     \raggedright\MarkTwoTeXBody\MarkTwoTeXMathSpacing
+     \raggedright\KladdeBody\KladdeMathSpacing
      \setlength{\parskip}{10bp}#3
    \end{frame}}
   {}
-\providecommand{\SlideFooter}[1]{\gdef\MarkTwoTeXFooter{#1}}
-\newcommand{\MarkTwoTeXFooter}{}
-\AddToHook{env/frame/begin}{\gdef\MarkTwoTeXFooter{}}
+\providecommand{\SlideFooter}[1]{\gdef\KladdeFooter{#1}}
+\newcommand{\KladdeFooter}{}
+\AddToHook{env/frame/begin}{\gdef\KladdeFooter{}}
 @FOOTER@
 @NOTES@
 \title{@TITLE@}
 \author{@AUTHOR@}
 \date{@DATE@}
 \begin{document}
-\raggedright\MarkTwoTeXBody\MarkTwoTeXMathSpacing
+\raggedright\KladdeBody\KladdeMathSpacing
 \setlength{\parskip}{10bp}
 @TITLEPAGE@
 \input{@FRAGMENT@}

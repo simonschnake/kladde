@@ -8,7 +8,8 @@ local source = "tests/lecture/lecture.md"
 
 local function render(markdown, profile, audience, options)
 	local config = options or {}
-	config.profile, config.slide_audience = profile, audience
+	config.profile = profile
+	if audience then config.audience = audience end
 	config = assert(kladde.resolve_config(config))
 	local ast = parse(markdown, config)
 	return write(profile and lecture.structure(ast, config) or ast, config)
@@ -45,7 +46,7 @@ Hidden body.
 			assert(output:find(profile == "slides" and "label=public" or "\\label{public}", 1, true))
 			assert(output:find(profile == "slides" and "label=start" or "\\label{start}", 1, true))
 		end
-		local slides = render(markdown, "slides", "dozent", { slide_level = 2 })
+		local slides = render(markdown, "slides", "instructor", { slide_level = 2 })
 		assert(slides:find("label=private", 1, true))
 		assert(slides:find("\\label{detail}", 1, true))
 		assert(slides:find("Hidden body", 1, true))
@@ -348,7 +349,7 @@ Nächster Inhalt.
 [^quelle]: Fußnotentext.
 ]=]
 		local slides = render(markdown:gsub("\n", "\r\n"), "slides")
-		local dozent = render(markdown, "slides", "dozent")
+		local instructor = render(markdown, "slides", "instructor")
 		local handout = render(markdown, "handout")
 		assertions.assertEquals(count(slides, "Lösung"), 0)
 		assertions.assertEquals(count(slides, "Interner Punkt"), 0)
@@ -357,8 +358,8 @@ Nächster Inhalt.
 		assertions.assertEquals(count(slides, "\\SlideFooter{Quelle \\& Kontext}"), 1)
 		assertions.assertEquals(count(slides, "\\frametitle{Weiter}"), 1)
 		assertions.assertEquals(count(slides, "\\note{Erste Zeile\r?\nzweite Zeile%.\\par\nWeitere Notiz%.}"), 1)
-		assertions.assertEquals(count(dozent, "Lösung"), 1)
-		assertions.assertEquals(count(dozent, "Interner Punkt"), 1)
+		assertions.assertEquals(count(instructor, "Lösung"), 1)
+		assertions.assertEquals(count(instructor, "Interner Punkt"), 1)
 		assertions.assertEquals(count(handout, "Interner Punkt"), 0)
 		assertions.assertEquals(count(handout, "Vortragsnotiz:"), 2)
 		assertions.assertEquals(count(handout, "Quelle \\& Kontext"), 1)
@@ -398,13 +399,13 @@ Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
 		local markdown = "## Folie\n\nText.\n\n. . .\n\n::: notes\nAlle.\n\n:::: instructor\nNur Dozent.\n::::\n:::\n"
 			.. "::: {.notes .instructor}\nVersteckt.\n:::\n::: notes\n:::\n"
 		local slides = render(markdown, "slides")
-		local dozent = render(markdown, "slides", "dozent")
+		local instructor = render(markdown, "slides", "instructor")
 		assertions.assertEquals(count(slides, "\\note{Alle%.}"), 1)
 		assertions.assertEquals(count(slides, "Dozent"), 0)
 		assertions.assertEquals(count(slides, "Versteckt"), 0)
 		-- A note after a pause adds no overlay step.
 		assertions.assertEquals(count(slides, "\\pause"), 0)
-		assertions.assertEquals(count(dozent, "\\note{Alle%.\n\nNur Dozent%.\\par\nVersteckt%.}"), 1)
+		assertions.assertEquals(count(instructor, "\\note{Alle%.\n\nNur Dozent%.\\par\nVersteckt%.}"), 1)
 		local ok, err = pcall(render, "## F\n\n::: notes\n:::: notes\nx\n::::\n:::\n", "slides")
 		assertions.assertEquals(ok, false)
 		assertions.assertEquals(tostring(err):find("notes divs cannot be inside notes", 1, true) ~= nil, true)
@@ -440,8 +441,8 @@ Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
 		local slides = assert(kladde.get_output_path(source, { profile = "slides" }))
 		local handout = assert(kladde.get_output_path(source, { profile = "handout" }))
 		assertions.assertEquals(slides, (classic:gsub("%.tex$", "-slides-2.tex")))
-		assertions.assertEquals(assert(kladde.get_output_path(source, { profile = "slides", slide_audience = "dozent" })), (classic:gsub("%.tex$", "-slides-2-dozent.tex")))
-		assertions.assertEquals(kladde.get_output_path(source, { profile = "handout", slide_audience = "dozent" }), nil)
+		assertions.assertEquals(assert(kladde.get_output_path(source, { profile = "slides", audience = "instructor" })), (classic:gsub("%.tex$", "-slides-2-instructor.tex")))
+		assertions.assertEquals(assert(kladde.get_output_path(source, { profile = "handout", audience = "instructor" })), (classic:gsub("%.tex$", "-handout-2-instructor.tex")))
 		assertions.assertEquals(handout, (classic:gsub("%.tex$", "-handout-2.tex")))
 		assertions.assertEquals(kladde.get_output_path(source, { profile = "slides", slide_level = 7 }), nil)
 	end

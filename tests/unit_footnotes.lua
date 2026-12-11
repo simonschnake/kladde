@@ -82,7 +82,7 @@ return function(unit)
 		local second = helpers.transform('Text[^a].\n\n[^a]: Two.')
 		unit.assertNotNil(first:match('\\label{kladde:footnote:%x+:1}'))
 		unit.assertEquals(first:match('\\label{([^}]+)}') == second:match('\\label{([^}]+)}'), false)
-		unit.assertEquals(output('MARKTWOTEXFOOTNOTE1END ^[note]'), 'MARKTWOTEXFOOTNOTE1END \\footnote{note}')
+		unit.assertEquals(output('KLADDECOMMENT1END ^[note]'), 'KLADDECOMMENT1END \\footnote{note}')
 		unit.assertEquals(output('Text[^a#}].\n\n[^a#}]: Safe.'), 'Text\\footnote{\\label{fn:1}Safe.}.')
 	end
 

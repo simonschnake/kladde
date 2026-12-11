@@ -10,29 +10,29 @@
 
 \documentclass[aspectratio=169,t]{beamer}% Seitenverhältnis und Ausrichtung
 \input{kladde-template.tex}% Wird beim CLI-Aufruf erzeugt.
-\usepackage[\MarkTwoTeXLanguage]{babel}% --language
-\ifMarkTwoTeXHasBibliography% --bibliography oder $KLADDE_BIBLIOGRAPHY
-  \MarkTwoTeXBibliographySetup
+\usepackage[\KladdeLanguage]{babel}% --language
+\ifKladdeHasBibliography% --bibliography oder $KLADDE_BIBLIOGRAPHY
+  \KladdeBibliographySetup
 \fi
 \usepackage{amsmath,tabularx,booktabs}
 \usepackage{kladde}
 \usetheme{default}% Hier kann ein anderes Beamer-Theme stehen.
 
-% Mit --instructor (auch --dozent) erscheinen die Inhalte.
-\ifMarkTwoTeXSpeakerNotes % --speaker-notes, für Markdown-Blöcke mit ::: notes
+% Mit --instructor erscheinen die Inhalte.
+\ifKladdeSpeakerNotes % --speaker-notes, für Markdown-Blöcke mit ::: notes
   \setbeameroption{show notes on second screen=right}
 \fi
 
 \setbeamertemplate{navigation symbols}{}
 \setbeamertemplate{footline}[frame number]
-\ifMarkTwoTeXNoFooter % --no-footer
+\ifKladdeNoFooter % --no-footer
   \setbeamertemplate{footline}{}
 \fi
-\ifx\MarkTwoTeXFontSize\empty % Ohne --font-size gilt die Größe des Themes.
+\ifx\KladdeFontSize\empty % Ohne --font-size gilt die Größe des Themes.
 \else
   \newlength{\FolienZeilenabstand}
-  \setlength{\FolienZeilenabstand}{\dimexpr\MarkTwoTeXFontSize pt*5/4\relax}
-  \setbeamerfont{normal text}{size=\fontsize{\MarkTwoTeXFontSize pt}{\FolienZeilenabstand}\selectfont}
+  \setlength{\FolienZeilenabstand}{\dimexpr\KladdeFontSize pt*5/4\relax}
+  \setbeamerfont{normal text}{size=\fontsize{\KladdeFontSize pt}{\FolienZeilenabstand}\selectfont}
   \AtBeginDocument{\usebeamerfont{normal text}}
 \fi
 % Befehle für rohe TeX-Blöcke im Markdown können hier definiert werden.
@@ -41,19 +41,19 @@
   {}
 \providecommand{\SlideFooter}[1]{}% Optional: im eigenen Fußzeilenstil auswerten.
 
-\title{\MarkTwoTeXTitle}% --title
-\author{\MarkTwoTeXAuthor}% --author
-\date{\MarkTwoTeXDate}% --date
-\ifMarkTwoTeXHasTitleImage % --title-image PFAD (PNG, JPEG oder PDF)
-  \titlegraphic{\includegraphics[height=1.5cm]{\MarkTwoTeXTitleImage}}
+\title{\KladdeTitle}% --title
+\author{\KladdeAuthor}% --author
+\date{\KladdeDate}% --date
+\ifKladdeHasTitleImage % --title-image PFAD (PNG, JPEG oder PDF)
+  \titlegraphic{\includegraphics[height=1.5cm]{\KladdeTitleImage}}
 \fi
 
 \begin{document}
-\ifMarkTwoTeXHasTitle
+\ifKladdeHasTitle
   \begin{frame}\titlepage\end{frame}
 \fi
-\MarkTwoTeXContent% Die CLI hat die Folienstruktur schon erzeugt.
-\ifdefined\MarkTwoTeXHasCitations% nur, wenn das Dokument zitiert
+\KladdeContent% Die CLI hat die Folienstruktur schon erzeugt.
+\ifdefined\KladdeHasCitations% nur, wenn das Dokument zitiert
   \setbeamertemplate{frametitle continuation}{}% kein "I" bei nur einer Folie
   \begin{frame}[t,allowframebreaks]{\refname}\printbibliography[heading=none]\end{frame}
 \fi

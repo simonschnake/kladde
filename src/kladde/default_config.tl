@@ -23,11 +23,6 @@ local record Config
 		"student"
 	end
 
-	enum SlideAudience
-		"regular"
-		"dozent"
-	end
-
 	header: {string}
 	paren_citation: string
 	citation: string
@@ -42,7 +37,6 @@ local record Config
 	-- any content, is the frame subtitle.
 	subtitles: boolean
 	audience: Audience
-	slide_audience: SlideAudience
 	standalone_learning_blocks: boolean
 	document_id: string
 	verbose: boolean

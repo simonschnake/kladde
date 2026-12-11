@@ -11,6 +11,11 @@ return function(t)
   t.assertEquals(preamble(plain), '@{}rL@{}')
   t.assertEquals(preamble(formatted), '@{}rL@{}')
  end
+ -- A comment shows nothing: a column of comments stays compact.
+ function test_table_comments_do_not_count_as_width()
+  t.assertEquals(preamble('| Name | Note |\n|---|---|\n| A long running description of the first entry in this table'
+   .. ' | <!-- a rather long comment that shows nothing at all --> |\n'), '@{}Ll@{}')
+ end
  function test_table_long_header_requires_wrapping()
   t.assertEquals(preamble('| Eine sehr lange Spaltenüberschrift | Kurz |\n|---|---|\n| a | b |'), '@{}Ll@{}')
  end

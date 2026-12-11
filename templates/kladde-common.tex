@@ -14,22 +14,22 @@
 \newunicodechar{★}{\ding{72}}
 \newunicodechar{→}{\ensuremath{\rightarrow}}
 \newunicodechar{←}{\ensuremath{\leftarrow}}
-\NewCommandCopy{\MarkTwoTeXTabular}{\tabular}
-\NewCommandCopy{\EndMarkTwoTeXTabular}{\endtabular}
+\NewCommandCopy{\KladdeTabular}{\tabular}
+\NewCommandCopy{\EndKladdeTabular}{\endtabular}
 \RenewDocumentEnvironment{tabular}{O{c} m +b}
   {\begin{adjustbox}{max width=\linewidth}%
-     \MarkTwoTeXTabular[#1]{#2}#3\EndMarkTwoTeXTabular
+     \KladdeTabular[#1]{#2}#3\EndKladdeTabular
    \end{adjustbox}}{}
 \AddToHook{env/tabularx/begin}{%
-  \let\tabular\MarkTwoTeXTabular
-  \let\endtabular\EndMarkTwoTeXTabular}
+  \let\tabular\KladdeTabular
+  \let\endtabular\EndKladdeTabular}
 \AddToHook{env/tabulary/begin}{%
-  \let\tabular\MarkTwoTeXTabular
-  \let\endtabular\EndMarkTwoTeXTabular}
+  \let\tabular\KladdeTabular
+  \let\endtabular\EndKladdeTabular}
 \providecommand{\diff}{\mathop{}\!\mathrm{d}}
 \DeclareMathSizes{12.75bp}{12.75bp}{9bp}{6.75bp}
-\newcommand{\MarkTwoTeXBody}{@BODY@}
-\newcommand{\MarkTwoTeXMathSpacing}{%
+\newcommand{\KladdeBody}{@BODY@}
+\newcommand{\KladdeMathSpacing}{%
   \setlength{\abovedisplayskip}{9bp}%
   \setlength{\belowdisplayskip}{9bp}%
   \setlength{\abovedisplayshortskip}{5bp}%

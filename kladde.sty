@@ -4,7 +4,7 @@
 \else
   \PackageError{kladde}{LuaTeX is required for this package!}{}
 \fi
-\ProvidesPackage{kladde}[2026/12/11 v0.3.0 Markdown-like fragments for LuaLaTeX]
+\ProvidesPackage{kladde}[2026/12/11 v0.4.0 Markdown-like fragments for LuaLaTeX]
 
 \RequirePackage{kvoptions}
 \SetupKeyvalOptions{family=kladde,prefix=kladde@}
@@ -14,7 +14,6 @@
 \DeclareStringOption{header}
 \DeclareStringOption{profile}
 \DeclareStringOption{slide-level}
-\DeclareStringOption{slide-audience}
 \DeclareStringOption{audience}
 \DeclareStringOption{h1}
 \DeclareStringOption{code}
@@ -31,7 +30,6 @@
   \def\kladde@verbosevalue{false}
 \fi
 
-\ProvideDocumentEnvironment{MarkTwoTeXDozent}{}{}{}
 \RequirePackage[normalem]{ulem}
 \RequirePackage{luacode}
 \RequirePackage{array}
@@ -68,7 +66,6 @@
     header = "header",
     profile = "profile",
     ["slide-level"] = "slide_level",
-    ["slide-audience"] = "slide_audience",
     audience = "audience",
     h1 = "h1",
     code = "code",

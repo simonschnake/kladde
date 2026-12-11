@@ -5,22 +5,22 @@
 
 % Die CLI erzeugt diese Datei. Klassenoptionen brauchen sie vor \documentclass.
 \input{kladde-template.tex}
-\ifx\MarkTwoTeXFontSize\empty
+\ifx\KladdeFontSize\empty
   \PassOptionsToClass{11pt}{article}% Standard, wenn --font-size fehlt
 \else
-  \PassOptionsToClass{\MarkTwoTeXFontSize pt}{article}% --font-size 10|11|12
+  \PassOptionsToClass{\KladdeFontSize pt}{article}% --font-size 10|11|12
 \fi
-\PassOptionsToClass{\MarkTwoTeXPaper paper}{article}% --paper a4|letter
+\PassOptionsToClass{\KladdePaper paper}{article}% --paper a4|letter
 \documentclass{article}
 
-\usepackage[\MarkTwoTeXLanguage]{babel}% --language, z. B. ngerman oder english
+\usepackage[\KladdeLanguage]{babel}% --language, z. B. ngerman oder english
 % --bibliography DATEI.bib oder $KLADDE_BIBLIOGRAPHY: lädt csquotes und biblatex
 % mit --citation-style.
-\ifMarkTwoTeXHasBibliography
-  \MarkTwoTeXBibliographySetup
+\ifKladdeHasBibliography
+  \KladdeBibliographySetup
 \fi
 \usepackage{geometry}
-\ifMarkTwoTeXWritingMargin % --writing-margin
+\ifKladdeWritingMargin % --writing-margin
   \geometry{left=18mm,right=72mm,top=25mm,bottom=25mm}
 \else
   \geometry{margin=25mm}
@@ -29,32 +29,32 @@
 \usepackage{kladde}
 \usepackage{hyperref}
 
-\ifMarkTwoTeXNumbered % --numbered
+\ifKladdeNumbered % --numbered
   \setcounter{secnumdepth}{3}
 \else
   \setcounter{secnumdepth}{0}
 \fi
-\ifMarkTwoTeXNoFooter % --no-footer, auch auf der Titelseite
+\ifKladdeNoFooter % --no-footer, auch auf der Titelseite
   \pagestyle{empty}
 \fi
-\title{\MarkTwoTeXTitle}% --title
-\author{\MarkTwoTeXAuthor}% --author
-\date{\MarkTwoTeXDate}% --date, standardmäßig leer
+\title{\KladdeTitle}% --title
+\author{\KladdeAuthor}% --author
+\date{\KladdeDate}% --date, standardmäßig leer
 
 \begin{document}
-\ifMarkTwoTeXHasTitle
+\ifKladdeHasTitle
   \maketitle
-  \ifMarkTwoTeXNoFooter\thispagestyle{empty}\fi
+  \ifKladdeNoFooter\thispagestyle{empty}\fi
 \fi
-\ifMarkTwoTeXTOC % --toc
+\ifKladdeTOC % --toc
   \tableofcontents
 \fi
 % Mit --format handout ändern sich Überschriften und Vorlesungsblöcke.
-% --instructor (auch --dozent) aktiviert Blöcke mit ::: instructor.
+% --instructor aktiviert Blöcke mit ::: instructor.
 % Ihre Lösung erscheint im Text und im Handout.
 % Hier fügt die CLI das bereits umgewandelte Markdown ein.
-\MarkTwoTeXContent
-\ifdefined\MarkTwoTeXHasCitations% nur, wenn das Dokument zitiert
+\KladdeContent
+\ifdefined\KladdeHasCitations% nur, wenn das Dokument zitiert
   \printbibliography
 \fi
 \end{document}

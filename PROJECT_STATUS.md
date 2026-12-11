@@ -59,8 +59,8 @@ erhalten.
   eine Standarddatei: Das Literaturverzeichnis erscheint nur, wenn das
   Dokument zitiert; `--citation-style` wählt den biblatex-Stil,
   `--no-bibliography` ignoriert die Standarddatei. Eigene Templates nutzen
-  `\ifMarkTwoTeXHasBibliography` (eine `.bib` ist angegeben),
-  `\MarkTwoTeXBibliographySetup` und `\MarkTwoTeXHasCitations` (das Dokument
+  `\ifKladdeHasBibliography` (eine `.bib` ist angegeben),
+  `\KladdeBibliographySetup` und `\KladdeHasCitations` (das Dokument
   zitiert).
 - Ein Kopfblock am Anfang der Markdown-Datei (Pandoc-Stil, kleine
   YAML-Teilmenge in `src/kladde/front_matter.tl`) setzt Titel, Autor, Datum,
@@ -81,7 +81,7 @@ erhalten.
   PDF parallel gebaut (eigene Kindprozesse mit `--variant`), nicht passende
   Einstellungen entfallen dort. Watch beobachtet alle, Ctrl-C beendet alle.
 - Formate `text`, `handout` und `slides` (Beamer) aus derselben Quelle,
-  jeweils auch als Dozentenausgabe (`--instructor`/`--dozent`). Dazu
+  jeweils auch als Dozentenausgabe (`--instructor`). Dazu
   Speaker-Notes, Schreibrand, `--slide-level`, `--h1 section|frame|hide|outline`.
 - Eigene vollständige LaTeX-Templates können CLI-Optionen auswerten;
   Beispiele liegen in `examples/cli/`.

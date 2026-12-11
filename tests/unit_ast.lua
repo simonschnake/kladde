@@ -15,7 +15,7 @@ return function(luaunit)
 	function test_html_comments_terminate_before_following_tex()
 		luaunit.assertEquals(helpers.transform("# Title<!-- note -->"), "\\section{Title% note \n}")
 		luaunit.assertEquals(helpers.transform("Before<!-- unfinished\nTODO"), "Before% unfinished\n%TODO\n")
-		luaunit.assertEquals(helpers.transform("<!-- MARKTWOTEXCOMMENT1END -->"), "% MARKTWOTEXCOMMENT1END \n")
+		luaunit.assertEquals(helpers.transform("<!-- KLADDECOMMENT1END -->"), "% KLADDECOMMENT1END \n")
 	end
 
 	function test_ast_nested_quote_table_propagates_warnings()

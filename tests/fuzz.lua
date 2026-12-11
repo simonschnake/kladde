@@ -33,7 +33,7 @@ local VARIANTS = {
 	{ name = "instructor", config = { audience = "instructor" } },
 	{ name = "handout", config = { profile = "handout" } },
 	{ name = "slides", config = { profile = "slides" } },
-	{ name = "slides-dozent-h1-frame", config = { profile = "slides", slide_audience = "dozent", h1 = "frame" } },
+	{ name = "slides-instructor-h1-frame", config = { profile = "slides", audience = "instructor", h1 = "frame" } },
 	{ name = "slides-h1-hide-level-1", config = { profile = "slides", h1 = "hide", slide_level = 1 } },
 }
 
@@ -407,7 +407,7 @@ local function check(source, variant, damaged)
 	if not written_ok then return "write error: " .. tostring(tex) end
 	local again_ok, again = pcall(write, ast, config)
 	if not again_ok or again ~= tex then return "writing the same AST twice differs" end
-	if tex:find("MARKTWOTEX", 1, true) or tex:find("[\30\31]") then
+	if tex:find("KLADDECOMMENT", 1, true) or tex:find("[\30\31]") then
 		return "placeholder token left in output"
 	end
 	local braces = not damaged and input_balanced(source) and brace_balance(tex)

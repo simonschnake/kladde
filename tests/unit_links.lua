@@ -112,7 +112,7 @@ return function(unit)
 	end
 
 	function test_links_token_collision_and_guard_only_when_needed()
-		unit.assertEquals(helpers.transform('MARKTWOTEXLINK1END [x](url)'), guard .. 'MARKTWOTEXLINK1END \\href{\\detokenize{url}}{x}')
+		unit.assertEquals(helpers.transform('KLADDECOMMENT1END [x](url)'), guard .. 'KLADDECOMMENT1END \\href{\\detokenize{url}}{x}')
 		unit.assertEquals(helpers.transform('**ordinary**'), '\\textbf{ordinary}')
 	end
 end

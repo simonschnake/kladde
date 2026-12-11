@@ -36,7 +36,7 @@ local type Lint = record
 	format: function(diagnostic: LintDiagnostic, path: string): string
 end
 
-local VERSION = "0.3.0"
+local VERSION = "0.4.0"
 
 -- LuaTeX additions to the Lua standard library.
 local record TexOs
@@ -58,12 +58,12 @@ global kpse: Kpse
 
 local SLIDE_FOOTER = [[\setbeamertemplate{footline}{%
   \leavevmode\hbox to \paperwidth{\hskip10mm\sffamily\scriptsize
-    \MarkTwoTeXFooter\hfil\insertframenumber\hskip10mm}\vskip3mm}
+    \KladdeFooter\hfil\insertframenumber\hskip10mm}\vskip3mm}
 ]]
 
 -- Loaded by the generated content file inside the LuaLaTeX run. It converts
 -- the source with the same settings the CLI passes and inputs the result.
--- \MarkTwoTeXHasCitations tells the end of the document whether to print the
+-- \KladdeHasCitations tells the end of the document whether to print the
 -- bibliography: Kladde's \cite and \parencite or any raw biblatex command.
 local CONTENT_LOADER = [[
 local settings = dofile("kladde-settings.lua")
@@ -91,14 +91,14 @@ local file = io.open(output, "rb")
 local fragment = file and file:read("a") or ""
 if file then file:close() end
 if fragment:find("\\%a*cite%a*%*?%s*[%[{]") then
-  tex.sprint("\\gdef\\MarkTwoTeXHasCitations{}")
+  tex.sprint("\\gdef\\KladdeHasCitations{}")
 end
 tex.sprint("\\input{" .. output:gsub("\\", "/") .. "}")
 ]]
 
 -- The end of a built-in document prints the bibliography only after a citation.
-local PRINT_BIBLIOGRAPHY = "\\ifdefined\\MarkTwoTeXHasCitations\\printbibliography\\fi"
-local PRINT_SLIDE_BIBLIOGRAPHY = "\\ifdefined\\MarkTwoTeXHasCitations{\\setbeamertemplate{frametitle continuation}{}"
+local PRINT_BIBLIOGRAPHY = "\\ifdefined\\KladdeHasCitations\\printbibliography\\fi"
+local PRINT_SLIDE_BIBLIOGRAPHY = "\\ifdefined\\KladdeHasCitations{\\setbeamertemplate{frametitle continuation}{}"
 	.. "\\begin{frame}[t,allowframebreaks]{\\refname}\\printbibliography[heading=none]\\end{frame}}\\fi"
 
 local record Options
@@ -435,7 +435,7 @@ local function parse_arguments(arguments: {string}): Options
 		["--bibliography"] = "bibliography",
 	}
 	local flags: {string: string} = {
-		["--instructor"] = "instructor", ["--dozent"] = "instructor", ["--watch"] = "watch",
+		["--instructor"] = "instructor", ["--watch"] = "watch",
 		["-v"] = "verbose", ["--verbose"] = "verbose", ["--clean"] = "clean", ["--clean-all"] = "clean_all",
 		["--toc"] = "toc", ["--numbered"] = "numbered", ["--writing-margin"] = "writing_margin",
 		["--no-footer"] = "no_footer", ["--speaker-notes"] = "speaker_notes",
@@ -554,7 +554,7 @@ local function validate(options: Options)
 		options.output = absolute(options.output)
 	else
 		local suffix = options.format == "text" and "" or "-" .. options.format
-		if options.instructor then suffix = suffix .. "-dozent" end
+		if options.instructor then suffix = suffix .. "-instructor" end
 		if options.speaker_notes then suffix = suffix .. "-speaker-notes" end
 		options.output = source:gsub("%.[^./]+$", "") .. suffix .. ".pdf"
 	end
@@ -1363,7 +1363,7 @@ local function stage_builtin(build: string, options: Options, root: string, reso
 end
 
 -- The template becomes document.tex through a symlink; kladde-template.tex
--- carries the CLI settings as \MarkTwoTeX... macros and \ifMarkTwoTeX... switches.
+-- carries the CLI settings as \Kladde... macros and \ifKladde... switches.
 local function stage_custom(build: string, options: Options, resources: {string})
 	local image_name = ""
 	for _, extension in ipairs({ "png", "jpg", "jpeg", "pdf" }) do
@@ -1383,21 +1383,20 @@ local function stage_custom(build: string, options: Options, resources: {string}
 	}
 	local switches: {{string | boolean}} = {
 		{ "HasTitle", options.title ~= nil }, { "HasTitleImage", image_name ~= "" },
-		{ "Dozent", options.instructor or false }, { "SpeakerNotes", options.speaker_notes or false },
+		{ "Instructor", options.instructor or false }, { "SpeakerNotes", options.speaker_notes or false },
 		{ "NoFooter", options.no_footer or false }, { "WritingMargin", options.writing_margin or false },
 		{ "Numbered", options.numbered or false }, { "TOC", options.toc or false },
 		{ "HasBibliography", #resources > 0 },
 	}
 	local lines: {string} = {}
 	for _, entry in ipairs(values) do
-		lines[#lines + 1] = ("\\newcommand{\\MarkTwoTeX%s}{%s}"):format(entry[1], entry[2])
+		lines[#lines + 1] = ("\\newcommand{\\Kladde%s}{%s}"):format(entry[1], entry[2])
 	end
 	for _, entry in ipairs(switches) do
 		local name = entry[1] as string
-		lines[#lines + 1] = "\\newif\\ifMarkTwoTeX" .. name
-		if entry[2] then lines[#lines + 1] = "\\MarkTwoTeX" .. name .. "true" end
+		lines[#lines + 1] = "\\newif\\ifKladde" .. name
+		if entry[2] then lines[#lines + 1] = "\\Kladde" .. name .. "true" end
 	end
-	lines[#lines + 1] = "\\newcommand{\\MarkTwoTeXHideDozent}{}"
 	update_file(build .. "/kladde-template.tex", table.concat(lines, "\n") .. "\n")
 	link_file(options.custom_template, build .. "/document.tex")
 	remove_file(build .. "/common.tex")

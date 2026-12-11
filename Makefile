@@ -2,8 +2,8 @@
 
 LUA ?= lua
 PACKAGE ?= kladde
-VERSION ?= 0.3.0
-REVISION ?= 3
+VERSION ?= 0.4.0
+REVISION ?= 4
 DIST_DIR ?= dist
 DIST_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)
 DIST_ARCHIVE := $(DIST_DIR)/$(PACKAGE).tar.xz
@@ -155,7 +155,7 @@ latex-smoke:
 
 latex-lecture: lecture-handout lecture-slides lecture-blocks
 	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error annotations.tex
-	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error -jobname=annotations-dozent '\def\LectureDozent{}\input{annotations.tex}'
+	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error -jobname=annotations-instructor '\def\LectureInstructor{}\input{annotations.tex}'
 	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error -jobname=annotations-handout '\def\LectureHandout{}\input{annotations.tex}'
 	cd tests/lecture && sh check-pdfs.sh
 
@@ -203,7 +203,7 @@ dist: teal-check
 overleaf-zip: $(OVERLEAF_ARCHIVE)
 
 
-$(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex) README.md LICENSE
+$(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex) README.md CHANGELOG.md LICENSE
 	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde"
 	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde"
 	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde"
@@ -211,7 +211,7 @@ $(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex
 	@cp kladde.sty "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
 	@cp kladde.lua kladde-cli.lua "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde/"
 	@cp templates/*.tex "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
-	@cp README.md LICENSE "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde/"
+	@cp README.md CHANGELOG.md LICENSE "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde/"
 	@{ \
 		echo "name $(PACKAGE)"; \
 		echo "category Package"; \

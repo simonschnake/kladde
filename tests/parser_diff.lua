@@ -91,7 +91,7 @@ local VARIANTS = {
 	{ name = "instructor", config = { audience = "instructor" } },
 	{ name = "handout", config = { profile = "handout" } },
 	{ name = "slides", config = { profile = "slides" } },
-	{ name = "slides-dozent-h1-frame", config = { profile = "slides", slide_audience = "dozent", h1 = "frame" } },
+	{ name = "slides-instructor-h1-frame", config = { profile = "slides", audience = "instructor", h1 = "frame" } },
 	{ name = "slides-h1-hide-level-1", config = { profile = "slides", h1 = "hide", slide_level = 1 } },
 }
 

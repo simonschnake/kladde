@@ -61,16 +61,6 @@ local function resolve_config(cfg?: ConfigOverrides): Config, string
         return nil, "slide-level requires a handout or slides profile"
     end
 
-    if config.slide_audience ~= nil then
-        if config.profile ~= "slides" then
-            return nil, "slide-audience requires the slides profile"
-        end
-        if config.slide_audience ~= "regular" and config.slide_audience ~= "dozent" then
-            return nil, "slide-audience must be regular or dozent"
-        end
-        if config.slide_audience == "regular" then config.slide_audience = nil end
-    end
-
     if config.h1 ~= nil then
         if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
         if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
@@ -104,9 +94,9 @@ function core.get_output_path(input_path: string, cfg?: ConfigOverrides): string
     local config, err = resolve_config(cfg)
     if not config then return nil, err end
     local path = fu.get_output_filename(input_path, config.save_dir)
-    local variant = config.audience == "instructor" or config.slide_audience == "dozent"
+    local variant = config.audience == "instructor"
     local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
-    if variant then suffix = suffix .. "-dozent" end
+    if variant then suffix = suffix .. "-instructor" end
     if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
     if config.code then suffix = suffix .. "-" .. config.code end
     if config.subtitles then suffix = suffix .. "-subtitles" end

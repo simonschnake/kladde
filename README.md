@@ -17,7 +17,7 @@ Until December 2026 the project was called Mark2TeX. A *Kladde* is the notebook 
 
 ## Compatibility and scope
 
-I am currently the only user, so my day-to-day work shapes what gets built. There is no fixed roadmap. Other people's use cases could change the direction. I want to keep writing new LaTeX projects with Markdown chapters, so direct integration remains a core use case. My thesis is a concrete compatibility benchmark for the package. Lecture profiles and slide layout options are opt-in.
+My day-to-day work shapes what gets built, and the NAK lecture boilerplate uses Kladde for slides in Markdown, so colleagues use it there too. There is no fixed roadmap. Other people's use cases could change the direction. Until 1.0, versions may still drop or rename options and template macros. I want to keep writing new LaTeX projects with Markdown chapters, so direct integration remains a core use case. My thesis is a concrete compatibility benchmark for the package. Lecture profiles and slide layout options are opt-in.
 
 I use Kladde daily and maintain automated parser, LaTeX, and CLI tests. Security has received less attention. Source files can contain executable TeX, and custom templates are complete LaTeX documents compiled with LuaLaTeX. I use this workflow for trusted inputs. Compiling a stranger's document calls for an isolated environment with restricted file access.
 
@@ -205,9 +205,9 @@ or run it with `texlua`.
 ```sh
 kladde notes.md                                                      # notes.pdf
 kladde lecture.md --format handout --writing-margin                    # lecture-handout.pdf
-kladde lecture.md --format handout --instructor                        # lecture-handout-dozent.pdf
+kladde lecture.md --format handout --instructor                        # lecture-handout-instructor.pdf
 kladde lecture.md --format slides                                      # lecture-slides.pdf
-kladde lecture.md --format slides --dozent                             # lecture-slides-dozent.pdf
+kladde lecture.md --format slides --instructor                         # lecture-slides-instructor.pdf
 kladde lecture.md --format slides --speaker-notes                      # lecture-slides-speaker-notes.pdf
 ```
 
@@ -217,9 +217,8 @@ paths are resolved from the Markdown file's directory. Use `--title`,
 With the built-in template, text and handout builds support
 `--paper a4|letter`, `--toc`, and `--numbered`. Handouts and slides accept
 `--slide-level` (default 2). Slides also accept `--h1 section|frame|hide|outline`
-and `--speaker-notes`. Use `--instructor` or its alias `--dozent` in any
-format to select the instructor edition and add `-dozent` to the default
-filename.
+and `--speaker-notes`. Use `--instructor` in any format to select the
+instructor edition and add `-instructor` to the default filename.
 
 Kladde converts Markdown citations into LaTeX citation commands. To resolve
 them, pass a `.bib` file; the CLI then loads biblatex, runs Biber, and prints
@@ -364,9 +363,9 @@ toc: true
 ```
 
 ```sh
-kladde lecture5.md   # lecture5-handout.pdf, lecture5-handout-dozent.pdf,
-                       # lecture5-slides.pdf, lecture5-slides-dozent.pdf
-kladde lecture5.md --format slides --instructor   # just lecture5-slides-dozent.pdf
+kladde lecture5.md   # lecture5-handout.pdf, lecture5-handout-instructor.pdf,
+                       # lecture5-slides.pdf, lecture5-slides-instructor.pdf
+kladde lecture5.md --format slides --instructor   # just lecture5-slides-instructor.pdf
 ```
 
 `--instructor` is short for `--audience instructor`. Settings that do not
@@ -400,56 +399,55 @@ kladde examples/cli/beispiel.md --template examples/cli/vorlesung.tex --format s
 
 ```sh
 kladde lecture.md --format slides --template path/to/lecture.tex \
-  --title "Lecture 5" --title-image images/cover.png --dozent --speaker-notes
+  --title "Lecture 5" --title-image images/cover.png --instructor --speaker-notes
 ```
 
 The UTF-8 `.tex` template supplies the document class, preamble, fonts, theme,
 and body. Paths passed to `--template` and `--title-image` are relative to
 the working directory. Title images can be PNG, JPEG, or PDF.
 Load the generated `kladde-template.tex` before using the interface. Insert
-the converted Markdown with `\MarkTwoTeXContent` inside the document body.
+the converted Markdown with `\KladdeContent` inside the document body.
 
 ```latex
 \documentclass[aspectratio=169]{beamer}
 \input{kladde-template.tex}
 \usepackage{kladde}
 \providecommand{\SlideFooter}[1]{}
-\MarkTwoTeXHideDozent
-\ifMarkTwoTeXSpeakerNotes
+\ifKladdeSpeakerNotes
   \setbeameroption{show notes on second screen=right}
 \fi
-\title{\MarkTwoTeXTitle}
-\author{\MarkTwoTeXAuthor}
-\date{\MarkTwoTeXDate}
-\ifMarkTwoTeXHasTitleImage
-  \titlegraphic{\includegraphics[height=1.5cm]{\MarkTwoTeXTitleImage}}
+\title{\KladdeTitle}
+\author{\KladdeAuthor}
+\date{\KladdeDate}
+\ifKladdeHasTitleImage
+  \titlegraphic{\includegraphics[height=1.5cm]{\KladdeTitleImage}}
 \fi
 \begin{document}
-\ifMarkTwoTeXHasTitle
+\ifKladdeHasTitle
   \begin{frame}\titlepage\end{frame}
 \fi
-\MarkTwoTeXContent
+\KladdeContent
 \end{document}
 ```
 
-- `\MarkTwoTeXTitle`, `\MarkTwoTeXAuthor`, and `\MarkTwoTeXDate` contain escaped text.
-  `\ifMarkTwoTeXHasTitle` indicates whether `--title` was supplied.
-- `\MarkTwoTeXFormat`, `\MarkTwoTeXSlideLevel`, `\MarkTwoTeXLanguage`,
-  `\MarkTwoTeXPaper`, and `\MarkTwoTeXFontSize` expose the CLI settings.
+- `\KladdeTitle`, `\KladdeAuthor`, and `\KladdeDate` contain escaped text.
+  `\ifKladdeHasTitle` indicates whether `--title` was supplied.
+- `\KladdeFormat`, `\KladdeSlideLevel`, `\KladdeLanguage`,
+  `\KladdePaper`, and `\KladdeFontSize` expose the CLI settings.
   Font size is empty by default. Load the template data before
   `\documentclass` if the class options depend on these settings.
-- `\ifMarkTwoTeXDozent`, `\ifMarkTwoTeXSpeakerNotes`, `\ifMarkTwoTeXNoFooter`,
-  `\ifMarkTwoTeXWritingMargin`, `\ifMarkTwoTeXNumbered`, and `\ifMarkTwoTeXTOC`
+- `\ifKladdeInstructor`, `\ifKladdeSpeakerNotes`, `\ifKladdeNoFooter`,
+  `\ifKladdeWritingMargin`, `\ifKladdeNumbered`, and `\ifKladdeTOC`
   let the template apply those presentation choices.
-- `\ifMarkTwoTeXHasTitleImage` indicates whether `--title-image` supplied an
-  image. Pass `\MarkTwoTeXTitleImage` to the template's image command.
-- `\ifMarkTwoTeXHasBibliography` is true when at least one `.bib` file is
-  configured. `\MarkTwoTeXBibliographySetup` then loads csquotes and biblatex
+- `\ifKladdeHasTitleImage` indicates whether `--title-image` supplied an
+  image. Pass `\KladdeTitleImage` to the template's image command.
+- `\ifKladdeHasBibliography` is true when at least one `.bib` file is
+  configured. `\KladdeBibliographySetup` then loads csquotes and biblatex
   with `--citation-style` and adds the `.bib` files; call it in the preamble
-  after babel. `\MarkTwoTeXCitationStyle` holds the style name.
-  `\MarkTwoTeXContent` defines `\MarkTwoTeXHasCitations` when the document
+  after babel. `\KladdeCitationStyle` holds the style name.
+  `\KladdeContent` defines `\KladdeHasCitations` when the document
   cites something, so wrap `\printbibliography` in
-  `\ifdefined\MarkTwoTeXHasCitations … \fi` after the content.
+  `\ifdefined\KladdeHasCitations … \fi` after the content.
 
 The template applies layout flags itself. If the Markdown uses raw TeX
 environments such as `Lernblock`, define them in the template.
@@ -766,7 +764,7 @@ Footers and speaker notes belong to a slide and stay at the top level; in a
 lecture profile, a `footer` or `notes` block inside a list or quote stops
 conversion.
 
-Use `--instructor` or `--dozent` in the CLI. Direct Lua calls and package
+Use `--instructor` in the CLI. Direct Lua calls and package
 options use `audience=instructor`. The default is `audience=student`.
 
 Use `--h1 section|frame|hide|outline` to control top-level headings on slides.

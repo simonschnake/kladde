@@ -12,7 +12,7 @@ local record comments
 end
 
 function comments.protect(source: string): string, {CommentToken}, string
-	local prefix = "MARKTWOTEXCOMMENT"
+	local prefix = "KLADDECOMMENT"
 	while source:find(prefix, 1, true) do
 		prefix = prefix .. "X"
 	end
@@ -86,15 +86,20 @@ function comments.line_numbers(source: string, protected: string, tokens: {Comme
 	return numbers
 end
 
+-- text without its comment placeholders.
+function comments.strip(text: string): string
+	return (text:gsub("KLADDECOMMENTX*%d+END", ""))
+end
+
 -- Whether text is blank once its comment placeholders are left out.
 function comments.blank(text: string): boolean
-	return not text:gsub("MARKTWOTEXCOMMENTX*%d+END", ""):find("%S")
+	return not comments.strip(text):find("%S")
 end
 
 -- Whether a line of protected source starts with a comment placeholder.
 -- Such a line starts a block, as an HTML comment does in CommonMark.
 function comments.starts_line(line: string): boolean
-	return line:match("^[ \t]*MARKTWOTEXCOMMENTX*%d+END") ~= nil
+	return line:match("^[ \t]*KLADDECOMMENTX*%d+END") ~= nil
 end
 
 function comments.restore(output: string, tokens?: {CommentToken}): string

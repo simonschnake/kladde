@@ -17,12 +17,12 @@ grep -Eq '^INPUT (\./)?blocks\.md$' blocks.fls
 if grep -Eq '^INPUT (\./)?excluded\.md$' blocks.fls; then exit 1; fi
 pdftotext annotations.pdf - | grep -Fq 'Skriptabschnitt 5'
 if pdftotext annotations.pdf - | grep -Eq 'Wandreibung|Rohr einzeichnen'; then exit 1; fi
-pdftotext -f 1 -l 1 annotations-dozent.pdf - | grep -Fq 'Wandreibung'
-if pdftotext -f 1 -l 1 annotations-dozent.pdf - | grep -Fq 'Rohr einzeichnen'; then exit 1; fi
+pdftotext -f 1 -l 1 annotations-instructor.pdf - | grep -Fq 'Wandreibung'
+if pdftotext -f 1 -l 1 annotations-instructor.pdf - | grep -Fq 'Rohr einzeichnen'; then exit 1; fi
 for text in 'Rohr einzeichnen' 'Dann Kräfte benennen, siehe Skript' 'Reibung' 'Tafelbild' 'Lösung nennen'; do
-    pdftotext -f 2 -l 2 annotations-dozent.pdf - | grep -Fq "$text"
+    pdftotext -f 2 -l 2 annotations-instructor.pdf - | grep -Fq "$text"
 done
-if pdftotext annotations-dozent.pdf - | grep -Fq 'textbackslash'; then exit 1; fi
+if pdftotext annotations-instructor.pdf - | grep -Fq 'textbackslash'; then exit 1; fi
 for text in 'Skriptabschnitt 5' 'Wandreibung' 'Vortragsnotiz' 'Rohr einzeichnen' 'Tafelbild'; do
     pdftotext annotations-handout.pdf - | grep -Fq "$text"
 done

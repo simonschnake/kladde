@@ -127,8 +127,9 @@ end
 -- Estimate displayed text from inline nodes, excluding Markdown formatting.
 -- TeX commands/math are deliberately conservative: their source length is only
 -- an approximation of their typeset width. Footnotes in a cell count as well.
+-- A comment shows nothing, so its placeholder counts for nothing.
 local function text_length(text: string): integer
-	local _, count = text:gsub("[^\128-\191]", "")
+	local _, count = comments.strip(text):gsub("[^\128-\191]", "")
 	return count
 end
 

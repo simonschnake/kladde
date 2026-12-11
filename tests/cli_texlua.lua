@@ -206,7 +206,7 @@ end)
 test("builds slides into their own file", function()
 	local code, out = kladde("notes.md --format slides --instructor")
 	assert(code == 0, out)
-	assert(pdf_text(work .. "/notes-slides-dozent.pdf"):find("Second version", 1, true))
+	assert(pdf_text(work .. "/notes-slides-instructor.pdf"):find("Second version", 1, true))
 end)
 
 test("keeps the previous PDF when LaTeX fails", function()
@@ -338,7 +338,7 @@ test("rejects invalid arguments", function()
 		"notes.md --template layout.tex --title-image layout.tex", "notes.md --language 'en gb'",
 		"notes.md --citation-style 'a b'", "notes.md --bibliography missing.bib", "notes.md --bibliography notes.md",
 		"notes.md --bibliography refs.bib --no-bibliography", "notes.md --log-file notes.txt",
-		"notes.md --unknown", "notes.md other.md", "--hook-unknown", "notes.md --png first",
+		"notes.md --unknown", "notes.md --dozent", "notes.md other.md", "--hook-unknown", "notes.md --png first",
 		"notes.md --png line:x", "notes.md --png 1 --watch",
 	}) do
 		local code, out = kladde(arguments)
@@ -586,9 +586,9 @@ test("builds every format and audience variant", function()
 	for _, case in ipairs({
 		{ "", "" },
 		{ "-handout", "--format handout --paper letter --writing-margin --toc" },
-		{ "-handout-dozent", "--format handout --instructor" },
+		{ "-handout-instructor", "--format handout --instructor" },
 		{ "-slides", "--format slides --h1 hide" },
-		{ "-slides-dozent", "--format slides --dozent" },
+		{ "-slides-instructor", "--format slides --instructor" },
 		{ "-slides-speaker-notes", "--format slides --speaker-notes" },
 	}) do
 		local suffix = case[1]
@@ -599,7 +599,7 @@ test("builds every format and audience variant", function()
 		local function has(phrase) return text:find(phrase, 1, true) ~= nil end
 		local function check(condition, what) assert(condition, ("%s: %s\n%s"):format(suffix, what, text)) end
 		local slides = suffix:find("^%-slides") ~= nil
-		local instructor = suffix:find("%-dozent$") ~= nil
+		local instructor = suffix:find("%-instructor$") ~= nil
 		check(has("Calibration & results") and has("Worked Example"), "title or learning block missing")
 		check(has("Instrument reference"), "footnote missing")
 		local without_nested = (text:gsub("InstructorScriptVariant", ""))
@@ -622,7 +622,7 @@ group("layout")
 test("builds slide variants with their own file names", function()
 	local code, out = lecture_build("--format slides --instructor --speaker-notes --title Slides")
 	assert(code == 0, out)
-	local output = lecture_dir .. "/lecture-slides-dozent-speaker-notes.pdf"
+	local output = lecture_dir .. "/lecture-slides-instructor-speaker-notes.pdf"
 	local text = pdf_text(output)
 	assert(text:find("InstructorOnly", 1, true) and text:find("PresenterOnly", 1, true), text)
 	assert(text:find("SlidesVariant", 1, true) and not text:find("StudentVariant", 1, true), text)
@@ -776,22 +776,21 @@ local LAYOUT = [[
 \input{kladde-template.tex}
 \input{header.tex}
 \usepackage{kladde}
-\MarkTwoTeXBibliographySetup
-\MarkTwoTeXHideDozent
-\ifMarkTwoTeXSpeakerNotes
+\KladdeBibliographySetup
+\ifKladdeSpeakerNotes
   \setbeameroption{show notes on second screen=right}
 \fi
 \NewDocumentEnvironment{Lernblock}{s m +b}{\begin{frame}{#2}#3\end{frame}}{}
 \begin{document}
 \begin{frame}{\CustomHeader}
-  \MarkTwoTeXTitle\par
-  Format \MarkTwoTeXFormat, level \MarkTwoTeXSlideLevel
-  \ifMarkTwoTeXHasTitleImage
-    \includegraphics[width=8mm]{\MarkTwoTeXTitleImage}
+  \KladdeTitle\par
+  Format \KladdeFormat, level \KladdeSlideLevel
+  \ifKladdeHasTitleImage
+    \includegraphics[width=8mm]{\KladdeTitleImage}
   \fi
 \end{frame}
-\MarkTwoTeXContent
-\ifMarkTwoTeXHasBibliography
+\KladdeContent
+\ifKladdeHasBibliography
   \begin{frame}{Sources}\printbibliography\end{frame}
 \fi
 \end{document}
@@ -1240,7 +1239,7 @@ For everyone.
 Instructor only.
 :::
 ]]
-local VARIANTS = { "-handout", "-handout-dozent", "-slides", "-slides-dozent" }
+local VARIANTS = { "-handout", "-handout-instructor", "-slides", "-slides-instructor" }
 
 test("builds every combination of formats and audiences", function()
 	write(course, COURSE)
@@ -1249,7 +1248,7 @@ test("builds every combination of formats and audiences", function()
 	for _, suffix in ipairs(VARIANTS) do
 		local text = pdf_text(course_dir .. "/course" .. suffix .. ".pdf")
 		assert(text:find("For everyone", 1, true), suffix .. ":\n" .. text)
-		assert((text:find("Instructor only", 1, true) ~= nil) == (suffix:find("dozent") ~= nil), suffix .. ":\n" .. text)
+		assert((text:find("Instructor only", 1, true) ~= nil) == (suffix:find("instructor") ~= nil), suffix .. ":\n" .. text)
 		-- toc applies to the handouts, and is left out of the slides.
 		assert((text:find("Contents", 1, true) ~= nil) == (suffix:find("handout") ~= nil), suffix .. ":\n" .. text)
 		assert(out:find(course_dir .. "/course" .. suffix .. ".pdf", 1, true), out)
@@ -1263,7 +1262,7 @@ test("takes formats and audiences from the command line", function()
 	assert(exists(course_dir .. "/course.pdf") and out:find("(text, student)", 1, true), out)
 	code, out = kladde(quote(course) .. " --language english --format text,handout --instructor")
 	assert(code == 0 and out:find("(handout, instructor)", 1, true), out)
-	assert(pdf_text(course_dir .. "/course-dozent.pdf"):find("Instructor only", 1, true))
+	assert(pdf_text(course_dir .. "/course-instructor.pdf"):find("Instructor only", 1, true))
 	-- One format and audience is a single build, with its strict checks.
 	code, out = kladde(quote(course) .. " --format slides --audience student --toc")
 	assert(code == 2 and out:find("apply to text and handout", 1, true), out)
@@ -1343,8 +1342,8 @@ write(house .. "/article.tex", [[
 \input{house-header.tex}
 \usepackage{kladde}
 \begin{document}
-\HouseMark: \MarkTwoTeXTitle\ by \MarkTwoTeXAuthor.
-\MarkTwoTeXContent
+\HouseMark: \KladdeTitle\ by \KladdeAuthor.
+\KladdeContent
 \end{document}
 ]])
 write(house .. "/template.yaml", table.concat({
@@ -1411,8 +1410,8 @@ test("extends another standard template", function()
 	local wide = templates .. "/wide"
 	assert(lfs.mkdir(wide))
 	write(wide .. "/article.tex", "\\documentclass{article}\n\\input{kladde-template.tex}\n\\input{house-header.tex}\n"
-		.. "\\usepackage{kladde}\n\\begin{document}\nWide layout with \\HouseMark: \\MarkTwoTeXTitle\\ by \\MarkTwoTeXAuthor.\n"
-		.. "\\MarkTwoTeXContent\n\\end{document}\n")
+		.. "\\usepackage{kladde}\n\\begin{document}\nWide layout with \\HouseMark: \\KladdeTitle\\ by \\KladdeAuthor.\n"
+		.. "\\KladdeContent\n\\end{document}\n")
 	write(wide .. "/template.yaml", "extends: house\ntext: article.tex\n")
 	write(work .. "/wide.md", "Wide text.\n")
 	local code, out = templated("wide.md --template wide")

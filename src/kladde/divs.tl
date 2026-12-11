@@ -145,7 +145,7 @@ function divs.select(
 ): {RawBlock}
 	local slides = config and config.profile == "slides"
 	local lecture = slides or (config and config.profile == "handout")
-	local instructor = config and (config.audience == "instructor" or config.slide_audience == "dozent")
+	local instructor = config and config.audience == "instructor"
 	local enabled: {string: boolean} = { slides = slides == true, script = not slides,
 		instructor = instructor == true, student = not instructor }
 	local output: {RawBlock} = {}

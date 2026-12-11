@@ -1,4 +1,4 @@
--- Kladde 0.3.0: Markdown-like fragments for LuaLaTeX.
+-- Kladde 0.4.0: Markdown-like fragments for LuaLaTeX.
 -- Generated from src/kladde/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
@@ -222,7 +222,7 @@ local comments = {}
 
 
 function comments.protect(source)
-   local prefix = "MARKTWOTEXCOMMENT"
+   local prefix = "KLADDECOMMENT"
    while source:find(prefix, 1, true) do
       prefix = prefix .. "X"
    end
@@ -297,14 +297,19 @@ function comments.line_numbers(source, protected, tokens)
 end
 
 
+function comments.strip(text)
+   return (text:gsub("KLADDECOMMENTX*%d+END", ""))
+end
+
+
 function comments.blank(text)
-   return not text:gsub("MARKTWOTEXCOMMENTX*%d+END", ""):find("%S")
+   return not comments.strip(text):find("%S")
 end
 
 
 
 function comments.starts_line(line)
-   return line:match("^[ \t]*MARKTWOTEXCOMMENTX*%d+END") ~= nil
+   return line:match("^[ \t]*KLADDECOMMENTX*%d+END") ~= nil
 end
 
 function comments.restore(output, tokens)
@@ -411,16 +416,6 @@ local function resolve_config(cfg)
       return nil, "slide-level requires a handout or slides profile"
    end
 
-   if config.slide_audience ~= nil then
-      if config.profile ~= "slides" then
-         return nil, "slide-audience requires the slides profile"
-      end
-      if config.slide_audience ~= "regular" and config.slide_audience ~= "dozent" then
-         return nil, "slide-audience must be regular or dozent"
-      end
-      if config.slide_audience == "regular" then config.slide_audience = nil end
-   end
-
    if config.h1 ~= nil then
       if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
       if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
@@ -454,9 +449,9 @@ function core.get_output_path(input_path, cfg)
    local config, err = resolve_config(cfg)
    if not config then return nil, err end
    local path = fu.get_output_filename(input_path, config.save_dir)
-   local variant = config.audience == "instructor" or config.slide_audience == "dozent"
+   local variant = config.audience == "instructor"
    local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
-   if variant then suffix = suffix .. "-dozent" end
+   if variant then suffix = suffix .. "-instructor" end
    if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
    if config.code then suffix = suffix .. "-" .. config.code end
    if config.subtitles then suffix = suffix .. "-subtitles" end
@@ -616,12 +611,6 @@ package.preload["kladde.default_config"] = function(...)
 
 
 local Config = {}
-
-
-
-
-
-
 
 
 
@@ -1041,7 +1030,7 @@ function divs.select(
 
    local slides = config and config.profile == "slides"
    local lecture = slides or (config and config.profile == "handout")
-   local instructor = config and (config.audience == "instructor" or config.slide_audience == "dozent")
+   local instructor = config and config.audience == "instructor"
    local enabled = { slides = slides == true, script = not slides,
 instructor = instructor == true, student = not instructor, }
    local output = {}
@@ -5102,8 +5091,9 @@ end
 
 
 
+
 local function text_length(text)
-   local _, count = text:gsub("[^\128-\191]", "")
+   local _, count = comments.strip(text):gsub("[^\128-\191]", "")
    return count
 end
 
