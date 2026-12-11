@@ -1376,15 +1376,15 @@ local function stage_custom(build, options, resources)
    end
    local values = {
       { "Title", latex_text(options.title or "") }, { "Author", latex_text(options.author) },
-      { "Date", latex_text(options.date) }, { "Format", options.format }, { "Paper", options.paper },
+      { "Date", latex_text(options.date) }, { "Paper", options.paper },
       { "Language", options.language }, { "FontSize", options.font_size or "" },
       { "SlideLevel", options.slide_level or "2" }, { "TitleImage", image_name },
-      { "Content", "\\input{kladde-content}" }, { "CitationStyle", options.citation_style },
+      { "Content", "\\input{kladde-content}" },
       { "BibliographySetup", #resources > 0 and bibliography_setup(options, resources) or "" },
    }
    local switches = {
       { "HasTitle", options.title ~= nil }, { "HasTitleImage", image_name ~= "" },
-      { "Instructor", options.instructor or false }, { "SpeakerNotes", options.speaker_notes or false },
+      { "SpeakerNotes", options.speaker_notes or false },
       { "NoFooter", options.no_footer or false }, { "WritingMargin", options.writing_margin or false },
       { "Numbered", options.numbered or false }, { "TOC", options.toc or false },
       { "HasBibliography", #resources > 0 },

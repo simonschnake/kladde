@@ -13,7 +13,7 @@ them must be updated; there are no aliases.
 - Template macros and switches of the CLI: `\MarkTwoTeX…` is now
   `\Kladde…` (for example `\KladdeTitle`, `\KladdeContent`,
   `\KladdeBibliographySetup`, `\KladdeHasCitations`), `\ifMarkTwoTeX…` is now
-  `\ifKladde…`, and `\ifMarkTwoTeXDozent` is now `\ifKladdeInstructor`.
+  `\ifKladde…`.
 - The instructor edition's default file name ends in `-instructor` instead of
   `-dozent` (`lecture-slides-instructor.pdf`), and so does its generated
   fragment.
@@ -24,7 +24,10 @@ them must be updated; there are no aliases.
 - The package option `slide-audience=regular|dozent` and the Lua setting
   `slide_audience`; use `audience=student|instructor`, which works in every
   profile.
-- The environment `MarkTwoTeXDozent` and the macro `\MarkTwoTeXHideDozent`.
+- The environment `MarkTwoTeXDozent`, the macro `\MarkTwoTeXHideDozent` and
+  the unused template data `\MarkTwoTeXFormat`, `\MarkTwoTeXCitationStyle`
+  and `\ifMarkTwoTeXDozent`; instructor-only content belongs in
+  `::: instructor` divs.
 
 ### Fixed
 

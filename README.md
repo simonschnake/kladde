@@ -432,11 +432,11 @@ the converted Markdown with `\KladdeContent` inside the document body.
 
 - `\KladdeTitle`, `\KladdeAuthor`, and `\KladdeDate` contain escaped text.
   `\ifKladdeHasTitle` indicates whether `--title` was supplied.
-- `\KladdeFormat`, `\KladdeSlideLevel`, `\KladdeLanguage`,
+- `\KladdeSlideLevel`, `\KladdeLanguage`,
   `\KladdePaper`, and `\KladdeFontSize` expose the CLI settings.
   Font size is empty by default. Load the template data before
   `\documentclass` if the class options depend on these settings.
-- `\ifKladdeInstructor`, `\ifKladdeSpeakerNotes`, `\ifKladdeNoFooter`,
+- `\ifKladdeSpeakerNotes`, `\ifKladdeNoFooter`,
   `\ifKladdeWritingMargin`, `\ifKladdeNumbered`, and `\ifKladdeTOC`
   let the template apply those presentation choices.
 - `\ifKladdeHasTitleImage` indicates whether `--title-image` supplied an
@@ -444,7 +444,7 @@ the converted Markdown with `\KladdeContent` inside the document body.
 - `\ifKladdeHasBibliography` is true when at least one `.bib` file is
   configured. `\KladdeBibliographySetup` then loads csquotes and biblatex
   with `--citation-style` and adds the `.bib` files; call it in the preamble
-  after babel. `\KladdeCitationStyle` holds the style name.
+  after babel.
   `\KladdeContent` defines `\KladdeHasCitations` when the document
   cites something, so wrap `\printbibliography` in
   `\ifdefined\KladdeHasCitations … \fi` after the content.

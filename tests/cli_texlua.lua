@@ -784,7 +784,7 @@ local LAYOUT = [[
 \begin{document}
 \begin{frame}{\CustomHeader}
   \KladdeTitle\par
-  Format \KladdeFormat, level \KladdeSlideLevel
+  Level \KladdeSlideLevel
   \ifKladdeHasTitleImage
     \includegraphics[width=8mm]{\KladdeTitleImage}
   \fi
@@ -810,7 +810,7 @@ test("fills a custom template", function()
 	assert(code == 0, out)
 	local text = pdf_text(custom_pdf)
 	assert(text:find("Custom layout", 1, true) and text:find("Built & supplied", 1, true), text)
-	assert(text:find("Format slides, level 2", 1, true), text)
+	assert(text:find("Level 2", 1, true), text)
 	assert(not text:find("InstructorOnly", 1, true), text)
 	assert(image_count(custom_pdf) == 2, "title image or source image missing")
 	code, out = lecture_build(custom .. " --instructor --speaker-notes")
