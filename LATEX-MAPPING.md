@@ -91,7 +91,8 @@ The fence line is the `\begin` line without `\begin`:
   `::: {.exampleblock .instructor} Note`.
 - `columns` and `column` take arguments like an environment:
   `::: columns [T]` and `:::: column {.3\linewidth}`. Without them, columns
-  are `[T,onlytextwidth]` and share the width equally.
+  are `KladdeColumns` (`[T,onlytextwidth]`) and share the width equally
+  (`\KladdeColumnWidth`, see [The look](#the-look)).
 - Environments are written in every profile; overlays only on slides.
 
 ## Spans
@@ -143,3 +144,31 @@ and is executed. To show the command as code, use two backticks:
 With `code=listings` (package option, or `code` for the converter), fenced
 code becomes `\begin{lstlisting}[language=java]`, the language taken from the
 fence. The default stays `verbatim`.
+
+## The look
+
+Kladde decides the structure; LaTeX decides the look. Where Kladde writes a
+construct that needs a look of its own, it writes a hook that `kladde.sty`
+defines. Redefine a hook in the template, after `\usepackage{kladde}`:
+
+```latex
+\renewcommand{\KladdeNoteLabel}{Vortragsnotiz:}
+\RenewDocumentEnvironment{KladdeTable}{}{\par\bigskip\centering}{\par\bigskip}
+```
+
+| Hook | Written for | Default |
+| --- | --- | --- |
+| `KladdeTable` | around a pipe table's `tabulary` and the texts of its cell footnotes | centered, `\medskipamount` before and after |
+| `\KladdeRule` | `***`, `---` | a 0.4 pt rule over the line width, `\medskipamount` around it |
+| `KladdeFigure` | around a `::: figure`'s `adjustbox` and its caption | centered |
+| `KladdeColumns` | `::: columns` on slides without arguments | `columns` with `[T,onlytextwidth]` |
+| `\KladdeColumnWidth{n}` | each of n columns without a width | equal shares of `\linewidth` minus the gaps |
+| `\KladdeAlphaItems` | after `\begin{enumerate}` of a list `a)`, `b)` | labels `a)`, `b)`, ... |
+| `\KladdeSubtitle{text}` | a heading below the slide level, in handouts and inside slides | bold paragraph after `\medskip` |
+| `\KladdeHandoutFooter{text}` | a `::: footer` in handouts | `\small` paragraph |
+| `KladdeHandoutNote` | around a `::: notes` in handouts | paragraph after the bold `\KladdeNoteLabel` |
+| `\KladdeNoteLabel` | the label of a note in handouts | `Note:` |
+| `\SlideFooter{text}` | a `::: footer` on slides | nothing; a theme shows it |
+
+The CLI's standard templates set `\KladdeNoteLabel` to `Vortragsnotiz:` for
+German.

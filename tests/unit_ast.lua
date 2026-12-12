@@ -183,7 +183,7 @@ return function(luaunit)
 		luaunit.assertEquals(pcall(parse, "::: instructor\n## Fine\n:::\n", slides), true)
 		-- A heading below the slide level is a subheading inside the div.
 		local tex = require("kladde.write")(require("kladde.lecture").structure(parse("## S\n\n::: theorem\n### Sub\nT\n:::\n", slides), slides), slides)
-		luaunit.assertStrContains(tex, "\\begin{theorem}\n\\par\\medskip\\noindent\\textbf{Sub}")
+		luaunit.assertStrContains(tex, "\\begin{theorem}\n\\KladdeSubtitle{Sub}")
 	end
 
 	function test_ast_diagnostics_ignore_html_comments()
@@ -230,7 +230,7 @@ return function(luaunit)
 	function test_horizontal_rule_is_not_inline_text()
 		luaunit.assertEquals(
 			helpers.transform("Before\n\n---\n\nAfter"),
-			"Before\n\n\\par\\addvspace{\\medskipamount}\n\\noindent\\rule{\\linewidth}{0.4pt}\n\\par\\addvspace{\\medskipamount}\n\nAfter"
+			"Before\n\n\\KladdeRule\n\nAfter"
 		)
 	end
 

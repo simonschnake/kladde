@@ -14,7 +14,7 @@ return function(t)
   local source = '| A | B |\n|---|---|\n| a | escaped \\|\nText with \\(a|b\\)'
   local output = h.transform(source)
   t.assertStrContains(output, 'a & escaped | ')
-  t.assertStrContains(output, '\\end{tabulary}\n\\par\\endgroup\n\\addvspace{\\medskipamount}\nText with')
+  t.assertStrContains(output, '\\end{tabulary}\n\\par\n\\end{KladdeTable}\nText with')
   t.assertEquals(lint.check(source), {})
  end
  function test_table_width_mismatches_keep_cells_and_report_source_lines()
@@ -78,7 +78,7 @@ return function(t)
  function test_table_footnotes_follow_the_table()
   local text = h.transform("| A | B |\n| --- | --- |\n| x[^a] | y^[Inline.] |\n| z[^a] | w |\n\nAfter[^b].\n\n[^a]: Note A.\n[^b]: Note B.\n")
   t.assertNotNil(text:find("x\\footnotemark{} & y\\footnotemark{} \\\\\nz\\footref{", 1, true), text)
-  local after = text:match("\\end{tabulary}\n\\par\\endgroup\n(.-)\n\\addvspace")
+  local after = text:match("\\end{tabulary}\n\\par\n(.-)\n\\end{KladdeTable}")
   t.assertNotNil(after, text)
   t.assertNotNil(after:match("^\\addtocounter{footnote}{%-2}\n\\stepcounter{footnote}\\footnotetext{\\label{kladde:footnote:[^}]+:1}Note A%.}\n"
    .. "\\stepcounter{footnote}\\footnotetext{Inline%.}$"), after)

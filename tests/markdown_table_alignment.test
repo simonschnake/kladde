@@ -2,8 +2,7 @@
 | :--- | :----: | ----: |
 | **a** | `b` | $c$ |
 ..................................................
-\par\addvspace{\medskipamount}
-\begingroup\centering
+\begin{KladdeTable}
 \begin{tabulary}{\linewidth}{@{}LCR@{}}
 \toprule
 Left & Center & Right \\
@@ -11,5 +10,5 @@ Left & Center & Right \\
 \textbf{a} & \texttt{b} & $c$ \\
 \bottomrule
 \end{tabulary}
-\par\endgroup
-\addvspace{\medskipamount}
+\par
+\end{KladdeTable}

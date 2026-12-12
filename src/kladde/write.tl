@@ -335,7 +335,7 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 end
 
 local function write_slide_subheading(ast: nodes.SlideSubheading, out: Buffer, config: Config)
-	emit(out, "\n\\par\\medskip\\noindent\\textbf{")
+	emit(out, "\n\\KladdeSubtitle{")
 	walk_nodes(ast.content, out, config)
 	emit(out, "}")
 	if ast.id then emit(out, "\\phantomsection\\label{", ast.id, "}") end
@@ -362,10 +362,10 @@ end
 
 local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buffer, config: Config)
 	if ast.footer then
-		emit(out, "\n\\par\\noindent{\\small ", write_annotation(ast.footer), "}\\par\n")
+		emit(out, "\n\\KladdeHandoutFooter{", write_annotation(ast.footer), "}\n")
 	end
 	for _, note in ipairs(ast.notes) do
-		emit(out, "\n\\par\\noindent\\textbf{Vortragsnotiz:} ", write_note(note, config), "\\par\n")
+		emit(out, "\n\\begin{KladdeHandoutNote}", write_note(note, config), "\\end{KladdeHandoutNote}\n")
 	end
 end
 
@@ -406,17 +406,17 @@ local function write_div(div: nodes.Div, out: Buffer, config: Config)
 		end
 	elseif kind == "columns" then
 		-- In a script the columns follow each other.
-		if slides then emit(out, "\n\\begin{columns}", div.arguments ~= "" and div.arguments or "[T,onlytextwidth]") end
+		if slides then emit(out, "\n\\begin{KladdeColumns}", div.arguments) end
 	elseif kind == "column" then
 		if slides and div.arguments ~= "" then
 			emit(out, "\n\\begin{column}", div.arguments)
 		elseif slides and div.count then
-			emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", div.count - 1, div.count))
+			emit(out, "\n\\begin{column}{\\KladdeColumnWidth{", tostring(div.count), "}}")
 		else
 			emit(out, "\n\\par")
 		end
 	elseif kind == "figure" then
-		emit(out, "\n\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{",
+		emit(out, "\n\\begin{KladdeFigure}\n\\begin{adjustbox}{",
 			size_keys({ width = div.width, height = div.height }), "max width=\\linewidth}")
 	elseif kind == "caption" then
 		emit(out, "\n\\end{adjustbox}\\par")
@@ -426,12 +426,12 @@ local function write_div(div: nodes.Div, out: Buffer, config: Config)
 	if kind == "environment" then
 		emit(out, "\n\\end{", div.name, "}")
 	elseif kind == "columns" then
-		if slides then emit(out, "\n\\end{columns}") end
+		if slides then emit(out, "\n\\end{KladdeColumns}") end
 	elseif kind == "column" then
 		emit(out, slides and "\n\\end{column}" or "\n\\par")
 	elseif kind == "figure" then
 		if not div.caption then emit(out, "\n\\end{adjustbox}") end
-		emit(out, "\n\\par\\endgroup")
+		emit(out, "\n\\end{KladdeFigure}")
 	end
 end
 
@@ -440,14 +440,7 @@ local function write_list(ast: nodes.List, out: Buffer, config: Config)
 	emit(out, "\n\\begin{", environment, "}")
 	if ast.kind ~= "bullet" then
 		local counter = "\\csname @enumctr\\endcsname"
-		if ast.kind == "alpha" then
-			-- Capture the counter name for references from nested lists.
-			emit(out, "\n\\expandafter\\edef\\csname the", counter, "\\endcsname{",
-				"\\expandafter\\noexpand\\csname int_to_alph:n\\endcsname",
-				"{\\noexpand\\value{", counter, "}}}",
-				"\n\\expandafter\\def\\csname @itemlabel\\endcsname{",
-				"\\csname the", counter, "\\endcsname)}")
-		end
+		if ast.kind == "alpha" then emit(out, "\n\\KladdeAlphaItems") end
 		if ast.start and ast.start ~= 1 then
 			emit(out, "\n\\setcounter{", counter, "}{", tostring(ast.start - 1), "}")
 		end
@@ -471,8 +464,8 @@ local write_footnote_text: function(ast: nodes.Footnote, out: Buffer, config: Co
 local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 	local notes: {nodes.Footnote} = {}
 	local cells: Buffer = { parts = out.parts, marks = out.marks, notes = notes }
-	-- At most the line width, centred when narrower.
-	emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\begingroup\\centering\n\\begin{tabulary}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
+	-- At most the line width; KladdeTable places it (kladde.sty).
+	emit(out, "\n\\begin{KladdeTable}\n\\begin{tabulary}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
 	for index = 1, #ast.alignments do
 		if index > 1 then emit(out, " & ") end
 		if ast.headers[index] then walk_nodes(ast.headers[index], cells, config) end
@@ -488,7 +481,7 @@ local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 		emit(out, " \\\\")
 	end
 
-	emit(out, "\n\\bottomrule\n\\end{tabulary}\n\\par\\endgroup")
+	emit(out, "\n\\bottomrule\n\\end{tabulary}\n\\par")
 	-- Each \footnotemark stepped the counter; step through the same numbers.
 	if #notes > 0 then emit(out, "\n\\addtocounter{footnote}{-", tostring(#notes), "}") end
 	for _, note in ipairs(notes) do
@@ -496,7 +489,7 @@ local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 		write_footnote_text(note, out, config)
 		emit(out, "}")
 	end
-	emit(out, "\n\\addvspace{\\medskipamount}")
+	emit(out, "\n\\end{KladdeTable}")
 end
 
 local function write_paren_citation(ast: nodes.ParenCitation, out: Buffer, config: Config)
@@ -602,7 +595,7 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	elseif node is nodes.DisplayMath then write_display_math(node, out)
 	elseif node is nodes.Image then write_image(node, out)
 	elseif node is nodes.HorizontalRule then
-		emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\noindent\\rule{\\linewidth}{0.4pt}\n\\par\\addvspace{\\medskipamount}")
+		emit(out, "\n\\KladdeRule")
 	elseif node is nodes.SlideFrame then write_slide_frame(node, out, config)
 	elseif node is nodes.SlidePause then emit(out, "\n\\par\\pause\n")
 	elseif node is nodes.SlideParagraph then emit(out, "\n\\par\n")

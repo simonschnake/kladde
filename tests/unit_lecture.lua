@@ -62,7 +62,7 @@ Hidden body.
 		local markdown = assert(files.read_file("examples/cli/waermeleitung.md"))
 		local slides = render(markdown, "slides")
 		local handout = render(markdown, "handout")
-		assert(slides:find("\\begin{columns}", 1, true))
+		assert(slides:find("\\begin{KladdeColumns}", 1, true))
 		assert(not handout:find("\\begin{column", 1, true))
 		assert(not slides:find("Temperaturverlauf", 1, true))
 		assert(handout:find("Temperaturverlauf", 1, true))
@@ -304,7 +304,7 @@ Text
 		assertions.assertEquals(count(slides, "\\begin{frame}"), 2)
 		assertions.assertEquals(count(slides, "\\begin{frame}%[t,fragile%]"), 1)
 		assertions.assertEquals(count(slides, "\\pause"), 0)
-		assertions.assertEquals(count(slides, "\\textbf{Detail}"), 1)
+		assertions.assertEquals(count(slides, "\\KladdeSubtitle{Detail}"), 1)
 	end
 
 	function test_lecture_annotations_and_audience()
@@ -361,7 +361,7 @@ Nächster Inhalt.
 		assertions.assertEquals(count(instructor, "Lösung"), 1)
 		assertions.assertEquals(count(instructor, "Interner Punkt"), 1)
 		assertions.assertEquals(count(handout, "Interner Punkt"), 0)
-		assertions.assertEquals(count(handout, "Vortragsnotiz:"), 2)
+		assertions.assertEquals(count(handout, "\\begin{KladdeHandoutNote}"), 2)
 		assertions.assertEquals(count(handout, "Quelle \\& Kontext"), 1)
 	end
 
@@ -388,7 +388,7 @@ Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
 		assertions.assertEquals(count(slides, "\\textbf{fett}, %$x%^2%$ und \\href{"), 1)
 		assertions.assertEquals(count(slides, "\\begin{itemize}\n\\item eins\n\\item zwei\n\\end{itemize}}"), 1)
 		local handout = render(markdown, "handout")
-		assertions.assertEquals(count(handout, "\\textbf{Vortragsnotiz:} \\nakpresenterlink%[Doku%]"), 1)
+		assertions.assertEquals(count(handout, "\\begin{KladdeHandoutNote}\\nakpresenterlink%[Doku%]"), 1)
 		assertions.assertEquals(count(handout, "\\textbf{fett}"), 1)
 		assertions.assertEquals(count(handout, "\\note{"), 0)
 		local article = render(markdown)

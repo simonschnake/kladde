@@ -16,6 +16,16 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Changed
 
+- The look of what Kladde writes is set in LaTeX, by hooks that
+  `kladde.sty` defines and a template can redefine: `KladdeTable`,
+  `\KladdeRule`, `KladdeFigure`, `KladdeColumns`, `\KladdeColumnWidth`,
+  `\KladdeAlphaItems`, `\KladdeSubtitle`, `\KladdeHandoutFooter`,
+  `KladdeHandoutNote` and `\KladdeNoteLabel`. The defaults look as before,
+  except that the label of presenter notes in handouts is `Note:`; the
+  standard templates keep `Vortragsnotiz:` for German. A template of your
+  own sets it with `\renewcommand{\KladdeNoteLabel}{Vortragsnotiz:}`.
+  `\SlideFooter` has an empty default. Fragments written by the converter
+  alone need `kladde.sty` (or these definitions) in the preamble.
 - Emphasis follows CommonMark: a delimiter stack pairs `*`, `_` and `**`
   with the flanking rules, now also next to non-ASCII letters and
   punctuation, and the rule of three. `**Wärme q_zu**` is bold now; a

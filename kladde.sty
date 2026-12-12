@@ -41,6 +41,43 @@
 \AddToHook{begindocument/before}{\RequirePackage{adjustbox}}
 \RequirePackage{tikz}
 
+% The look of what Kladde writes. Kladde decides the structure; these hooks
+% decide how it looks. Redefine them in a template with \renewcommand or
+% \RenewDocumentEnvironment after \usepackage{kladde}.
+% A pipe table: \begin{tabulary} with booktabs rules inside, and the texts of
+% the footnotes of its cells after it.
+\ProvideDocumentEnvironment{KladdeTable}{}
+  {\par\addvspace{\medskipamount}\centering}
+  {\par\addvspace{\medskipamount}}
+% A horizontal rule (*** or ---).
+\providecommand{\KladdeRule}{%
+  \par\addvspace{\medskipamount}\noindent\rule{\linewidth}{0.4pt}\par\addvspace{\medskipamount}}
+% ::: figure: an adjustbox with the figure's size, and its caption.
+\ProvideDocumentEnvironment{KladdeFigure}{}
+  {\par\centering\noindent\ignorespaces}
+  {\par}
+% ::: columns on slides without arguments of their own, and the width of
+% each of n columns without a width.
+\ProvideDocumentEnvironment{KladdeColumns}{O{T,onlytextwidth}}
+  {\begin{columns}[#1]}
+  {\end{columns}}
+\providecommand{\KladdeColumnWidth}[1]{\dimexpr(\linewidth-\numexpr#1-1\relax\columnsep)/#1\relax}
+% Items a), b), ... in an enumerate.
+\providecommand{\KladdeAlphaItems}{%
+  \expandafter\edef\csname the\csname @enumctr\endcsname\endcsname{%
+    \expandafter\noexpand\csname int_to_alph:n\endcsname{\noexpand\value{\csname @enumctr\endcsname}}}%
+  \expandafter\def\csname @itemlabel\endcsname{\csname the\csname @enumctr\endcsname\endcsname)}}
+% Handouts: a heading below the slide level, a slide's footer, and a
+% presenter note with its label.
+\providecommand{\KladdeSubtitle}[1]{\par\medskip\noindent\textbf{#1}}
+\providecommand{\KladdeHandoutFooter}[1]{\par\noindent{\small #1}\par}
+\providecommand{\KladdeNoteLabel}{Note:}
+\ProvideDocumentEnvironment{KladdeHandoutNote}{}
+  {\par\noindent\textbf{\KladdeNoteLabel}\space\ignorespaces}
+  {\par}
+% Slides: a ::: footer div. Templates may define it with \providecommand.
+\AtBeginDocument{\providecommand{\SlideFooter}[1]{}}
+
 
 \begin{luacode*}
   local kladde_path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")

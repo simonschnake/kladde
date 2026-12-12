@@ -8,8 +8,7 @@
 \begin{quote}
 \textbf{Tafel:} Zweispaltig sichern.
 
-\par\addvspace{\medskipamount}
-\begingroup\centering
+\begin{KladdeTable}
 \begin{tabulary}{\linewidth}{@{}lL@{}}
 \toprule
 Daten & Modell \\
@@ -18,6 +17,6 @@ Eingabe $x$ & Parameter $w,b$ \\
 Zielwert $y$ & Vorhersage $\hat y=wx+b$ \\
 \bottomrule
 \end{tabulary}
-\par\endgroup
-\addvspace{\medskipamount}
+\par
+\end{KladdeTable}
 \end{quote}

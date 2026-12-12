@@ -191,8 +191,11 @@ if #fixtures == 0 then
     error("no test fixtures found")
 end
 
+local fixture_tests = {}
 for _, filePath in ipairs(fixtures) do
-    _G[helpers.fixture_name(filePath)] = create_test_case(filePath)
+    local name = helpers.fixture_name(filePath)
+    fixture_tests[name] = create_test_case(filePath)
+    _G[name] = fixture_tests[name]
 end
 
 require("tests.unit_config")(luaunit)
@@ -215,5 +218,10 @@ require("tests.unit_front_matter")(luaunit)
 require("tests.unit_lazy")(luaunit)
 require("tests.unit_paragraphs")(luaunit)
 require("tests.unit_divs_nested")(luaunit)
+
+-- A unit test with a fixture's name would replace it silently.
+for name, test in pairs(fixture_tests) do
+    if _G[name] ~= test then error(name .. " is defined both as a fixture and as a unit test") end
+end
 
 os.exit(luaunit.LuaUnit.run())

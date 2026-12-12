@@ -37,7 +37,7 @@ return function(luaunit)
 			{ "- item\n\\begin{equation}\nx\n\\end{equation}\n", "\\end{itemize}\n\n\\begin{equation}" },
 			{ "- item\n$$\nx\n$$\n", "\\end{itemize}\n\\[" },
 			{ "- item\n```\ncode\n```\n", "\\end{itemize}\n\\begin{verbatim}" },
-			{ "> quote\n---\n", "\\end{quote}\n\\par\\addvspace" },
+			{ "> quote\n---\n", "\\end{quote}\n\\KladdeRule" },
 			{ "> quote\n<!-- note -->\nAfter\n", "\\end{quote}\n% note" },
 			{ "- item\n> quote\n", "\\end{itemize}\n\\begin{quote}" },
 			{ "> quote\n- item\n", "\\end{quote}\n\\begin{itemize}" },

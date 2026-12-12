@@ -97,7 +97,7 @@ return function(unit)
 		unit.assertEquals(ast.warnings[1].message, "unused link definition [unused]; omitted")
 	end
 
-	function test_commonmark_inline_images()
+	function test_commonmark_inline_images_rules()
 		local image = parse_inlines("a ![alt](img/x.png){width=2em} b")[2]
 		unit.assertEquals(image.type, "inline_image")
 		unit.assertEquals(image.path, "img/x.png")
@@ -113,7 +113,7 @@ return function(unit)
 		unit.assertEquals(parse("![x](a.png)")[1].type, "image")
 	end
 
-	function test_commonmark_emphasis_flanking()
+	function test_commonmark_emphasis_flanking_rules()
 		unit.assertEquals(helpers.transform("foo_bar_baz _a_ __b__"), "foo\\_bar\\_baz \\emph{a} \\textbf{b}")
 		unit.assertEquals(helpers.transform("x * a * and *b*"), "x * a * and \\emph{b}")
 		unit.assertEquals(helpers.transform("x **a ** and **b**"), "x **a ** and \\textbf{b}")
@@ -134,7 +134,7 @@ return function(unit)
 		unit.assertEquals(parse_inlines("**~~x~~**")[1].content[1].type, "strikethrough")
 	end
 
-	function test_commonmark_backslash_escapes()
+	function test_commonmark_backslash_escapes_rules()
 		local ast = parse_inlines("\\* \\+ \\< \\> \\| \\? \\`")
 		local literals = {}
 		for _, node in ipairs(ast) do if node.type == "literal" then literals[#literals + 1] = node.content end end
@@ -145,7 +145,7 @@ return function(unit)
 		end
 	end
 
-	function test_commonmark_hard_line_breaks()
+	function test_commonmark_hard_line_breaks_rules()
 		local ast = parse_inlines("a\\\nb")
 		unit.assertEquals(ast[2].type, "line_break")
 		unit.assertEquals(helpers.transform("a\\\nb"), "a\\\\\nb")
@@ -178,7 +178,7 @@ return function(unit)
 		unit.assertEquals(parse_blocks.parse("\n# #")[1].content, "")
 	end
 
-	function test_commonmark_setext_headings()
+	function test_commonmark_setext_headings_rules()
 		local blocks = parse_blocks.parse("\nintro\n\nTitle\n  ===\nbody")
 		unit.assertEquals(types(blocks), "paragraph header paragraph")
 		unit.assertEquals(blocks[2].level, 1)
@@ -262,7 +262,7 @@ return function(unit)
 		unit.assertEquals(kladde.parse("- a\n\n  > b")[1].loose, true)
 	end
 
-	function test_commonmark_loose_lists()
+	function test_commonmark_loose_lists_rules()
 		unit.assertEquals(helpers.transform("- a\n\n- b\n\n\n- c"), "\\begin{itemize}\n\\item a\n\\item b\n\\item c\n\\end{itemize}")
 		unit.assertEquals(helpers.transform("1. a\n\n2. b"), "\\begin{enumerate}\n\\item a\n\\item b\n\\end{enumerate}")
 		-- A comment between lists still separates them.

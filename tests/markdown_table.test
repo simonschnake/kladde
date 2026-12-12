@@ -18,8 +18,7 @@ Die genaue Bedeutung kann je nach Text variieren.
 ..................................................
 \subsubsection{Wiederkehrende Symbole}
 
-\par\addvspace{\medskipamount}
-\begingroup\centering
+\begin{KladdeTable}
 \begin{tabulary}{\linewidth}{@{}lL@{}}
 \toprule
 Symbol & Typische Bedeutung \\
@@ -37,7 +36,7 @@ $\hat{y}$ & Modellvorhersage \\
 $Q,K,V$ & Query-, Key- und Value-Matrizen der Attention \\
 \bottomrule
 \end{tabulary}
-\par\endgroup
-\addvspace{\medskipamount}
+\par
+\end{KladdeTable}
 
 Die genaue Bedeutung kann je nach Text variieren.

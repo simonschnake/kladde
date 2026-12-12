@@ -883,8 +883,11 @@ math, links and raw commands such as `\href` work, and a nested
 `\note{…}`, in source order. Beamer collects a note as an argument, so code
 blocks in notes are written as `\texttt` with a warning, and footnotes are
 not resolved there. In handouts, both annotations appear at the end of the
-current slide section. A Beamer theme can use `\SlideFooter{…}`
-to display footers. Define `\providecommand{\SlideFooter}[1]{}` to suppress them.
+current slide section, with the label `\KladdeNoteLabel` (`Note:`; the
+standard templates use `Vortragsnotiz:` for German). A Beamer theme can use
+`\SlideFooter{…}` to display footers; without a definition they are not
+shown. The look of these and other constructs is set by hooks in
+`kladde.sty` that a template can redefine ([The look](LATEX-MAPPING.md#the-look)).
 
 The colon fences and attribute notation follow Pandoc's Markdown syntax.
 Kladde defines the meaning of the visibility and annotation classes.
@@ -1253,7 +1256,8 @@ contain the supported inline Markdown and LaTeX syntax:
 This produces a `tabulary` that is at most `\linewidth` wide, with left-,
 center-, and right-aligned cells respectively. Font size stays unchanged.
 `kladde.sty` automatically loads `array`, `tabulary`, and `booktabs`;
-standalone converter output requires these packages in your document preamble.
+standalone converter output requires these packages and the hooks of
+`kladde.sty` in your document preamble.
 
 A table takes the width it needs. A small table, such as a frequency table,
 keeps its natural width and is centered. A table that would not fit wraps its
@@ -1272,8 +1276,9 @@ There are no per-table settings.
 
 Footnotes in cells work: a cell holds the mark, and the footnote texts follow
 the table, because `tabulary` typesets its cells twice. Tables use `\toprule`,
-`\midrule`, and `\bottomrule`, without outer column padding. Paragraph spacing
-separates tables from nearby text.
+`\midrule`, and `\bottomrule`, without outer column padding. The environment
+`KladdeTable` around them centers the table and sets it off from nearby text;
+a template can redefine it (see [The look](LATEX-MAPPING.md#the-look)).
 
 Unbreakable words, URLs, or long formulas can still overflow, and very many
 columns can become too narrow. `tabulary` does not split tables across pages.
