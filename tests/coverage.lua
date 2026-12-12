@@ -7,10 +7,9 @@
 -- A report prints the lines never run, writes annotated listings and fails
 -- below MINIMUM percent.
 --
--- The bundle compiles every module under the chunk name of its Teal source,
--- and Teal keeps line numbers, so a line hook sees src/kladde/<module>.tl
--- lines directly. kladde-cli.lua is the generated CLI plus a shebang line,
--- so its lines are one further down than in src/cli/kladde-cli.tl.
+-- Both bundles compile every module under the chunk name of its Teal
+-- source, and Teal keeps line numbers, so a line hook sees the lines of
+-- src/kladde/<module>.tl and src/cli/<module>.tl (as cli/<module>) directly.
 -- Executable lines come from texluac's listing of the generated Lua in
 -- build/teal/ (make teal-check writes it), which includes functions that
 -- never ran.
@@ -63,16 +62,13 @@ if mode == "run" then
 	local directory = os.getenv("KLADDE_COVERAGE_DIR")
 	local hits = directory and {} or load_hits({ HITS })
 	-- Cache per source string: debug.getinfo is the expensive part.
-	local module_of, offset_of = {}, {}
+	local module_of = {}
 	local function hook(_, line)
 		local source = debug.getinfo(2, "S").source
 		local module = module_of[source]
 		if module == nil then
-			module = source:match("^@.-" .. PREFIX:gsub("%p", "%%%0") .. "([%w_]+)%.tl$") or false
-			offset_of[source] = 0
-			if not module and (source:match("^@.-kladde%-cli%.lua$") or source:match("^@.-/kladde$")) then
-				module, offset_of[source] = "cli", 1
-			end
+			local cli = source:match("^@.-src/cli/([%w_-]+)%.tl$")
+			module = cli and "cli/" .. cli or source:match("^@.-" .. PREFIX:gsub("%p", "%%%0") .. "([%w_]+)%.tl$") or false
 			module_of[source] = module
 		end
 		if module then
@@ -81,7 +77,7 @@ if mode == "run" then
 				lines = {}
 				hits[module] = lines
 			end
-			lines[line - offset_of[source]] = true
+			lines[line] = true
 		end
 	end
 	local function save()
@@ -173,7 +169,11 @@ if mode == "report-cli" then
 	local files = shell_lines("ls " .. CLI_HITS .. "/*.hits 2>/dev/null")
 	hits = load_hits(files)
 	assert(next(hits), "no CLI data in " .. CLI_HITS .. "; run make coverage-cli")
-	modules[1] = { name = "cli", source = "src/cli/kladde-cli.tl" }
+	for _, name in ipairs(shell_lines("ls src/cli")) do
+		local module = name:match("^([%w_-]+)%.tl$")
+		if module and not name:match("%.d%.tl$") then modules[#modules + 1] = { name = "cli/" .. module, source = "src/cli/" .. name } end
+	end
+	table.sort(modules, function(a, b) return a.name < b.name end)
 else
 	hits = load_hits({ HITS })
 	assert(next(hits), HITS .. " has no data; run the tests through coverage.lua run first")
@@ -200,7 +200,7 @@ for _, entry in ipairs(modules) do
 	if count > 0 then
 		rows[#rows + 1] = { module = module, count = count, hit = hit, missed = missed }
 		local source = read_lines(entry.source) or {}
-		local out = assert(io.open(LISTINGS .. "/" .. module .. ".tl.txt", "wb"))
+		local out = assert(io.open(LISTINGS .. "/" .. module:gsub("/", "-") .. ".tl.txt", "wb"))
 		for number, text in ipairs(source) do
 			local mark = not executable[number] and "      " or seen[number] and "      " or "  >>> "
 			out:write(("%s%4d  %s\n"):format(mark, number, text))

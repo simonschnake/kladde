@@ -96,11 +96,17 @@ TEAL_PREREQUISITE := $(TEAL_LOCAL)
 endif
 endif
 TEAL_SOURCES := $(filter-out %.d.tl,$(wildcard src/kladde/*.tl))
-# The texlua CLI is compiled on its own, not bundled into kladde.lua, and
-# made an executable texlua script.
-CLI_SOURCE := src/cli/kladde-cli.tl
-cli_gen = $(TEAL_GEN) -o "$(TEAL_BUILD_DIR)/cli.lua" $(CLI_SOURCE) >/dev/null; \
-	{ printf '%s\n' '\#!/usr/bin/env texlua'; cat "$(TEAL_BUILD_DIR)/cli.lua"; } > "$(1)"
+# The texlua CLI is bundled on its own into the executable kladde-cli.lua:
+# src/cli/kladde-cli.tl runs, the other src/cli modules are required by it
+# (see scripts/bundle.lua). It loads kladde.lua when it needs the library.
+CLI_MAIN := src/cli/kladde-cli.tl
+CLI_SOURCES := $(CLI_MAIN) $(filter-out $(CLI_MAIN) %.d.tl,$(wildcard src/cli/*.tl))
+CLI_BUILD_DIR = $(TEAL_BUILD_DIR)/cli
+cli_gen = mkdir -p "$(CLI_BUILD_DIR)"; \
+	for src in $(CLI_SOURCES); do \
+		log=$$($(TEAL_GEN) -o "$(CLI_BUILD_DIR)/$$(basename "$$src" .tl).lua" "$$src" 2>&1) || { echo "$$log" >&2; exit 1; }; \
+	done; \
+	$(LUA) scripts/bundle.lua --cli "$(1)" "$(TEAL_VERSION)" $(patsubst src/cli/%.tl,$(CLI_BUILD_DIR)/%.lua,$(CLI_SOURCES))
 # Compiler settings (include path, gen target) live in tlconfig.lua.
 TEAL_GEN = $(TL) gen --check
 

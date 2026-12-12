@@ -1,4 +1,9 @@
 #!/usr/bin/env texlua
+-- Kladde's command line interface.
+-- Generated from src/cli/*.tl by Teal 0.24.1 and scripts/bundle.lua.
+-- Do not edit; change the Teal sources and run 'make teal-gen'.
+
+assert(load([=[
 
 
 
@@ -1873,3 +1878,4 @@ if not ok then
    os.exit(1)
 end
 os.exit(result)
+]=], "@src/cli/kladde-cli.tl"))(...)
