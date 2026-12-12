@@ -3,10 +3,11 @@ Emphasis with _underscores_ and *stars* still works, also intraword: foo*bar*baz
 Delimiters next to spaces do not count: a * b * c, x ** y ** z, p _ q _ r.
 Umlauts are word characters: für_bar_ but _über_.
 __init__ is strong, ***both*** nests.
+Strikethrough too: ~~gone~~, a~~b~~c, but 5 ~~ 7 ~~ 9, ~~~x~~~ and ~~ x~~ stay.
 ..................................................
 Identifiers like foo\_bar\_baz and snake\_case\_name stay literal.
 Emphasis with \emph{underscores} and \emph{stars} still works, also intraword: foo\emph{bar}baz.
 Delimiters next to spaces do not count: a * b * c, x ** y ** z, p \_ q \_ r.
 Umlauts are word characters: für\_bar\_ but \emph{über}.
 \textbf{init} is strong, \emph{\textbf{both}} nests.
-
+Strikethrough too: \sout{gone}, a\sout{b}c, but 5 ~~ 7 ~~ 9, ~~~x~~~ and ~~ x~~ stay.

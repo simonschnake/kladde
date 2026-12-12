@@ -973,7 +973,8 @@ The current parser intentionally supports only a small, tested subset:
 - italics with `*text*` or `_text_`
 - bold with `**text**` or `__text__`; italics and bold can nest, as in
   `***both***`. Underscores inside a word (`snake_case_name`) stay literal
-- strikethrough with `~~text~~`
+- strikethrough with `~~text~~`, under the same flanking rules as `**`
+  (`5 ~~ 7 ~~ 9` stays literal); a single `~` stays TeX's tie
 - inline code with backticks, e.g. `` `code` ``; LaTeX special characters stay literal
 - inline links (`[label](target)`), reference links (`[label][ref]`,
   `[ref][]`, `[ref]` with `[ref]: target`), URL autolinks, and email autolinks
@@ -1142,7 +1143,9 @@ warnings; inline math is supported there.
 
 Unclosed, empty, or mismatched math delimiters are preserved literally and
 produce a `math-delimiter` warning during file conversion. Unclosed or
-mismatched LaTeX environments produce a `latex-environment` warning. These
+mismatched LaTeX environments produce a `latex-environment` warning. An
+`**` or `__` that could open emphasis but finds no partner, as in
+`**Label:**text`, stays literal with an `emphasis` warning. These
 warnings include line and column when the position can be determined. A
 delimiter preceded by an odd number of backslashes is treated as escaped. Code
 spans, fenced code blocks, and `tex` blocks are never parsed as math.

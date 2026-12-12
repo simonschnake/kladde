@@ -135,7 +135,8 @@ end
 -- Formatting
 --------------------
 
-grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~~")) / function(t: string): Inline
+-- Only a pair of tildes strikes through; a longer run stays literal.
+grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~") ^ 2) / function(t: string): Inline
 	return nodes.text(t)
 end
 
@@ -239,7 +240,8 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 	-- Text and stray characters take whatever no construct does, so the
 	-- grammar always matches.
 	local parsed = assert(inline_pattern:match(protected) as {Inline}, "inline grammar did not match")
-	parsed = emphasis.resolve(protected, parsed)
+	local unmatched: {Inline}
+	parsed, unmatched = emphasis.resolve(protected, parsed)
 	local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
 	if locate_after_links then
 		local widths: {string: integer} = {}
@@ -267,6 +269,17 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 			end
 			return true
 		end)
+	end
+	for _, node in ipairs(unmatched) do
+		local delimiter = (node as nodes.Text).content
+		local warning: Issue = { category = "emphasis", kind = "unclosed", delimiter = delimiter,
+			message = "unmatched delimiter " .. delimiter .. " kept literal; check the spaces around it" }
+		local range = positions.ranges[node]
+		if range then
+			positions.ranges[warning] = range
+			warning.line, warning.column = range.start.line, range.start.column
+		end
+		warnings[#warnings + 1] = warning
 	end
 	return merge_text(expanded), warnings
 end

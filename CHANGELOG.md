@@ -11,7 +11,10 @@ Such changes are listed under "Removed" or "Renamed".
   with the flanking rules, now also next to non-ASCII letters and
   punctuation, and the rule of three. `**Wärme q_zu**` is bold now; a
   closing `**` between punctuation and a letter or digit (`**Budget:**10`)
-  closes nothing, as in CommonMark; write `**Budget:** 10`.
+  closes nothing, as in CommonMark; write `**Budget:** 10`. Such a run
+  now gives an `emphasis` warning. `~~` follows the same flanking rules
+  (`5 ~~ 7 ~~ 9` is no longer struck through), and three or more tildes stay
+  literal.
 - Lists follow the content column: blocks in an item, nested lists
   included, start at the item's content column or further (`- Parent`
   needs two spaces, `1. Parent` three). Changing the bullet, the delimiter

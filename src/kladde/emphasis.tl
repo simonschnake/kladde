@@ -30,7 +30,6 @@ local function classify(source: string, index: integer): boolean, boolean
 end
 
 local function flanking(source: string, first: integer, last: integer, marker: string): boolean, boolean
-	if marker == "~" then return true, true end
 	local ls, lp = classify(source, first - 1)
 	local rs, rp = classify(source, last + 1)
 	local opens = not rs and (not rp or ls or lp)
@@ -46,6 +45,7 @@ local record Opener
 	closes: boolean
 	index: integer
 	first: integer
+	run: Run
 end
 
 local function compatible(op: Opener, marker: string, length: integer, opens: boolean): boolean
@@ -53,6 +53,16 @@ local function compatible(op: Opener, marker: string, length: integer, opens: bo
 	-- Rule of three uses the original lengths, even after partial consumption.
 	return marker == "~" or not (op.closes or opens) or (op.original + length) % 3 ~= 0
 		or (op.original % 3 == 0 and length % 3 == 0)
+end
+
+-- A run of two or more that could open but found no partner, as in
+-- **Label:**text, is almost always a typo the reader only sees in the PDF.
+-- Runs that can only close (a blank „__ / N“) are often meant literally.
+local record Run
+	node: Inline
+	marker: string
+	length: integer
+	used: boolean
 end
 
 local function literal(marker: string, first: integer, size: integer): Inline
@@ -63,7 +73,9 @@ end
 
 -- Openers point into the output prefix. Wrapping a suffix invalidates every
 -- intervening opener, so no pair can cross an already resolved span.
-function emphasis.resolve(source: string, input: {Inline}): {Inline}
+-- Also returns the unmatched runs worth a warning (see Run).
+function emphasis.resolve(source: string, input: {Inline}): {Inline}, {Inline}
+	local runs: {Run} = {}
 	local out: {Inline} = {}
 	local stack: {Opener} = {}
 	local bottom: {string: integer} = {}
@@ -77,6 +89,8 @@ function emphasis.resolve(source: string, input: {Inline}): {Inline}
 			local first, last = span.first, span.last
 			local length = last - first + 1
 			local opens, closes = flanking(source, first, last, marker)
+			local run: Run = { node = node, marker = marker, length = length, used = false }
+			if opens and length >= 2 then runs[#runs + 1] = run end
 			-- Cache failed searches by closer class and source position, since
 			-- stack indices can be reused after a successful match.
 			local key = marker .. tostring(opens) .. tostring(length % 3)
@@ -91,6 +105,7 @@ function emphasis.resolve(source: string, input: {Inline}): {Inline}
 					break
 				end
 				local op = stack[i]
+				op.run.used, run.used = true, true
 				local width = op.remaining >= 2 and first < last and 2 or 1
 				local children: {Inline} = {}
 				for j = op.index + 1, #out do
@@ -119,12 +134,16 @@ function emphasis.resolve(source: string, input: {Inline}): {Inline}
 				out[#out + 1] = first == span.first and node or literal(marker, first, remaining)
 				if opens then
 					stack[#stack + 1] = { marker = marker, original = length, remaining = remaining,
-						closes = closes, index = #out, first = first }
+						closes = closes, index = #out, first = first, run = run }
 				end
 			end
 		end
 	end
-	return out
+	local unmatched: {Inline} = {}
+	for _, run in ipairs(runs) do
+		if not run.used and run.marker ~= "~" then unmatched[#unmatched + 1] = run.node end
+	end
+	return out, unmatched
 end
 
 return emphasis

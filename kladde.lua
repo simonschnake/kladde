@@ -1349,7 +1349,6 @@ local function classify(source, index)
 end
 
 local function flanking(source, first, last, marker)
-   if marker == "~" then return true, true end
    local ls, lp = classify(source, first - 1)
    local rs, rp = classify(source, last + 1)
    local opens = not rs and (not rp or ls or lp)
@@ -1367,12 +1366,23 @@ end
 
 
 
+
 local function compatible(op, marker, length, opens)
    if op.marker ~= marker then return false end
 
    return marker == "~" or not (op.closes or opens) or (op.original + length) % 3 ~= 0 or
    (op.original % 3 == 0 and length % 3 == 0)
 end
+
+
+
+
+
+
+
+
+
+
 
 local function literal(marker, first, size)
    local node = nodes.text(marker:rep(size))
@@ -1382,7 +1392,9 @@ end
 
 
 
+
 function emphasis.resolve(source, input)
+   local runs = {}
    local out = {}
    local stack = {}
    local bottom = {}
@@ -1396,6 +1408,8 @@ function emphasis.resolve(source, input)
          local first, last = span.first, span.last
          local length = last - first + 1
          local opens, closes = flanking(source, first, last, marker)
+         local run = { node = node, marker = marker, length = length, used = false }
+         if opens and length >= 2 then runs[#runs + 1] = run end
 
 
          local key = marker .. tostring(opens) .. tostring(length % 3)
@@ -1410,6 +1424,7 @@ function emphasis.resolve(source, input)
                break
             end
             local op = stack[i]
+            op.run.used, run.used = true, true
             local width = op.remaining >= 2 and first < last and 2 or 1
             local children = {}
             for j = op.index + 1, #out do
@@ -1438,12 +1453,16 @@ function emphasis.resolve(source, input)
             out[#out + 1] = first == span.first and node or literal(marker, first, remaining)
             if opens then
                stack[#stack + 1] = { marker = marker, original = length, remaining = remaining,
-closes = closes, index = #out, first = first, }
+closes = closes, index = #out, first = first, run = run, }
             end
          end
       end
    end
-   return out
+   local unmatched = {}
+   for _, run in ipairs(runs) do
+      if not run.used and run.marker ~= "~" then unmatched[#unmatched + 1] = run.node end
+   end
+   return out, unmatched
 end
 
 return emphasis
@@ -5201,7 +5220,8 @@ end
 
 
 
-grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~~")) / function(t)
+
+grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~") ^ 2) / function(t)
    return nodes.text(t)
 end
 
@@ -5305,7 +5325,8 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
 
 
    local parsed = assert(inline_pattern:match(protected), "inline grammar did not match")
-   parsed = emphasis.resolve(protected, parsed)
+   local unmatched
+   parsed, unmatched = emphasis.resolve(protected, parsed)
    local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
    if locate_after_links then
       local widths = {}
@@ -5333,6 +5354,17 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
          end
          return true
       end)
+   end
+   for _, node in ipairs(unmatched) do
+      local delimiter = (node).content
+      local warning = { category = "emphasis", kind = "unclosed", delimiter = delimiter,
+message = "unmatched delimiter " .. delimiter .. " kept literal; check the spaces around it", }
+      local range = positions.ranges[node]
+      if range then
+         positions.ranges[warning] = range
+         warning.line, warning.column = range.start.line, range.start.column
+      end
+      warnings[#warnings + 1] = warning
    end
    return merge_text(expanded), warnings
 end

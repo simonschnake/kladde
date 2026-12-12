@@ -20,6 +20,18 @@ return function(luaunit)
 		luaunit.assertEquals(ranges, { { 1, 6, 1, 11 }, { 1, 17, 1, 17 }, { 3, 3, 3, 14 } })
 	end
 
+	-- An opening run without a partner is a typo seen only in the PDF; a run
+	-- that can only close (a blank to fill in) is often meant literally.
+	function test_lint_reports_unmatched_emphasis_openers()
+		luaunit.assertEquals(lines("Text\n\n**Budget:**10 and **ok** and „__ / N“\n"), {
+			"notes.md:3:1: warning: [emphasis] unmatched delimiter ** kept literal; check the spaces around it",
+			"notes.md:3:10: warning: [emphasis] unmatched delimiter ** kept literal; check the spaces around it",
+		})
+		local found = lint.check("Note[^1]\n\n[^1]: a **b\n", "notes.md")
+		luaunit.assertEquals({ found[1].line, found[1].column, found[1].end_line, found[1].end_column }, { 3, 9, 3, 10 })
+		luaunit.assertEquals(lines("~~x and x ** y and `**`\n"), {})
+	end
+
 	function test_lint_reports_nothing_for_a_clean_source()
 		luaunit.assertEquals(lines("# Title\n\nText with $x$.\n\n::: instructor\nHint\n:::\n"), {})
 	end
