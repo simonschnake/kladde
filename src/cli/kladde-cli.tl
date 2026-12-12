@@ -391,52 +391,41 @@ local DEFAULTS: {string: string} = {
 
 local function parse_arguments(arguments: {string}): Options
 	local options: Options = { bibliography = {}, document_bibliography = {} }
-	local takes_value: {string: string} = {
-		["-o"] = "output", ["--output"] = "output", ["--format"] = "formats",
-		["--audience"] = "audiences", ["--variant"] = "variant",
-		["--title"] = "title", ["--author"] = "author", ["--date"] = "date",
-		["--paper"] = "paper", ["--language"] = "language", ["--font-size"] = "font_size",
-		["--template"] = "template", ["--title-image"] = "title_image",
-		["--slide-level"] = "slide_level", ["--h1"] = "h1",
-		["--citation-style"] = "citation_style", ["--log-file"] = "log_file", ["--png"] = "png",
-		["--bibliography"] = "bibliography",
-	}
-	local flags: {string: string} = {
-		["--instructor"] = "instructor", ["--watch"] = "watch",
-		["-v"] = "verbose", ["--verbose"] = "verbose", ["--clean"] = "clean", ["--clean-all"] = "clean_all",
-		["--toc"] = "toc", ["--numbered"] = "numbered", ["--writing-margin"] = "writing_margin",
-		["--no-footer"] = "no_footer", ["--speaker-notes"] = "speaker_notes",
-		["--no-bibliography"] = "no_bibliography", ["--json"] = "json",
-	}
+	-- The command line options (see kladde.settings).
+	load_bundle(script_directory())
+	local by_flag: {string: Settings.Option} = {}
+	for _, option in ipairs(require("kladde.settings").options) do
+		for _, flag in ipairs(option.flags or {}) do by_flag[flag] = option end
+	end
+	local fields = options as {string: any}
 	local index = 1
 	while index <= #arguments do
 		local argument = arguments[index]
 		local name, inline = argument:match("^(%-%-[%w-]+)=(.*)$")
 		name = name or argument
-		local field = takes_value[name]
-		if field then
+		local option = by_flag[name]
+		if option and option.kind ~= "flag" then
 			local value = inline
 			if value == nil then
 				index = index + 1
 				value = arguments[index]
 				if value == nil then fail(name .. " expects a value") end
 			end
-			if field == "bibliography" then
-				table.insert(options.bibliography, value)
-			elseif field == "formats" or field == "audiences" then
+			if option.kind == "paths" then
+				table.insert(fields[option.field] as {string}, value)
+			elseif option.kind == "list" then
 				-- Repeatable, and a value may list several: --format handout,slides.
-				local list = (options as {string: {string}})[field] or {}
+				local list = (fields[option.field] or {}) as {string}
 				for item in value:gmatch("[^,%s]+") do list[#list + 1] = item end
-				(options as {string: {string}})[field] = list
+				fields[option.field] = list
 			else
-				(options as {string: string})[field] = value
+				fields[option.field] = value
 			end
-		elseif flags[argument] then
-			(options as {string: boolean})[flags[argument]] = true
+		elseif by_flag[argument] then
+			fields[by_flag[argument].field] = true
 		elseif argument == "--version" then
 			-- The version is the bundle's, which the Makefile writes (see
 			-- scripts/bundle.lua).
-			load_bundle(script_directory())
 			print("kladde " .. require("kladde.build").version)
 			os.exit(0)
 		elseif argument == "-h" or argument == "--help" then
@@ -466,22 +455,22 @@ local function parse_arguments(arguments: {string}): Options
 	return options
 end
 
+-- Options with a fixed set of values; --language and --citation-style
+-- follow in check_options.
 local function check_argument_values(options: Options, settings: Settings)
-	for _, choice in ipairs(settings.choices) do
-		local value = (options as {string: string})[choice[1]]
-		local expected = value ~= nil and settings.choice_error(choice[1], value)
-		if expected then fail(("%s expects %s"):format(choice[2], expected)) end
-	end
-	local function check_list(name: string, list: {string})
-		if not list then return end
-		if #list == 0 then fail(("--%s expects a value"):format(name)) end
-		for _, item in ipairs(list) do
-			local expected = settings.choice_error(name, item)
-			if expected then fail(("--%s expects %s"):format(name, expected)) end
+	local fields = options as {string: any}
+	for _, option in ipairs(settings.options) do
+		local value = fields[option.field]
+		if option.values and value ~= nil then
+			local flag = option.flags[#option.flags]
+			local items: {string} = option.kind == "list" and value as {string} or { value as string }
+			if #items == 0 then fail(flag .. " expects a value") end
+			for _, item in ipairs(items) do
+				local expected = settings.value_error(option.field, item)
+				if expected then fail(("%s expects %s"):format(flag, expected)) end
+			end
 		end
 	end
-	check_list("format", options.formats)
-	check_list("audience", options.audiences)
 end
 
 local function extension_of(path: string): string
@@ -660,7 +649,6 @@ local function json_diagnostic(file: string, line: integer, column: integer, sev
 end
 
 -- Front matter keys that only Kladde reads (as in editors/nvim).
-local KLADDE_KEYS = { "format", "audience", "slide-level", "h1", "template", "writing-margin" }
 
 -- The .kladde file in the directory of path or above, if any. It marks a
 -- project's Markdown as Kladde documents and may hold settings in the front
@@ -683,7 +671,7 @@ local function is_kladde_document(path: string, content: string): boolean
 	if kladde_marker(path) then return true end
 	local front_matter = require("kladde.front_matter")
 	local metadata = front_matter.split((content:gsub("\r\n", "\n")))
-	for _, key in ipairs(KLADDE_KEYS) do
+	for _, key in ipairs(require("kladde.settings").marking_keys()) do
 		if metadata and metadata[key] ~= nil then return true end
 	end
 	local outline = require("kladde.outline")
@@ -830,22 +818,22 @@ local function apply_settings(options: Options, metadata: {string: FrontMatter.V
 			if not os.getenv(QUIET_VARIABLE) then
 				io.stderr:write(("kladde: %s: key %s is not used\n"):format(location, key))
 			end
-		elseif entry[2] == "flag" then
-			if fields[entry[1]] == nil then fields[entry[1]] = value end
-		elseif entry[2] == "list" then
+		elseif entry.kind == "flag" then
+			if fields[entry.field] == nil then fields[entry.field] = value end
+		elseif entry.kind == "list" then
 			local list = schema.list(value)
-			if #list > 0 and fields[entry[1]] == nil then fields[entry[1]] = list end
-		elseif entry[2] == "paths" then
+			if #list > 0 and fields[entry.field] == nil then fields[entry.field] = list end
+		elseif entry.kind == "paths" then
 			local list = schema.list(value)
 			for _, path in ipairs(list) do
-				if path ~= "" then table.insert(options.document_bibliography, path_of(path)) end
+				if path ~= "" then table.insert(fields[entry.field] as {string}, path_of(path)) end
 			end
 		else
 			local setting = tostring(value)
-			if entry[2] == "path" and not (entry[1] == "template" and (setting == "stix" or is_template_name(setting))) then
+			if entry.kind == "path" and not (entry.field == "template" and (setting == "stix" or is_template_name(setting))) then
 				setting = path_of(setting)
 			end
-			if fields[entry[1]] == nil then fields[entry[1]] = setting end
+			if fields[entry.field] == nil then fields[entry.field] = setting end
 		end
 	end
 end
@@ -1044,7 +1032,6 @@ end
 local function prepare(arguments: {string}, root: string): Options
 	local options = parse_arguments(arguments)
 	if options.clean_all then return options end
-	load_bundle(root)
 	check_argument_values(options, require("kladde.settings"))
 	apply_front_matter(options, root)
 	apply_template(options, root)
@@ -1346,13 +1333,9 @@ local function stage(build: string, options: Options, root: string)
 
 	-- final_par: the last paragraph ends in the fragment, so TeX reports an
 	-- overfull line there and the source map can place it.
-	local config: {string: any} = { document_id = options.source, final_par = true }
-	if options.format ~= "text" then
-		config.profile = options.format
-		config.slide_level = options.slide_level or "2"
-	end
+	local config = require("kladde.settings").converter_config(options.format, options.slide_level, options.h1)
+	config.document_id, config.final_par = options.source, true
 	if options.instructor then config.audience = "instructor" end
-	if options.h1 then config.h1 = options.h1 end
 	update_file(build .. "/kladde-settings.lua",
 		"return " .. lua_literal({ source = options.source, config = config } as {string: any}) .. "\n")
 	update_file(build .. "/kladde-content-loader.lua", CONTENT_LOADER)

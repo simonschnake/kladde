@@ -16,6 +16,11 @@ Such changes are listed under "Removed" or "Renamed".
 
 - The warning about a table row with the wrong number of cells starts in
   lower case, like every other warning.
+- The options of the CLI, the front matter, `kladde.sty` and
+  `scripts/convert.lua` come from one table in `src/kladde/settings.tl`.
+  An empty entry in the `header` package option is reported as
+  "Invalid kladde options" with the reason, like every other option.
+  `scripts/convert.lua` also takes `save_dir`.
 
 ### Fixed
 

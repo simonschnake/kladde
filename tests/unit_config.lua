@@ -1,5 +1,7 @@
 local core = require("kladde.core")
 local default_config = require("kladde.default_config")
+local settings = require("kladde.settings")
+local helpers = require("tests.helpers")
 
 return function(luaunit)
 	function test_config_overrides_do_not_mutate_defaults()
@@ -29,5 +31,39 @@ return function(luaunit)
 		config.header[1] = "chapter"
 
 		luaunit.assertEquals(default_config.header[1], "section")
+	end
+	-- Package options and scripts/convert.lua give the headings as a string.
+	function test_config_reads_headings_as_a_comma_separated_string()
+		local config = assert(core.resolve_config({ header = " chapter, section ,paragraph" }))
+		luaunit.assertEquals(config.header, { "chapter", "section", "paragraph" })
+		local missing, message = core.resolve_config({ header = "chapter,,section" })
+		luaunit.assertEquals(missing, nil)
+		luaunit.assertStrContains(message, "header must be a comma-separated list")
+	end
+
+	-- The checks take their values from kladde.settings.
+	function test_config_names_the_allowed_values()
+		local function problem(overrides)
+			local _, message = core.resolve_config(overrides)
+			return message
+		end
+		luaunit.assertEquals(problem({ profile = "x" }), "profile must be handout or slides")
+		luaunit.assertEquals(problem({ profile = "slides", h1 = "x" }), "h1 must be section, frame, hide or outline")
+		luaunit.assertEquals(problem({ code = "x" }), "code must be verbatim or listings")
+		luaunit.assertEquals(problem({ profile = "slides", subtitles = "x" }), "subtitles must be true or false")
+		luaunit.assertEquals(problem({ audience = "x" }), "audience must be student or instructor")
+	end
+
+	-- The Neovim plugin cannot load the bundle; it keeps its own copy of
+	-- the keys that mark a Kladde document.
+	function test_editor_keys_match_the_settings()
+		local plugin = helpers.read_file("editors/nvim/lua/kladde/init.lua")
+		local list = assert(plugin:match("front_matter_keys = (%b{})"))
+		local keys = {}
+		for key in list:gmatch('"([^"]+)"') do keys[#keys + 1] = key end
+		local expected = settings.marking_keys()
+		table.sort(keys)
+		table.sort(expected)
+		luaunit.assertEquals(keys, expected)
 	end
 end

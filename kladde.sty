@@ -3,17 +3,27 @@
 \RequireLuaTeX
 
 \RequirePackage{kvoptions}
+\RequirePackage{luacode}
 \SetupKeyvalOptions{family=kladde,prefix=kladde@}
-\DeclareStringOption{citation}
-\DeclareStringOption{paren-citation}
-\DeclareStringOption{save-dir}
-\DeclareStringOption{header}
-\DeclareStringOption{profile}
-\DeclareStringOption{slide-level}
-\DeclareStringOption{audience}
-\DeclareStringOption{h1}
-\DeclareStringOption{code}
-\DeclareStringOption{subtitles}
+% The converter's options come from kladde.lua (see src/kladde/settings.tl):
+% each is a string option, read below and checked by kladde.resolve_config.
+\def\kladde@declarations{}
+\begin{luacode*}
+  local kladde_path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")
+  if not kladde_path then
+    tex.error("kladde.lua not found", { "Install the Kladde Lua files where Kpathsea can find them." })
+    return
+  end
+  -- kladde.lua bundles every Lua module and returns kladde.core.
+  kladde_core = dofile(kladde_path)
+  -- The environment is a group; the declarations run after it.
+  local declarations = {}
+  for _, option in ipairs(kladde_core.options) do
+    if option.key then declarations[#declarations + 1] = "\\DeclareStringOption{" .. option.key .. "}" end
+  end
+  token.set_macro("kladde@declarations", table.concat(declarations), "global")
+\end{luacode*}
+\kladde@declarations
 \DeclareBoolOption[false]{verbose}
 % layout-warnings: overfull boxes also go to the log with their Markdown line,
 % for kladde --explain-log. TeX's listing of the box's content is then left out.
@@ -27,7 +37,6 @@
 \fi
 
 \RequirePackage[normalem]{ulem}
-\RequirePackage{luacode}
 \RequirePackage{tabulary}
 \RequirePackage{booktabs}
 % Load adjustbox at the end of the preamble so that templates loading it later
@@ -73,14 +82,8 @@
 \AtBeginDocument{\providecommand{\SlideFooter}[1]{}}
 
 \begin{luacode*}
-  local kladde_path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")
-  if not kladde_path then
-    tex.error("kladde.lua not found", { "Install the Kladde Lua files where Kpathsea can find them." })
-    return
-  end
-
-  -- kladde.lua bundles every Lua module and returns kladde.core.
-  local kladde = dofile(kladde_path)
+  local kladde = kladde_core
+  if not kladde then return end
   local cfg = {}
   local includeonly_paths = nil
   cfg.verbose = token.get_macro("kladde@verbosevalue") == "true"
@@ -89,35 +92,11 @@
   end
 
   -- Read option macros as data, without interpolating them into Lua source.
-  for option, key in pairs({
-    citation = "citation",
-    ["paren-citation"] = "paren_citation",
-    ["save-dir"] = "save_dir",
-    header = "header",
-    profile = "profile",
-    ["slide-level"] = "slide_level",
-    audience = "audience",
-    h1 = "h1",
-    code = "code",
-    subtitles = "subtitles",
-  }) do
-    local value = token.get_macro("kladde@" .. option)
+  for _, option in ipairs(kladde.options) do
+    local value = option.key and token.get_macro("kladde@" .. option.key)
     if value and value ~= "" then
-      cfg[key] = value
+      cfg[option.field] = value
     end
-  end
-
-  if cfg.header then
-    local headings = {}
-    for heading in (cfg.header .. ","):gmatch("(.-),") do
-      heading = heading:match("^%s*(.-)%s*$")
-      if heading == "" then
-        tex.error("Invalid kladde header option", { "Provide a comma-separated list of command names without empty entries." })
-        return
-      end
-      headings[#headings + 1] = heading
-    end
-    cfg.header = headings
   end
 
   local resolved, config_error = kladde.resolve_config(cfg)

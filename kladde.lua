@@ -411,6 +411,7 @@ package.preload["kladde.core"] = function(...)
 	return assert(load([[
 local build = require("kladde.build")
 local positions = require("kladde.positions")
+local settings = require("kladde.settings")
 local default_config = require("kladde.default_config")
 
 
@@ -449,6 +450,8 @@ local core = {}
 
 
 
+
+
 local function copy_table(value)
    if type(value) ~= "table" then
       return value
@@ -470,10 +473,22 @@ local function resolve_config(cfg)
       end
    end
 
-   if config.profile ~= nil then
-      if config.profile ~= "handout" and config.profile ~= "slides" then
-         return nil, "profile must be handout or slides"
+
+
+   local header = config.header
+   if type(header) == "string" then
+      local headings = {}
+      for entry in (header .. ","):gmatch("(.-),") do
+         local heading = entry:match("^%s*(.-)%s*$")
+         if heading == "" then return nil, "header must be a comma-separated list of command names without empty entries" end
+         headings[#headings + 1] = heading
       end
+      config.header = headings
+   end
+
+   if config.profile ~= nil then
+      local wrong = settings.converter_error("profile", config.profile)
+      if wrong then return nil, wrong end
       local level = config.slide_level == nil and 2 or tonumber(config.slide_level)
       if not level or level % 1 ~= 0 or level < 1 or level > 6 then
          return nil, "slide-level must be an integer from 1 to 6"
@@ -485,32 +500,32 @@ local function resolve_config(cfg)
 
    if config.h1 ~= nil then
       if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
-      if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
-         return nil, "h1 must be section, frame, hide or outline"
-      end
+      local wrong = settings.converter_error("h1", config.h1)
+      if wrong then return nil, wrong end
       if config.h1 == "section" then config.h1 = nil end
    end
    if config.subtitles ~= nil then
       local value = config.subtitles
       if value == "true" then value = true elseif value == "false" then value = false end
-      if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
+      if value ~= true and value ~= false then return nil, settings.converter_error("subtitles", value) end
       if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
       config.subtitles = value or nil
    end
    if config.code ~= nil then
-      if config.code ~= "verbatim" and config.code ~= "listings" then
-         return nil, "code must be verbatim or listings"
-      end
+      local wrong = settings.converter_error("code", config.code)
+      if wrong then return nil, wrong end
       if config.code == "verbatim" then config.code = nil end
    end
-   if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
-      return nil, "audience must be student or instructor"
+   if config.audience ~= nil then
+      local wrong = settings.converter_error("audience", config.audience)
+      if wrong then return nil, wrong end
    end
 
    return config
 end
 
 core.resolve_config = resolve_config
+core.options = settings.converter
 
 
 
@@ -2771,7 +2786,7 @@ local lint = {}
 local function variants(source, metadata)
    local formats = {}
    for _, format in ipairs(settings.list(metadata and metadata.format)) do
-      if not settings.choice_error("format", format) then formats[#formats + 1] = format end
+      if not settings.value_error("formats", format) then formats[#formats + 1] = format end
    end
    if #formats == 0 then formats = { "text" } end
    local audiences = { "student" }
@@ -2781,12 +2796,8 @@ local function variants(source, metadata)
    local result = {}
    for _, format in ipairs(formats) do
       for _, audience in ipairs(audiences) do
-         local config = { audience = audience, collect_errors = true }
-         if format ~= "text" then
-            config.profile = format
-            config.slide_level = metadata and metadata["slide-level"]
-            if format == "slides" then config.h1 = metadata and metadata.h1 end
-         end
+         local config = settings.converter_config(format, metadata and metadata["slide-level"], metadata and metadata.h1)
+         config.audience, config.collect_errors = audience, true
          result[#result + 1] = config
       end
    end
@@ -5582,49 +5593,137 @@ package.preload["kladde.settings"] = function(...)
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local settings = {}
 
 
 
 
-settings.choices = {
-   { "format", "--format", "text", "handout", "slides" },
-   { "paper", "--paper", "a4", "letter" },
-   { "font_size", "--font-size", "10", "11", "12" },
-   { "slide_level", "--slide-level", "1", "2", "3", "4", "5", "6" },
-   { "h1", "--h1", "section", "frame", "hide", "outline" },
-   { "audience", "--audience", "student", "instructor" },
+
+
+local FORMATS = { "text", "handout", "slides" }
+local SLIDE_LEVELS = { "1", "2", "3", "4", "5", "6" }
+local H1 = { "section", "frame", "hide", "outline" }
+local AUDIENCES = { "student", "instructor" }
+
+settings.options = {
+   { field = "output", kind = "text", flags = { "-o", "--output" } },
+   { field = "formats", kind = "list", flags = { "--format" }, key = "format", values = FORMATS, marks = true },
+   { field = "audiences", kind = "list", flags = { "--audience" }, key = "audience", values = AUDIENCES, marks = true },
+   { field = "variant", kind = "text", flags = { "--variant" } },
+   { field = "title", kind = "text", flags = { "--title" }, key = "title" },
+   { field = "author", kind = "text", flags = { "--author" }, key = "author" },
+   { field = "date", kind = "text", flags = { "--date" }, key = "date" },
+   { field = "paper", kind = "text", flags = { "--paper" }, key = "paper", values = { "a4", "letter" } },
+   { field = "language", kind = "text", flags = { "--language" }, key = "language",
+pattern = "^%a[%w-]*$", expects = "one Babel language name", },
+   { field = "font_size", kind = "text", flags = { "--font-size" }, key = "font-size", values = { "10", "11", "12" } },
+   { field = "template", kind = "path", flags = { "--template" }, key = "template", marks = true },
+   { field = "title_image", kind = "path", flags = { "--title-image" }, key = "title-image" },
+   { field = "slide_level", kind = "text", flags = { "--slide-level" }, key = "slide-level", values = SLIDE_LEVELS, marks = true },
+   { field = "h1", kind = "text", flags = { "--h1" }, key = "h1", values = H1, marks = true },
+   { field = "citation_style", kind = "text", flags = { "--citation-style" }, key = "citation-style",
+pattern = "^%a[%w-]*$", expects = "one biblatex style name", },
+   { field = "log_file", kind = "text", flags = { "--log-file" } },
+   { field = "png", kind = "text", flags = { "--png" } },
+   { field = "bibliography", kind = "paths", flags = { "--bibliography" } },
+   { field = "document_bibliography", kind = "paths", key = "bibliography" },
+   { field = "instructor", kind = "flag", flags = { "--instructor" } },
+   { field = "watch", kind = "flag", flags = { "--watch" } },
+   { field = "verbose", kind = "flag", flags = { "-v", "--verbose" } },
+   { field = "clean", kind = "flag", flags = { "--clean" } },
+   { field = "clean_all", kind = "flag", flags = { "--clean-all" } },
+   { field = "toc", kind = "flag", flags = { "--toc" }, key = "toc" },
+   { field = "numbered", kind = "flag", flags = { "--numbered" }, key = "numbered" },
+   { field = "writing_margin", kind = "flag", flags = { "--writing-margin" }, key = "writing-margin", marks = true },
+   { field = "no_footer", kind = "flag", flags = { "--no-footer" }, key = "no-footer" },
+   { field = "speaker_notes", kind = "flag", flags = { "--speaker-notes" } },
+   { field = "no_bibliography", kind = "flag", flags = { "--no-bibliography" }, key = "no-bibliography" },
+   { field = "json", kind = "flag", flags = { "--json" } },
 }
 
+settings.converter = {
+   { field = "profile", key = "profile", values = { "handout", "slides" } },
+   { field = "slide_level", key = "slide-level", values = SLIDE_LEVELS },
+   { field = "h1", key = "h1", values = H1 },
+   { field = "code", key = "code", values = { "verbatim", "listings" } },
+   { field = "subtitles", key = "subtitles", values = { "true", "false" } },
+   { field = "audience", key = "audience", values = AUDIENCES },
+   { field = "citation", key = "citation" },
+   { field = "paren_citation", key = "paren-citation" },
 
-function settings.choice_error(field, value)
-   for _, choice in ipairs(settings.choices) do
-      if choice[1] == field then
-         for position = 3, #choice do
-            if value == choice[position] then return nil end
-         end
-         return "one of " .. table.concat(choice, ", ", 3)
-      end
-   end
-   return nil
+   { field = "header", key = "header" },
+   { field = "save_dir", key = "save-dir" },
+
+   { field = "document_id" },
+}
+
+local by_key = {}
+local by_field = {}
+for _, option in ipairs(settings.options) do
+   if option.key then by_key[option.key] = option end
+   by_field[option.field] = option
+end
+local converter_by_field = {}
+for _, option in ipairs(settings.converter) do converter_by_field[option.field] = option end
+
+
+function settings.entry(key)
+   return by_key[(key:gsub("_", "-"))]
 end
 
 
-
-local FRONT_MATTER = {
-   title = { "title", "text" }, author = { "author", "text" }, date = { "date", "text" },
-   format = { "formats", "list", "format" }, audience = { "audiences", "list", "audience" },
-   paper = { "paper", "text" }, language = { "language", "text" },
-   ["font-size"] = { "font_size", "text" }, ["slide-level"] = { "slide_level", "text" },
-   h1 = { "h1", "text" }, ["citation-style"] = { "citation_style", "text" },
-   template = { "template", "path" }, ["title-image"] = { "title_image", "path" },
-   toc = { "toc", "flag" }, numbered = { "numbered", "flag" },
-   ["writing-margin"] = { "writing_margin", "flag" }, ["no-footer"] = { "no_footer", "flag" },
-   ["no-bibliography"] = { "no_bibliography", "flag" }, bibliography = { "document_bibliography", "paths" },
-}
-
-function settings.entry(key)
-   return FRONT_MATTER[(key:gsub("_", "-"))]
+function settings.marking_keys()
+   local keys = {}
+   for _, option in ipairs(settings.options) do
+      if option.marks then keys[#keys + 1] = option.key end
+   end
+   return keys
 end
 
 function settings.keys(metadata)
@@ -5634,13 +5733,35 @@ function settings.keys(metadata)
    return keys
 end
 
-function settings.value_error(field, value)
-   if field == "language" or field == "citation_style" then
-      if not value:match("^%a[%w-]*$") then
-         return field == "language" and "one Babel language name" or "one biblatex style name"
+
+local function option_error(option, value)
+   if option.pattern then
+      if not value:match(option.pattern) then return option.expects end
+   elseif option.values then
+      for _, allowed in ipairs(option.values) do
+         if value == allowed then return nil end
       end
+      return "one of " .. table.concat(option.values, ", ")
    end
-   return settings.choice_error(field, value)
+   return nil
+end
+
+
+
+function settings.value_error(field, value)
+   local option = by_field[field]
+   return option and option_error(option, value)
+end
+
+
+
+function settings.converter_error(field, value)
+   local option = converter_by_field[field]
+   local values = option.values
+   for _, allowed in ipairs(values) do
+      if value == allowed then return nil end
+   end
+   return ("%s must be %s or %s"):format(option.key, table.concat(values, ", ", 1, #values - 1), values[#values])
 end
 
 function settings.list(value)
@@ -5649,10 +5770,25 @@ function settings.list(value)
    return {}
 end
 
+
+
+
+function settings.converter_config(format, slide_level, h1)
+   local config = {}
+   if format ~= "text" then
+      config.profile = format
+      config.slide_level = slide_level
+      if format == "slides" then config.h1 = h1 end
+   end
+   return config
+end
+
+
+
 function settings.problem(key, value)
-   local entry = settings.entry(key)
-   if not entry then return nil end
-   local kind = entry[2]
+   local option = settings.entry(key)
+   if not option then return nil end
+   local kind = option.kind
    local expected
    if kind == "flag" then
       if not (type(value) == "boolean") then expected = "true or false" end
@@ -5661,14 +5797,14 @@ function settings.problem(key, value)
          expected = kind == "list" and "a value or a list of values" or "a file or a list of files"
       elseif kind == "list" then
          for _, item in ipairs(settings.list(value)) do
-            expected = settings.choice_error(entry[3], item)
+            expected = option_error(option, item)
             if expected then break end
          end
       end
    elseif type(value) == "table" then
       expected = "a single value"
    else
-      expected = settings.value_error(entry[1], tostring(value))
+      expected = option_error(option, tostring(value))
    end
    if expected then return ("key %s expects %s"):format(key, expected) end
    return nil
@@ -6538,7 +6674,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "c61397acbdf7e009" }
+	return { version = "0.5.0", fingerprint = "347c98caca680876" }
 end
 
 return require("kladde.core")

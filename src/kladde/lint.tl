@@ -39,7 +39,7 @@ end
 local function variants(source: string, metadata: {string: front_matter.Value}): {{string: any}}
 	local formats: {string} = {}
 	for _, format in ipairs(settings.list(metadata and metadata.format)) do
-		if not settings.choice_error("format", format) then formats[#formats + 1] = format end
+		if not settings.value_error("formats", format) then formats[#formats + 1] = format end
 	end
 	if #formats == 0 then formats = { "text" } end
 	local audiences = { "student" }
@@ -49,12 +49,8 @@ local function variants(source: string, metadata: {string: front_matter.Value}):
 	local result: {{string: any}} = {}
 	for _, format in ipairs(formats) do
 		for _, audience in ipairs(audiences) do
-			local config: {string: any} = { audience = audience, collect_errors = true }
-			if format ~= "text" then
-				config.profile = format
-				config.slide_level = metadata and metadata["slide-level"]
-				if format == "slides" then config.h1 = metadata and metadata.h1 end
-			end
+			local config = settings.converter_config(format, metadata and metadata["slide-level"], metadata and metadata.h1)
+			config.audience, config.collect_errors = audience, true
 			result[#result + 1] = config
 		end
 	end

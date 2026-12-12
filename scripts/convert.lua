@@ -1,27 +1,18 @@
 -- Usage: texlua scripts/convert.lua INPUT OUTPUT_DIR [key=value ...]
+-- The keys are the converter's options with _ for - (see
+-- src/kladde/settings.tl), such as slide_level=3 or header=section,paragraph.
 local directory = arg[0]:match("^(.*)[/\\]scripts[/\\][^/\\]+$") or "."
 local function convert()
     assert(arg[1] and arg[2], "expected input path and output directory")
+    local kladde = dofile(directory .. "/kladde.lua")
+    local fields = {}
+    for _, option in ipairs(kladde.options) do fields[option.field] = true end
     local config = { save_dir = arg[2] }
-    local options = {
-        profile = true, slide_level = true, audience = true, h1 = true,
-        document_id = true, code = true, subtitles = true, citation = true, paren_citation = true, header = true,
-    }
     for index = 3, #arg do
         local key, value = arg[index]:match("^([%w_]+)=(.+)$")
-        assert(options[key], "invalid converter option: " .. arg[index])
-        if key == "header" then
-            config.header = {}
-            for heading in (value .. ","):gmatch("(.-),") do
-                heading = heading:match("^%s*(.-)%s*$")
-                assert(heading ~= "", "empty heading command")
-                config.header[#config.header + 1] = heading
-            end
-        else
-            config[key] = value
-        end
+        assert(fields[key], "invalid converter option: " .. arg[index])
+        config[key] = value
     end
-    local kladde = dofile(directory .. "/kladde.lua")
     return assert(kladde.convert(arg[1], config))
 end
 

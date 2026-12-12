@@ -1,5 +1,6 @@
 local build = require("kladde.build")
 local positions = require("kladde.positions")
+local settings = require("kladde.settings")
 local default_config = require "kladde.default_config"
 
 local type Config = default_config
@@ -36,6 +37,8 @@ local record core
 	type MapEntry = MapEntry
 	type SourceMap = SourceMap
 	resolve_config: function(cfg?: ConfigOverrides): Config, string
+	-- The converter's options, for kladde.sty and scripts/convert.lua.
+	options: {settings.ConverterOption}
 end
 
 local function copy_table(value: any): any
@@ -59,10 +62,22 @@ local function resolve_config(cfg?: ConfigOverrides): Config, string
 		end
 	end
 
-	if config.profile ~= nil then
-		if config.profile ~= "handout" and config.profile ~= "slides" then
-			return nil, "profile must be handout or slides"
+	-- Package options and scripts/convert.lua give the headings as one
+	-- comma-separated string.
+	local header = config.header
+	if header is string then
+		local headings: {string} = {}
+		for entry in (header .. ","):gmatch("(.-),") do
+			local heading = entry:match("^%s*(.-)%s*$")
+			if heading == "" then return nil, "header must be a comma-separated list of command names without empty entries" end
+			headings[#headings + 1] = heading
 		end
+		config.header = headings
+	end
+
+	if config.profile ~= nil then
+		local wrong = settings.converter_error("profile", config.profile)
+		if wrong then return nil, wrong end
 		local level = config.slide_level == nil and 2 or tonumber(config.slide_level)
 		if not level or level % 1 ~= 0 or level < 1 or level > 6 then
 			return nil, "slide-level must be an integer from 1 to 6"
@@ -74,32 +89,32 @@ local function resolve_config(cfg?: ConfigOverrides): Config, string
 
 	if config.h1 ~= nil then
 		if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
-		if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
-			return nil, "h1 must be section, frame, hide or outline"
-		end
+		local wrong = settings.converter_error("h1", config.h1)
+		if wrong then return nil, wrong end
 		if config.h1 == "section" then config.h1 = nil end
 	end
 	if config.subtitles ~= nil then
 		local value = config.subtitles
 		if value == "true" then value = true elseif value == "false" then value = false end
-		if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
+		if value ~= true and value ~= false then return nil, settings.converter_error("subtitles", value) end
 		if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
 		config.subtitles = value or nil
 	end
 	if config.code ~= nil then
-		if config.code ~= "verbatim" and config.code ~= "listings" then
-			return nil, "code must be verbatim or listings"
-		end
+		local wrong = settings.converter_error("code", config.code)
+		if wrong then return nil, wrong end
 		if config.code == "verbatim" then config.code = nil end
 	end
-	if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
-		return nil, "audience must be student or instructor"
+	if config.audience ~= nil then
+		local wrong = settings.converter_error("audience", config.audience)
+		if wrong then return nil, wrong end
 	end
 
 	return config as Config
 end
 
 core.resolve_config = resolve_config
+core.options = settings.converter
 
 -- In-memory pipeline. Pass the same resolved config to parse and write.
 -- Walk the parsed document before arranging its blocks into lecture frames.
