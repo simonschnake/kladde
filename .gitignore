@@ -1,13 +1,19 @@
 # LaTeX runs: tests, examples and local documents
 *.aux
+*.bbl
+*.bcf
+*.blg
 *.fdb_latexmk
 *.fls
 *.log
 *.nav
 *.out
 *.pdf
+*.run.xml
 *.snm
 *.synctex.gz
+*.synctex(busy)
+*.synctex.gz(busy)
 *.toc
 *.vrb
 

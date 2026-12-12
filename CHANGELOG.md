@@ -9,6 +9,8 @@ Such changes are listed under "Removed" or "Renamed".
 
 - `kladde.sty` no longer loads `array` and `tabularx`; Kladde's own output
   does not use them. A document that uses `tabularx` loads it itself.
+- `core.format_map` is no longer part of the module that `kladde.lua`
+  returns. `core.read_map` reads a fragment's source map.
 
 ### Changed
 
@@ -26,7 +28,8 @@ Such changes are listed under "Removed" or "Renamed".
   `ifluatex`.
 - A staging folder `kladde-tmp-*` that a crashed run left beside the
   fragments is removed by the next conversion in that folder once it is an
-  hour old. The CLI publishes its PDF and log the same way as fragments.
+  hour old. The CLI publishes its PDF and log the same way, in a hidden
+  `.kladde-tmp-*` folder beside them.
 
 ## 0.5.0 (2026-12-12)
 

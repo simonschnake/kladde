@@ -615,7 +615,7 @@ local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
 -- so the bundle may not be loaded yet.
 local function publish(source: string, destination: string)
 	load_bundle(script_directory())
-	local saved, err = require("kladde.fileutils").save_file(destination, read_file(source))
+	local saved, err = require("kladde.fileutils").save_file(destination, read_file(source), true)
 	if not saved then error(err, 0) end
 end
 
@@ -1553,7 +1553,7 @@ end
 -- kladde --explain-log LOG [--json]: the errors and overfull boxes of a
 -- LaTeX log (any build, such as a LaTeX project with \mdinput) at their
 -- Markdown lines, from the source maps beside the fragments (see
--- core.format_map). Errors outside fragments keep their TeX file and line.
+-- core.read_map). Errors outside fragments keep their TeX file and line.
 -- Overfull boxes need the layout-warnings package option. Exit 1 when the
 -- log has an error.
 local function explain_log_command(arguments: {string}): integer

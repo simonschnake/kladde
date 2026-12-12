@@ -616,7 +616,7 @@ local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
 
 local function publish(source, destination)
    load_bundle(script_directory())
-   local saved, err = require("kladde.fileutils").save_file(destination, read_file(source))
+   local saved, err = require("kladde.fileutils").save_file(destination, read_file(source), true)
    if not saved then error(err, 0) end
 end
 

@@ -619,7 +619,7 @@ end
 
 local MAP_HEADER = "% kladde source map 3 "
 
-function core.format_map(source, map, offset, cache_key)
+local function format_map(source, map, offset, cache_key)
    local lines = { MAP_HEADER .. cache_key, "source " .. source }
    for _, pair in ipairs(map) do
       local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
@@ -712,7 +712,7 @@ function core.convert(input_path, cfg)
 
 
 
-   local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
+   local success, err = fu.save_file(map_path, format_map(input_path, map, 1, cache_key))
    if success then
       success, err = fu.save_file(output_path, fragment)
    end
@@ -1519,6 +1519,7 @@ end
 
 
 
+
 local STALE_SECONDS = 3600
 
 local function remove_stale_stages(parent, now)
@@ -1526,7 +1527,7 @@ local function remove_stale_stages(parent, now)
    if lfs.attributes(folder, "mode") ~= "directory" then return end
    local stale = {}
    for name in lfs.dir(folder) do
-      local stamp = math.tointeger(tonumber(name:match("^kladde%-tmp%-(%d+)%-%d+$")))
+      local stamp = math.tointeger(tonumber(name:match("^%.?kladde%-tmp%-(%d+)%-%d+$")))
       if stamp and stamp < now - STALE_SECONDS then stale[#stale + 1] = parent .. name end
    end
    for _, stage in ipairs(stale) do
@@ -1540,7 +1541,9 @@ end
 
 
 
-function fileutils.save_file(path, content)
+
+
+function fileutils.save_file(path, content, hidden)
    local message = "Unable to write file: " .. path
    local parent = path:match("^(.*[/\\])") or ""
    local stamp, attempt = os.time(), 0
@@ -1548,7 +1551,7 @@ function fileutils.save_file(path, content)
    local stage
    while true do
       attempt = attempt + 1
-      stage = parent .. ("kladde-tmp-%d-%d"):format(stamp, attempt)
+      stage = parent .. (hidden and ".kladde-tmp-%d-%d" or "kladde-tmp-%d-%d"):format(stamp, attempt)
       local created, problem = lfs.mkdir(stage)
       if created then break end
       if not lfs.symlinkattributes(stage, "mode") then return nil, message .. ": " .. problem end
@@ -6535,7 +6538,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "2ef0e3946d030fbf" }
+	return { version = "0.5.0", fingerprint = "c61397acbdf7e009" }
 end
 
 return require("kladde.core")

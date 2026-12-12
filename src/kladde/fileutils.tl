@@ -36,7 +36,8 @@ function fileutils.read_file(path: string): string, string
 end
 
 
--- A staging folder of save_file this old was left by a run that crashed.
+-- A staging folder of save_file (hidden or not) this old was left by a run
+-- that crashed.
 -- The next save in the same folder removes it; a running save is younger.
 local STALE_SECONDS = 3600
 
@@ -45,7 +46,7 @@ local function remove_stale_stages(parent: string, now: integer)
 	if lfs.attributes(folder, "mode") ~= "directory" then return end
 	local stale: {string} = {}
 	for name in lfs.dir(folder) do
-		local stamp = math.tointeger(tonumber(name:match("^kladde%-tmp%-(%d+)%-%d+$")))
+		local stamp = math.tointeger(tonumber(name:match("^%.?kladde%-tmp%-(%d+)%-%d+$")))
 		if stamp and stamp < now - STALE_SECONDS then stale[#stale + 1] = parent .. name end
 	end
 	for _, stage in ipairs(stale) do
@@ -57,9 +58,11 @@ end
 -- Publish only after both writing and closing succeed. The temporary file
 -- lives beside the destination so renaming it stays on the same filesystem.
 -- Its folder name must not start with a dot: inside LuaLaTeX, openout_any=p
--- (TeX Live's default) refuses to create or write such paths. The content
--- is written as given, byte for byte, so it may be binary (the CLI's PDFs).
-function fileutils.save_file(path: string, content: string): boolean, string
+-- (TeX Live's default) refuses to create or write such paths. Outside TeX,
+-- hidden = true stages in .kladde-tmp-* instead, so a user's folder shows
+-- no staging folder while the CLI publishes its PDF there. The content is
+-- written as given, byte for byte, so it may be binary.
+function fileutils.save_file(path: string, content: string, hidden?: boolean): boolean, string
 	local message = "Unable to write file: " .. path
 	local parent = path:match("^(.*[/\\])") or ""
 	local stamp, attempt = os.time(), 0
@@ -67,7 +70,7 @@ function fileutils.save_file(path: string, content: string): boolean, string
 	local stage: string
 	while true do
 		attempt = attempt + 1
-		stage = parent .. ("kladde-tmp-%d-%d"):format(stamp, attempt)
+		stage = parent .. (hidden and ".kladde-tmp-%d-%d" or "kladde-tmp-%d-%d"):format(stamp, attempt)
 		local created, problem = lfs.mkdir(stage)
 		if created then break end
 		if not lfs.symlinkattributes(stage, "mode") then return nil, message .. ": " .. problem end

@@ -16,7 +16,7 @@ local fu = require "kladde.fileutils"
 local layout = require "kladde.layout"
 local md5 = require("md5")
 
--- One block of a source map (see core.format_map). Maps of versions 1 and 2
+-- One block of a source map (see format_map). Maps of versions 1 and 2
 -- have only tex, line and kind.
 local record MapEntry
 	tex: integer
@@ -208,7 +208,7 @@ end
 
 local MAP_HEADER = "% kladde source map 3 "
 
-function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key: string): string
+local function format_map(source: string, map: {{integer}}, offset: integer, cache_key: string): string
 	local lines = { MAP_HEADER .. cache_key, "source " .. source }
 	for _, pair in ipairs(map) do
 		local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
@@ -301,7 +301,7 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 
 	-- Publish the fragment only once its source map is ready. The cache line
 	-- moves every TeX line down by one.
-	local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
+	local success, err = fu.save_file(map_path, format_map(input_path, map, 1, cache_key))
 	if success then
 		success, err = fu.save_file(output_path, fragment)
 	end

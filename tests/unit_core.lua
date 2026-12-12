@@ -57,17 +57,27 @@ return function(luaunit)
 		local folder = helpers.TMP_DIR .. "/stale-stages"
 		assert(fileutils.create_directory(folder))
 		local old = folder .. "/kladde-tmp-1000-1"
+		local hidden = folder .. "/.kladde-tmp-1000-2"
 		local young = folder .. ("/kladde-tmp-%d-1"):format(os.time() - 60)
-		for _, stage in ipairs({ old, young }) do
+		for _, stage in ipairs({ old, hidden, young }) do
 			lfs.mkdir(stage)
 			helpers.write_file(stage .. "/output", "partial")
 		end
 		luaunit.assertEquals(fileutils.save_file(folder .. "/file.txt", "content"), true)
 		luaunit.assertEquals(lfs.attributes(old, "mode"), nil)
+		luaunit.assertEquals(lfs.attributes(hidden, "mode"), nil)
 		luaunit.assertEquals(lfs.attributes(young, "mode"), "directory")
 		luaunit.assertEquals(helpers.read_file(folder .. "/file.txt"), "content")
 		os.remove(young .. "/output")
 		lfs.rmdir(young)
+		-- The CLI stages hidden, beside a PDF in the user's folder.
+		local mkdir, made = lfs.mkdir, {}
+		lfs.mkdir = function(name) made[#made + 1] = name; return mkdir(name) end
+		local saved = fileutils.save_file(folder .. "/document.pdf", "%PDF\0binary", true)
+		lfs.mkdir = mkdir
+		luaunit.assertEquals(saved, true)
+		luaunit.assertStrContains(made[1], "/.kladde-tmp-")
+		luaunit.assertEquals(helpers.read_file(folder .. "/document.pdf"), "%PDF\0binary")
 	end
 
 	-- A folder that cannot be made is reported, not raised.
