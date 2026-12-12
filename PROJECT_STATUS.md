@@ -37,8 +37,9 @@ erhalten.
   `kladde.lua`, das alle Module per `package.preload` registriert. Nur das
   Bundle ist committet (als `linguist-generated`, ohne Diff-Anzeige). Paket
   und Overleaf-ZIP bestehen zur Laufzeit aus `kladde.sty` und
-  `kladde.lua` und brauchen kein Teal. Die CLI in `src/cli/kladde-cli.tl`
-  wird ebenso nach `kladde-cli.lua` übersetzt und committet. Das ganze
+  `kladde.lua` und brauchen kein Teal. Die CLI in `src/cli/` (Hauptmodul
+  `kladde-cli.tl` und die Module, die es nutzt) wird ebenso zu einem
+  ausführbaren Bundle `kladde-cli.lua` gebündelt und committet. Das ganze
   Projekt ist damit in einer Sprache geschrieben; Python wird nicht mehr
   gebraucht.
 - Teal 0.24.1 ist gepinnt. Ohne `tl` im `PATH` wird es per texlua nach
