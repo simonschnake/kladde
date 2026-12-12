@@ -150,6 +150,19 @@ return function(luaunit)
 		})
 	end
 
+	-- An environment warning ends with its \\begin{...} or \\end{...}.
+	function test_lint_gives_environment_warnings_their_end()
+		local function ranges(source)
+			local result = {}
+			for _, d in ipairs(lint.check(source, "notes.md")) do
+				result[#result + 1] = ("%d:%d-%d:%d"):format(d.line, d.column, d.end_line, d.end_column)
+			end
+			return result
+		end
+		luaunit.assertEquals(ranges("Text \\end{proof} here\n"), { "1:6-1:16" })
+		luaunit.assertEquals(ranges("Open \\begin{itemize}\n"), { "1:6-1:20" })
+	end
+
 	function test_lint_places_footnote_and_link_warnings()
 		luaunit.assertEquals(lines("Text[^a] and [^b].\n\n[^a]: one\n[^a]: two\n\n[label]: https://example.org\n"), {
 			"notes.md:1:14: warning: [footnote] undefined footnote b; kept literal",

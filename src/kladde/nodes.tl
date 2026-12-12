@@ -228,60 +228,63 @@ local record DivFence is NodeBase where self.type == "div_fence"
 	column: integer
 end
 
--- The opening of a div that is a LaTeX environment. arguments are raw LaTeX
--- ([..]{..} as written); title is the short form, a line of Markdown that
--- becomes one mandatory argument (heading, once inlines are parsed).
-local record EnvironmentBegin is NodeBase where self.type == "environment_begin"
+
+-- A rendered ::: div (divs.select): a container like Pandoc's Div. What it
+-- means in LaTeX is the writer's business. Divs that only select content
+-- (::: instructor, ::: slides ...) make no container.
+local enum DivKind
+	"environment"
+	"columns"
+	"column"
+	"figure"
+	"caption"
+end
+
+-- The position of a div's closing fence, for the source map.
+local record Mark
+end
+
+-- The fields of both stages:
+--   name, overlay   an environment's name and overlay (on slides)
+--   arguments       raw LaTeX after the attributes, as written: an
+--                   environment's [..]{..}, the layout of columns, a column's width
+--   title           an environment's short form, a line of Markdown that becomes
+--                   one mandatory argument (heading, once inlines are parsed)
+--   count           a column on slides: the visible columns sharing the line
+--   width, height   a figure's size, as for Image
+--   caption         whether a figure has a ::: caption
+local record RawDiv is NodeBase where self.type == "div"
+	kind: DivKind
+	name: string
+	overlay: string
+	arguments: string
+	title: string
+	count: integer
+	width: string
+	height: string
+	caption: boolean
+	closing: Mark
+	blocks: {RawBlock}
+end
+
+local record Div is NodeBase where self.type == "div"
+	kind: DivKind
 	name: string
 	overlay: string
 	arguments: string
 	title: string
 	heading: {Inline}
-end
-
--- Div markers: divs.select puts them where a rendered div opens and closes,
--- and only the writer turns them into LaTeX. (Until divs are containers,
--- the content between two markers is the div's.)
-local record EnvironmentEnd is NodeBase where self.type == "environment_end"
-	name: string
-end
-
--- ::: columns, on slides only; arguments are raw LaTeX, as written.
-local record ColumnsBegin is NodeBase where self.type == "columns_begin"
-	arguments: string
-end
-
-local record ColumnsEnd is NodeBase where self.type == "columns_end"
-end
-
--- ::: column: its width as written (arguments, raw LaTeX) or, on slides, the
--- number of visible columns sharing the line (count, set when they close).
-local record ColumnBegin is NodeBase where self.type == "column_begin"
-	arguments: string
 	count: integer
-end
-
-local record ColumnEnd is NodeBase where self.type == "column_end"
-end
-
-local record FigureBegin is NodeBase where self.type == "figure_begin"
-	-- As for Image; nil when the size could not be read.
 	width: string
 	height: string
-end
-
--- The ::: caption of a figure: the figure's content ends before it.
-local record Caption is NodeBase where self.type == "caption"
-end
-
-local record FigureEnd is NodeBase where self.type == "figure_end"
 	caption: boolean
+	closing: Mark
+	content: {Block}
 end
 
 local type RawBlock = RawHeader | RawList | RawParagraph | Blank | RawBlockquote
 	| RawTable | FootnoteDefinition | LinkDefinition | DivFence | HorizontalRule | Latex | Code
-	| DisplayMath | Image | SlideBreak | SlidePause | SlideNote | SlideFooter | EnvironmentBegin
-	| EnvironmentEnd | ColumnsBegin | ColumnsEnd | ColumnBegin | ColumnEnd | FigureBegin | Caption | FigureEnd
+	| DisplayMath | Image | SlideBreak | SlidePause | SlideNote | SlideFooter | RawDiv
 
 --------------------
 -- Parsed blocks
@@ -347,8 +350,7 @@ end
 local type Block = Header | List | ListItem | Paragraph | Blank | Blockquote | Table
 	| HorizontalRule | Latex | Code | DisplayMath | Image | SlideBreak
 	| SlidePause | SlideNote | SlideFooter | SlideFrame | LectureAnnotations
-	| SlideParagraph | SlideSubheading | EnvironmentBegin
-	| EnvironmentEnd | ColumnsBegin | ColumnsEnd | ColumnBegin | ColumnEnd | FigureBegin | Caption | FigureEnd
+	| SlideParagraph | SlideSubheading | Div
 
 -- Any parsed node, for traversals that treat inlines and blocks alike.
 local type Any = Inline | Block
@@ -411,15 +413,10 @@ local record nodes
 	type FootnoteDefinition = FootnoteDefinition
 	type LinkDefinition = LinkDefinition
 	type DivFence = DivFence
-	type EnvironmentBegin = EnvironmentBegin
-	type EnvironmentEnd = EnvironmentEnd
-	type ColumnsBegin = ColumnsBegin
-	type ColumnsEnd = ColumnsEnd
-	type ColumnBegin = ColumnBegin
-	type ColumnEnd = ColumnEnd
-	type FigureBegin = FigureBegin
-	type Caption = Caption
-	type FigureEnd = FigureEnd
+	type DivKind = DivKind
+	type Mark = Mark
+	type RawDiv = RawDiv
+	type Div = Div
 
 	type Paragraph = Paragraph
 	type Header = Header
@@ -433,14 +430,10 @@ local record nodes
 	type SlideSubheading = SlideSubheading
 end
 
--- The content of any node (nil for nodes without one). A resolved footnote
--- definition yields its blocks. Only the math pass uses it, to split the
--- text of whatever inline holds a placeholder; the writer and the other
--- traversals branch on the node types instead.
+-- The content field of any node (nil for nodes without one). Only the
+-- inline passes use it, for the text of whatever leaf holds a placeholder;
+-- the writer and the other traversals branch on the node types instead.
 function nodes.content(node: Any): string | {Any | string}
-	if node is Footnote and node.blocks then
-		return node.blocks
-	end
 	return (node as ContentView).content
 end
 
@@ -465,8 +458,9 @@ function nodes.children(node: Any): {{Any}}
 		if node.content then lists[#lists + 1] = node.content as {Any} end
 		if node.blocks then lists[#lists + 1] = node.blocks as {Any} end
 		return lists
-	elseif node is EnvironmentBegin then
-		return node.heading and { node.heading as {Any} } or NO_CHILDREN
+	elseif node is Div then
+		if node.heading then return { node.heading as {Any}, node.content as {Any} } end
+		return { node.content as {Any} }
 	elseif node is Table then
 		local lists: {{Any}} = {}
 		for _, cell in ipairs(node.headers) do lists[#lists + 1] = cell as {Any} end

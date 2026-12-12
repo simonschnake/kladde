@@ -601,9 +601,9 @@ end
 
 
 
+
 local function resolve_links(path)
-   for _ = 1, 32 do
-      if lfs.symlinkattributes(path, "mode") ~= "link" then return path end
+   while lfs.symlinkattributes(path, "mode") == "link" do
       local pipe = io.popen("readlink " .. shell_quote(path))
       local target = pipe:read("l")
       pipe:close()
@@ -611,7 +611,7 @@ local function resolve_links(path)
       if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
       path = absolute(target)
    end
-   fail("too many symbolic links: " .. path)
+   return path
 end
 
 

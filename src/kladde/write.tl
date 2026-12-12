@@ -339,15 +339,6 @@ local function write_slide_subheading(ast: nodes.SlideSubheading, out: Buffer, c
 	emit(out, "\\par\n")
 end
 
-local function write_environment_begin(ast: nodes.EnvironmentBegin, out: Buffer, config: Config)
-	emit(out, "\n\\begin{", ast.name, "}", attributes.overlay(ast.overlay), ast.arguments)
-	if ast.heading then
-		emit(out, "{")
-		walk_nodes(ast.heading, out, config)
-		emit(out, "}")
-	end
-end
-
 -- [text]{.a .b on=2-} is \a<2->{\b<2->{text}}.
 local function write_span(ast: nodes.Span, out: Buffer, config: Config)
 	local overlay = config.profile == "slides" and attributes.overlay(ast.overlay) or ""
@@ -397,32 +388,46 @@ local function write_image(ast: nodes.Image | nodes.InlineImage, out: Buffer)
 		"max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
 end
 
--- The LaTeX of the div markers that divs.select puts into the tree.
-local function write_div_marker(node: Block, out: Buffer, config: Config)
+-- A div (divs.select): what its kind means in LaTeX, around its content.
+-- The source map marks its opening fence (write_block) and, where LaTeX
+-- closes it, its closing fence.
+local function write_div(div: nodes.Div, out: Buffer, config: Config)
 	local slides = config.profile == "slides"
-	if node is nodes.EnvironmentEnd then
-		emit(out, "\n\\end{", node.name, "}")
-	elseif node is nodes.ColumnsBegin then
-		emit(out, "\n\\begin{columns}", node.arguments ~= "" and node.arguments or "[T,onlytextwidth]")
-	elseif node is nodes.ColumnsEnd then
-		emit(out, "\n\\end{columns}")
-	elseif node is nodes.ColumnBegin then
-		if slides and node.arguments ~= "" then
-			emit(out, "\n\\begin{column}", node.arguments)
-		elseif slides and node.count then
-			emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", node.count - 1, node.count))
+	local kind = div.kind
+	if kind == "environment" then
+		emit(out, "\n\\begin{", div.name, "}", attributes.overlay(div.overlay), div.arguments)
+		if div.heading then
+			emit(out, "{")
+			walk_nodes(div.heading, out, config)
+			emit(out, "}")
+		end
+	elseif kind == "columns" then
+		-- In a script the columns follow each other.
+		if slides then emit(out, "\n\\begin{columns}", div.arguments ~= "" and div.arguments or "[T,onlytextwidth]") end
+	elseif kind == "column" then
+		if slides and div.arguments ~= "" then
+			emit(out, "\n\\begin{column}", div.arguments)
+		elseif slides and div.count then
+			emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", div.count - 1, div.count))
 		else
 			emit(out, "\n\\par")
 		end
-	elseif node is nodes.ColumnEnd then
-		emit(out, slides and "\n\\end{column}" or "\n\\par")
-	elseif node is nodes.FigureBegin then
+	elseif kind == "figure" then
 		emit(out, "\n\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{",
-			size_keys({ width = node.width, height = node.height }), "max width=\\linewidth}")
-	elseif node is nodes.Caption then
+			size_keys({ width = div.width, height = div.height }), "max width=\\linewidth}")
+	elseif kind == "caption" then
 		emit(out, "\n\\end{adjustbox}\\par")
-	elseif node is nodes.FigureEnd then
-		if not node.caption then emit(out, "\n\\end{adjustbox}") end
+	end
+	for _, child in ipairs(div.content) do write_block(child, out, config) end
+	mark(out, div.closing as Block, "")
+	if kind == "environment" then
+		emit(out, "\n\\end{", div.name, "}")
+	elseif kind == "columns" then
+		if slides then emit(out, "\n\\end{columns}") end
+	elseif kind == "column" then
+		emit(out, slides and "\n\\end{column}" or "\n\\par")
+	elseif kind == "figure" then
+		if not div.caption then emit(out, "\n\\end{adjustbox}") end
 		emit(out, "\n\\par\\endgroup")
 	end
 end
@@ -592,9 +597,7 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	elseif node is nodes.Table then write_table(node, out, config)
 	elseif node is nodes.Latex then emit(out, "\n", node.content)
 	elseif node is nodes.Code then write_code(node, out, config)
-	elseif node is nodes.EnvironmentBegin then write_environment_begin(node, out, config)
-	elseif node is nodes.EnvironmentEnd | nodes.ColumnsBegin | nodes.ColumnsEnd | nodes.ColumnBegin | nodes.ColumnEnd
-		| nodes.FigureBegin | nodes.Caption | nodes.FigureEnd then write_div_marker(node, out, config)
+	elseif node is nodes.Div then write_div(node, out, config)
 	elseif node is nodes.DisplayMath then write_display_math(node, out)
 	elseif node is nodes.Image then write_image(node, out)
 	elseif node is nodes.HorizontalRule then

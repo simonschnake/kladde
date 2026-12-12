@@ -64,6 +64,48 @@ return function(luaunit)
 		luaunit.assertStrContains(create_error, "simulated mkdir error")
 	end
 
+	-- Outside LuaTeX there is no luatexbase to take the callbacks.
+	function test_report_layout_needs_luatexbase()
+		luaunit.assertEquals(core.report_layout(), false)
+	end
+
+	-- On Windows rename can refuse an existing destination: the complete new
+	-- file is ready, so the old one is removed and the rename retried.
+	function test_save_file_replaces_an_existing_file_on_windows()
+		local path = helpers.TMP_DIR .. "/windows-replace.txt"
+		helpers.write_file(path, "old")
+		local rename, separator = os.rename, fileutils.path_separator
+		local refused = false
+		fileutils.path_separator = "\\"
+		os.rename = function(from, to)
+			if not refused then refused = true; return nil, "file exists" end
+			return rename(from, to)
+		end
+		local ok, saved = pcall(fileutils.save_file, path, "new")
+		os.rename, fileutils.path_separator = rename, separator
+		luaunit.assertEquals({ ok, saved, refused }, { true, true, true })
+		luaunit.assertEquals(helpers.read_file(path), "new")
+	end
+
+	-- Every node type has a writer; anything else is a bug, reported as such.
+	function test_writer_rejects_an_unknown_node()
+		local ok, message = pcall(require("kladde.write"), { { type = "nonsense" } }, assert(core.resolve_config({})))
+		luaunit.assertEquals(ok, false)
+		luaunit.assertStrContains(message, "Unknown type: nonsense")
+	end
+
+	-- divs.select takes every div fence out before the inline stage; one that
+	-- got through would be a bug, reported as such.
+	function test_inline_stage_rejects_an_unselected_fence()
+		local divs = require("kladde.divs")
+		local select = divs.select
+		divs.select = function(ast) return ast end
+		local ok, message = pcall(require("kladde.parse"), "::: note\nText\n:::\n")
+		divs.select = select
+		luaunit.assertEquals(ok, false)
+		luaunit.assertStrContains(message, "unexpected div_fence block")
+	end
+
 	function test_get_output_path_uses_configured_save_directory()
 		local output_path = core.get_output_path("chapters/introduction.md", {
 			save_dir = "generated",

@@ -276,6 +276,21 @@ return function(luaunit)
 			"\\PackageError{kladde}{Markdown links require hyperref}")
 	end
 
+	-- An image by shortcut reference to something that is no local file stays
+	-- text; its empty "suffix" made links.protect loop on one index.
+	function test_image_shortcut_reference_to_a_url_stays_text()
+		luaunit.assertEquals(helpers.transform("[img]:c:\n![img]\n"), "![img]\n")
+	end
+
+	-- A div fence in a footnote definition is selected like any nested div:
+	-- an unclosed one is the writer's error, not an internal one.
+	function test_div_fence_in_a_footnote_definition()
+		local ok, message = pcall(require("kladde.parse"), "Text[^a]\n\n[^a]: ::: note\n", nil, "notes.md")
+		luaunit.assertEquals(ok, false)
+		luaunit.assertEquals(message, "notes.md:3: unclosed div fence (note)")
+		luaunit.assertStrContains(helpers.transform("Text[^a]\n\n[^a]: See ::: here.\n"), "}See ::: here.}")
+	end
+
 	function test_nested_footnote_definitions_stay_literal()
 		local text = helpers.transform("See[^a].\n\n[^a]: Outer text.\n\n    [^b]: Nested definition.\n")
 		luaunit.assertEquals(text:find("Outer text.\n[\\textasciicircum{}b]: Nested definition.}", 1, true) ~= nil, true)

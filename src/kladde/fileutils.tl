@@ -1,9 +1,13 @@
 local lfs = require("lfs")
 local md5 = require("md5")
 
-local fileutils = {}
+local record fileutils
+    -- The directory separator of the running system ("\\" on Windows); a
+    -- field, so that tests can take the Windows path on any system.
+    path_separator: string
+end
 
-local path_separator = package.config:sub(1, 1)
+fileutils.path_separator = package.config:sub(1, 1)
 
 local function is_windows_absolute_path(path: string): boolean
     return path:match("^%a:[/\\]") ~= nil
@@ -17,7 +21,7 @@ local function join_path(base: string, part: string): string
     if base == "" then
         return part
     end
-    return base .. path_separator .. part
+    return base .. fileutils.path_separator .. part
 end
 
 -- Function to read file content
@@ -62,7 +66,7 @@ function fileutils.save_file(path: string, content: string): boolean, string
             published, problem = os.rename(temporary, path)
             -- On Windows rename can refuse an existing destination. The
             -- complete replacement is ready, so remove only the old file.
-            if not published and path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
+            if not published and fileutils.path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
                 local removed: boolean
                 removed, problem = os.remove(path)
                 if removed then published, problem = os.rename(temporary, path) end

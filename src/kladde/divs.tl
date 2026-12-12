@@ -44,7 +44,10 @@ local record Fence
 	visible: boolean
 	annotation: FenceAnnotation
 	layout: string
-	columns: {nodes.ColumnBegin}
+	-- A rendered div: its container and the output its blocks went to before.
+	div: nodes.RawDiv
+	div_outer: {RawBlock}
+	columns: {nodes.RawDiv}
 	caption: boolean
 	outer_hidden_level: integer
 	-- A visible ::: notes on a slide: its blocks go into note, not the output.
@@ -166,10 +169,26 @@ function divs.select(
 	local output: {RawBlock} = {}
 	local stack: {Fence} = {}
 	local current: Fence
-	local function add<T is RawBlock>(marker: T): T
-		positions.blocks[marker] = positions.blocks[current]
-		output[#output + 1] = marker
-		return marker
+	local function add<T is RawBlock>(block: T): T
+		positions.blocks[block] = positions.blocks[current]
+		output[#output + 1] = block
+		return block
+	end
+	-- A rendered div opens: the blocks up to its closing fence go into it.
+	local function open(fence: Fence, div: nodes.RawDiv): nodes.RawDiv
+		div.type, div.blocks, div.closing = "div", {}, {}
+		add(div)
+		-- Off slides a column group writes nothing of its own to map.
+		if div.kind == "columns" and not slides then positions.blocks[div] = nil end
+		fence.div, fence.div_outer, output = div, output, div.blocks
+		return div
+	end
+	-- The innermost rendered div the next block goes into, if any.
+	local function enclosing_div(): nodes.RawDiv
+		for index = #stack, 1, -1 do
+			if stack[index].div then return stack[index].div end
+		end
+		return nil
 	end
 	local previous_fence_end: integer
 	local hidden_level: integer
@@ -223,6 +242,14 @@ function divs.select(
 				end
 			end
 			if not hidden_level and (not parent or (parent.visible and not parent.annotation)) and select_children(block) then
+				-- A slide starts at the top, never inside an environment, columns
+				-- or a figure, which LaTeX could not close on the slide before.
+				local div = lecture and enclosing_div()
+				if div and ((block is nodes.RawHeader and not block.indented and block.level <= config.slide_level)
+					or block is nodes.SlideBreak) then
+					fail((block is nodes.SlideBreak and "a slide break" or "a slide heading")
+						.. " cannot be inside ::: " .. (div.name or div.kind) .. "; close the div first", positions.line(block) or 1)
+				end
 				append_block(output, block)
 			end
 		else
@@ -243,19 +270,20 @@ function divs.select(
 				end
 				stack[#stack] = nil
 				hidden_level = parent.outer_hidden_level
-				if parent.visible and parent.layout == "columns" then
-					if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
-					if slides then
+				local div = parent.div
+				if div then
+					if div.kind == "columns" then
+						if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
 						-- Columns without a width of their own share the line.
-						for _, column in ipairs(parent.columns) do column.count = #parent.columns end
-						add({ type = "columns_end" } as nodes.ColumnsEnd)
+						if slides then
+							for _, column in ipairs(parent.columns) do column.count = #parent.columns end
+						end
 					end
-				elseif parent.visible and parent.layout == "environment" then
-					add({ type = "environment_end", name = parent.environment } as nodes.EnvironmentEnd)
-				elseif parent.visible and parent.layout == "column" then
-					add({ type = "column_end" } as nodes.ColumnEnd)
-				elseif parent.visible and parent.layout == "figure" then
-					add({ type = "figure_end", caption = parent.caption } as nodes.FigureEnd)
+					-- The closing fence in the source map, where LaTeX closes the div.
+					if div.kind ~= "caption" and (div.kind ~= "columns" or slides) then
+						positions.blocks[div.closing] = positions.blocks[node]
+					end
+					output = parent.div_outer
 				end
 				if parent.note then
 					positions.block(parent.note, parent.line, protected:sub(parent.position, node.ending - 1))
@@ -309,26 +337,27 @@ function divs.select(
 					for _, class in ipairs(classes(node.attributes)) do
 						if class == "columns" then
 							node.layout, node.columns = class, {}
-							if slides then add({ type = "columns_begin", arguments = node.arguments } as nodes.ColumnsBegin) end
+							open(node, { kind = "columns", arguments = node.arguments } as nodes.RawDiv)
 						elseif class == "column" then
 							if not parent or not parent.columns then
 								fail("column requires columns", node.line)
 							else
 								node.layout = class
-								table.insert(parent.columns, add({ type = "column_begin", arguments = node.arguments } as nodes.ColumnBegin))
+								table.insert(parent.columns, open(node, { kind = "column", arguments = node.arguments } as nodes.RawDiv))
 							end
 						elseif class == "figure" then
 							node.layout = class
 							local parsed = attributes.parse(node.attributes:sub(2, -2))
 							local size, problem = attributes.size(parsed and parsed.pairs or {})
 							if problem then fail("figure " .. problem, node.line) end
-							add({ type = "figure_begin", width = size and size.width, height = size and size.height } as nodes.FigureBegin)
+							open(node, { kind = "figure", width = size and size.width, height = size and size.height } as nodes.RawDiv)
 						elseif class == "caption" then
 							if not parent or parent.layout ~= "figure" or parent.caption then
 								fail("expected one caption in figure", node.line)
 							else
-								parent.caption = true
-								add({ type = "caption" } as nodes.Caption)
+								parent.caption, parent.div.caption = true, true
+								open(node, { kind = "caption" } as nodes.RawDiv)
+								-- On slides a figure shows no caption.
 								node.visible = not slides
 							end
 						end
@@ -343,9 +372,8 @@ function divs.select(
 						if arguments ~= "" and not arguments:match("^[%[{]") then
 							arguments, title = "", arguments
 						end
-						local opening: nodes.EnvironmentBegin = { type = "environment_begin", name = name,
-							overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title }
-						add(opening)
+						open(node, { kind = "environment", name = name, overlay = slides and overlay(node.attributes) or nil,
+							arguments = arguments, title = title } as nodes.RawDiv)
 					elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
 						warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
 					end

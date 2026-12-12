@@ -128,6 +128,14 @@ return function(luaunit)
 		luaunit.assertEquals(path, output)
 	end
 
+	-- A block that writes nothing (an empty tex block) leaves its marker right
+	-- before the next one's; both name the next TeX line.
+	function test_source_map_skips_a_marker_of_an_empty_block()
+		local tex, map = map_of("```tex\n```\n)\n")
+		luaunit.assertEquals(tex, "\n)\n")
+		luaunit.assertEquals({ map[1][1], map[1][2], map[2][1], map[2][2] }, { 2, 1, 2, 3 })
+	end
+
 	-- Display math drops the indentation before it, also across the source
 	-- line marker between the paragraph and the formula, and keeps the map.
 	function test_display_math_drops_the_indentation_before_it()

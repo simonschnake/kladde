@@ -152,13 +152,16 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			element.content = add_inline_nodes(element.blocks, warnings, context, true)
 			element.blocks = nil
 			block = element
-		elseif element is nodes.EnvironmentBegin then
-			if element.title then element.heading = parse_content(element.title, positions.line(element), false, true) end
-			block = element
+		elseif element is nodes.RawDiv then
+			local div: nodes.Div = { type = "div", kind = element.kind, name = element.name, overlay = element.overlay,
+				arguments = element.arguments, title = element.title, count = element.count, width = element.width,
+				height = element.height, caption = element.caption, closing = element.closing,
+				content = add_inline_nodes(element.blocks, warnings, context, disabled) }
+			if element.title then div.heading = parse_content(element.title, positions.line(element), false, true) end
+			positions.resolve_block(div.closing, div.closing, context.source)
+			block = div
 		elseif element is nodes.Blank | nodes.HorizontalRule | nodes.Latex | nodes.Code | nodes.DisplayMath
-			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideFooter
-			| nodes.EnvironmentEnd | nodes.ColumnsBegin | nodes.ColumnsEnd | nodes.ColumnBegin | nodes.ColumnEnd
-			| nodes.FigureBegin | nodes.Caption | nodes.FigureEnd then
+			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideFooter then
 			-- Leaf blocks without inline content are the same in both stages.
 			block = element
 		else
@@ -209,6 +212,9 @@ local function collect_definitions(ast: {RawBlock}, context: InlineContext, warn
 					item.blocks = collect_definitions(item.blocks or parse_blocks.parse(normalize_input(item.content), false, true),
 						context, warnings, disabled)
 				end
+			elseif element is nodes.RawDiv then
+				-- Definitions in a div count for the whole document, as at the top.
+				element.blocks = collect_definitions(element.blocks, context, warnings, disabled)
 			end
 			result[#result + 1] = element
 		end
@@ -274,7 +280,11 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 			line_map[#line_map + 1] = line
 			line = line + 1
 		end
-		local blocks = collect_definitions(parse_blocks.parse(definition_source, false, true, line_map), context, warnings, true)
+		-- Its divs are selected like those of any nested content (a list item,
+		-- a quote); a fence left raw would reach the inline stage.
+		local raw = divs.select(parse_blocks.parse(definition_source, false, true, line_map), definition_source,
+			config, source_id, warnings, true)
+		local blocks = collect_definitions(raw, context, warnings, true)
 		return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
 	end
 	local document: Document = { comments = comment_tokens, warnings = warnings }

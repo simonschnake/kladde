@@ -46,6 +46,7 @@ local INTENDED_ERRORS = {
 	"image attribute",
 	"expected one caption in figure",
 	"unclosed div fence",
+	"cannot be inside ::: ",
 }
 
 --------------------
@@ -518,9 +519,20 @@ local function check(source, variant, damaged)
 	if braces then return "unbalanced braces in output: " .. braces end
 end
 
+-- A generated document takes well under a million Lua instructions per
+-- variant; one that runs past BUDGET is caught in a loop.
+local BUDGET = 50000000
+local HANG = "did not finish within the instruction budget"
+
+-- Under tests/coverage.lua a line hook counts lines; it stays, without a budget.
+local budget = debug.gethook() == nil
+
 local function failure(source, damaged)
 	for _, variant in ipairs(VARIANTS) do
-		local problem = check(source, variant, damaged)
+		if budget then debug.sethook(function() debug.sethook(); error(HANG, 0) end, "", BUDGET) end
+		local ok, problem = pcall(check, source, variant, damaged)
+		if budget then debug.sethook() end
+		if not ok then problem = tostring(problem) end
 		if problem then return problem, variant end
 	end
 end

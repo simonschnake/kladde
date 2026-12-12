@@ -345,7 +345,9 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 			elseif image or options.disable_links then
 				-- Not a link here (an image, or a link inside a link label).
 				output[#output + 1] = source:sub(index, index)
-				literal_until[match.label_end + 1] = match.finish
+				-- A shortcut reference ([label]) has nothing after its label to
+				-- keep: an end before the start would loop on the same index.
+				if match.finish > match.label_end then literal_until[match.label_end + 1] = match.finish end
 				index = index + 1
 			else
 				local content: {Inline} = { nodes.text(match.label) }

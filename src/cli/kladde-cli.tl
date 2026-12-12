@@ -599,10 +599,10 @@ local function validate(options: Options)
 end
 
 -- Follow symlinks, so a link such as ~/.local/bin/kladde finds the files
--- installed next to the script it points to.
+-- installed next to the script it points to. The chain ends: the system
+-- resolved it (up to its own limit) when texlua opened the script.
 local function resolve_links(path: string): string
-	for _ = 1, 32 do
-		if lfs.symlinkattributes(path, "mode") ~= "link" then return path end
+	while lfs.symlinkattributes(path, "mode") == "link" do
 		local pipe = io.popen("readlink " .. shell_quote(path))
 		local target = pipe:read("l")
 		pipe:close()
@@ -610,7 +610,7 @@ local function resolve_links(path: string): string
 		if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
 		path = absolute(target)
 	end
-	fail("too many symbolic links: " .. path)
+	return path
 end
 
 -- The directory holding this script. In a checkout it also holds kladde.sty,

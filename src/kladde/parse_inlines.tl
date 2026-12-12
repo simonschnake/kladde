@@ -236,11 +236,9 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 		end
 		warnings[#warnings + 1] = warning
 	end
-	local parsed = inline_pattern:match(protected) as {Inline}
-	if parsed == nil then
-		parsed = { nodes.text(protected) }
-		positions.offsets[parsed[1]] = { first = 1, last = #protected }
-	end
+	-- Text and stray characters take whatever no construct does, so the
+	-- grammar always matches.
+	local parsed = assert(inline_pattern:match(protected) as {Inline}, "inline grammar did not match")
 	parsed = emphasis.resolve(protected, parsed)
 	local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
 	if locate_after_links then

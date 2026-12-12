@@ -20,19 +20,35 @@ Such changes are listed under "Removed" or "Renamed".
   inside a paragraph stays text. Ordered markers have at most nine digits.
 - `kladde --check --json` and `--explain-log --json` give `end_line` and
   `end_column` where the end of a range is known.
+- In slides and handouts, a slide heading (at or above the slide level) or a
+  slide break inside an environment, columns or a figure is an error: a
+  slide cannot start where LaTeX would have to close the div on the slide
+  before. Close the div first. In a script, headings inside an environment
+  stay allowed, and divs that only select content (`::: instructor`) are
+  not affected.
 
 ### Fixed
 
 - A link only in an environment's title or a frame subtitle requires
   hyperref like any other link.
+- An image by shortcut reference to something that is no local file
+  (`![img]` with `[img]: c:`) made Kladde hang (also in 0.4.0).
+- A footnote definition starting with a div fence (`[^a]: ::: note`) stopped
+  with an internal error; its divs are now selected like those of a list
+  item or quote (also in 0.3.0).
+- Run through a chain of 32 symbolic links, which macOS still follows, the
+  CLI gave up with "too many symbolic links" although it had reached the
+  script; it now follows any chain the system has resolved.
 
 ### Internal
 
 - Every traversal goes through `nodes.children`. Headings and frames carry
   their attributes (`attr`), images their size as written, tables
-  `left`/`center`/`right`/`default`; div markers are typed nodes and only
-  the writer writes LaTeX. Nodes have source ranges (`core.position`), and
-  loose lists are marked `loose`.
+  `left`/`center`/`right`/`default`, and only the writer writes LaTeX.
+  Rendered divs are containers (`Div` with `kind`
+  and `content`), like Pandoc's Div; divs that only select content leave no
+  node. Nodes have source ranges (`core.position`), and loose lists are
+  marked `loose`.
 
 ## 0.4.0 (2026-12-11)
 

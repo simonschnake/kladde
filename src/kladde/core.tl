@@ -164,8 +164,6 @@ local function serialize_value(value: any): string
         return string.format("%q", value as string)
     elseif value_type == "number" or value_type == "boolean" then
         return tostring(value)
-    elseif value_type == "nil" then
-        return "nil"
     end
 
     return string.format("%s:%s", value_type, tostring(value))

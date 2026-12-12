@@ -359,6 +359,12 @@ test("explains a LaTeX log at its Markdown lines", function()
 	assert(code == 1 and out:find('"line":10,"column":3', 1, true), out)
 	assert(out:find('"end_line":10,"end_column":16', 1, true), out)
 	assert(out:find('"end_line":12,"end_column":6', 1, true), out)
+	-- An older map bounds a paragraph only by the next block: TeX line 8 of
+	-- the paragraph from source line 7 is at most line 8, before the block at 9.
+	write(map, "% kladde source map 1\nsource ./slides.md\n2 4\n5 7 p\n9 9\n")
+	write(work .. "/project-log/older.log", "./" .. fragment .. ":8: Undefined control sequence.\n")
+	code, out = kladde("--explain-log project-log/older.log")
+	assert(code == 1 and out == "./slides.md:8:1: error: [latex] Undefined control sequence.\n", out)
 	write(work .. "/project-log/clean.log", "This is LuaHBTeX\nOutput written on main.pdf\n")
 	code, out = kladde("--explain-log project-log/clean.log")
 	assert(code == 0 and out == "", out)
@@ -455,6 +461,17 @@ test("runs through a chain of symbolic links", function()
 	local code, out = sh(env .. quote(work .. "/bin/kladde") .. " notes.md -o linked.pdf")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/linked.pdf"):find("Tilde path", 1, true))
+	-- As long a chain as the system follows (32 links on macOS): Kladde used
+	-- to give up after 32 hops even when the last one reached the script.
+	-- The chain lives under the resolved path: on macOS /var is itself a link.
+	local pipe = io.popen("cd " .. quote(work) .. " && pwd -P")
+	local real = pipe:read("l")
+	pipe:close()
+	local chain = "ln -s " .. quote(cli) .. " " .. quote(real .. "/bin/hop0")
+	for hop = 1, 31 do chain = chain .. " && ln -s hop" .. (hop - 1) .. " " .. quote(real .. "/bin/hop" .. hop) end
+	assert(sh(chain) == 0)
+	code, out = sh(env .. quote(real .. "/bin/hop31") .. " --version")
+	assert(code == 0 and out:find("^kladde "), out)
 end)
 
 -- Installed from the TeX Live archive, the templates are not beside the script.
@@ -472,12 +489,12 @@ test("finds the built-in templates through kpathsea", function()
 	code, out = sh(env .. search .. lonely_cli .. " lonely.md -o lonely-front.pdf")
 	assert(code == 0, out)
 	assert(pdf_text(work .. "/lonely-front.pdf"):find("Found the bundle", 1, true))
-	-- Without them on the search path the build stops before LaTeX, unless a
-	-- TeX installation provides the package.
-	if sh("kpsewhich kladde-article.tex >/dev/null") ~= 0 then
-		code, out = sh(env .. "TEXINPUTS= " .. lonely_cli .. " notes.md -o lonely.pdf")
-		assert(code == 2 and out:find("built-in template not found: kladde-", 1, true), out)
-	end
+	-- Without them on the search path the build stops before LaTeX. A search
+	-- path without a trailing colon leaves out the TeX installation, which may
+	-- provide the package itself.
+	code, out = sh(env .. "TEXINPUTS=" .. quote(work .. "/nowhere") .. " LUAINPUTS=" .. quote(root .. ":") .. " "
+		.. lonely_cli .. " notes.md -o lonely.pdf")
+	assert(code == 2 and out:find("built-in template not found: kladde-", 1, true), out)
 end)
 
 test("keeps the previous PDF when it cannot be replaced", function()
@@ -497,6 +514,16 @@ test("keeps the previous PDF when it cannot be replaced", function()
 	code, out = kladde("notes.md -o " .. quote(output))
 	assert(code == 0, out)
 	assert(pdf_text(output):find("Unpublished", 1, true))
+	-- A rename onto a directory fails: the temporary copy goes, the error shows.
+	local blocked = work .. "/blocked.pdf"
+	assert(lfs.mkdir(blocked))
+	write(blocked .. "/keep", "")
+	local build = work .. "/fake-build"
+	assert(lfs.mkdir(build))
+	write(build .. "/document.pdf", "%PDF")
+	code, out = sh(env .. quote(cli) .. " --hook-success " .. quote(build) .. " " .. quote(blocked))
+	assert(code == 1 and out:find("kladde: ", 1, true), out)
+	for name in lfs.dir(work) do assert(not name:match("^%.kladde%-.*%.tmp$"), "temporary copy left: " .. name) end
 end)
 
 -- Options --------------------------------------------------------------------

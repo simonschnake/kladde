@@ -557,8 +557,6 @@ local function serialize_value(value)
       return string.format("%q", value)
    elseif value_type == "number" or value_type == "boolean" then
       return tostring(value)
-   elseif value_type == "nil" then
-      return "nil"
    end
 
    return string.format("%s:%s", value_type, tostring(value))
@@ -976,6 +974,9 @@ local divs = {}
 
 
 
+
+
+
 local annotations = { notes = "slide_note", footer = "slide_footer" }
 
 local function append_block(output, node)
@@ -1089,10 +1090,26 @@ instructor = instructor == true, student = not instructor, }
    local output = {}
    local stack = {}
    local current
-   local function add(marker)
-      positions.blocks[marker] = positions.blocks[current]
-      output[#output + 1] = marker
-      return marker
+   local function add(block)
+      positions.blocks[block] = positions.blocks[current]
+      output[#output + 1] = block
+      return block
+   end
+
+   local function open(fence, div)
+      div.type, div.blocks, div.closing = "div", {}, {}
+      add(div)
+
+      if div.kind == "columns" and not slides then positions.blocks[div] = nil end
+      fence.div, fence.div_outer, output = div, output, div.blocks
+      return div
+   end
+
+   local function enclosing_div()
+      for index = #stack, 1, -1 do
+         if stack[index].div then return stack[index].div end
+      end
+      return nil
    end
    local previous_fence_end
    local hidden_level
@@ -1146,6 +1163,14 @@ line = at_line, column = 1, }
             end
          end
          if not hidden_level and (not parent or (parent.visible and not parent.annotation)) and select_children(block) then
+
+
+            local div = lecture and enclosing_div()
+            if div and ((block.type == "header" and not block.indented and block.level <= config.slide_level) or
+               block.type == "slide_break") then
+               fail((block.type == "slide_break" and "a slide break" or "a slide heading") ..
+               " cannot be inside ::: " .. (div.name or div.kind) .. "; close the div first", positions.line(block) or 1)
+            end
             append_block(output, block)
          end
       else
@@ -1166,19 +1191,20 @@ line = at_line, column = 1, }
             end
             stack[#stack] = nil
             hidden_level = parent.outer_hidden_level
-            if parent.visible and parent.layout == "columns" then
-               if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
-               if slides then
+            local div = parent.div
+            if div then
+               if div.kind == "columns" then
+                  if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
 
-                  for _, column in ipairs(parent.columns) do column.count = #parent.columns end
-                  add({ type = "columns_end" })
+                  if slides then
+                     for _, column in ipairs(parent.columns) do column.count = #parent.columns end
+                  end
                end
-            elseif parent.visible and parent.layout == "environment" then
-               add({ type = "environment_end", name = parent.environment })
-            elseif parent.visible and parent.layout == "column" then
-               add({ type = "column_end" })
-            elseif parent.visible and parent.layout == "figure" then
-               add({ type = "figure_end", caption = parent.caption })
+
+               if div.kind ~= "caption" and (div.kind ~= "columns" or slides) then
+                  positions.blocks[div.closing] = positions.blocks[node]
+               end
+               output = parent.div_outer
             end
             if parent.note then
                positions.block(parent.note, parent.line, protected:sub(parent.position, node.ending - 1))
@@ -1232,26 +1258,27 @@ line = at_line, column = 1, }
                for _, class in ipairs(classes(node.attributes)) do
                   if class == "columns" then
                      node.layout, node.columns = class, {}
-                     if slides then add({ type = "columns_begin", arguments = node.arguments }) end
+                     open(node, { kind = "columns", arguments = node.arguments })
                   elseif class == "column" then
                      if not parent or not parent.columns then
                         fail("column requires columns", node.line)
                      else
                         node.layout = class
-                        table.insert(parent.columns, add({ type = "column_begin", arguments = node.arguments }))
+                        table.insert(parent.columns, open(node, { kind = "column", arguments = node.arguments }))
                      end
                   elseif class == "figure" then
                      node.layout = class
                      local parsed = attributes.parse(node.attributes:sub(2, -2))
                      local size, problem = attributes.size(parsed and parsed.pairs or {})
                      if problem then fail("figure " .. problem, node.line) end
-                     add({ type = "figure_begin", width = size and size.width, height = size and size.height })
+                     open(node, { kind = "figure", width = size and size.width, height = size and size.height })
                   elseif class == "caption" then
                      if not parent or parent.layout ~= "figure" or parent.caption then
                         fail("expected one caption in figure", node.line)
                      else
-                        parent.caption = true
-                        add({ type = "caption" })
+                        parent.caption, parent.div.caption = true, true
+                        open(node, { kind = "caption" })
+
                         node.visible = not slides
                      end
                   end
@@ -1266,9 +1293,8 @@ line = at_line, column = 1, }
                   if arguments ~= "" and not arguments:match("^[%[{]") then
                      arguments, title = "", arguments
                   end
-                  local opening = { type = "environment_begin", name = name,
-overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title, }
-                  add(opening)
+                  open(node, { kind = "environment", name = name, overlay = slides and overlay(node.attributes) or nil,
+arguments = arguments, title = title, })
                elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
                   warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
                end
@@ -1431,7 +1457,11 @@ local md5 = require("md5")
 
 local fileutils = {}
 
-local path_separator = package.config:sub(1, 1)
+
+
+
+
+fileutils.path_separator = package.config:sub(1, 1)
 
 local function is_windows_absolute_path(path)
    return path:match("^%a:[/\\]") ~= nil
@@ -1445,7 +1475,7 @@ local function join_path(base, part)
    if base == "" then
       return part
    end
-   return base .. path_separator .. part
+   return base .. fileutils.path_separator .. part
 end
 
 
@@ -1490,7 +1520,7 @@ function fileutils.save_file(path, content)
          published, problem = os.rename(temporary, path)
 
 
-         if not published and path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
+         if not published and fileutils.path_separator == "\\" and lfs.symlinkattributes(path, "mode") == "file" then
             local removed
             removed, problem = os.remove(path)
             if removed then published, problem = os.rename(temporary, path) end
@@ -2162,6 +2192,59 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       has_content, pending_pause, section_only = false, false, false
    end
 
+
+
+
+   local add_content
+   local function div_content(div)
+      local children = div.content
+      div.content = {}
+      for _, child in ipairs(children) do
+
+         if not (child.type == "slide_break") then add_content(child, div.content) end
+      end
+
+
+      if not handout and pending_pause and div.kind ~= "caption" then
+         div.content[#div.content + 1] = slide_pause()
+         pending_pause = false
+      end
+      include(div.closing)
+   end
+   add_content = function(node, target)
+      if node.type == "slide_footer" then
+         include(node)
+         footer = footer or node.title
+      elseif node.type == "slide_note" then
+         include(node)
+         notes[#notes + 1] = node.content
+      elseif node.type == "slide_pause" then
+         if handout then
+            target[#target + 1] = slide_paragraph()
+         else
+            pending_pause = has_content
+         end
+      elseif handout then
+         if node.type == "div" then div_content(node) end
+         target[#target + 1] = node
+         has_content = has_content or not is_whitespace(node)
+      else
+         if not is_whitespace(node) then
+            if pending_pause then target[#target + 1] = slide_pause() end
+            pending_pause, has_content = false, true
+         end
+         local block = node
+         if node.type == "header" then
+            local subheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
+            positions.set(subheading, positions.ranges[node])
+            block = subheading
+         end
+         include(node)
+         if node.type == "div" then div_content(node) end
+         target[#target + 1] = block
+      end
+   end
+
    for _, node in ipairs(ast) do
       local h1 = false
       if not handout and node.type == "header" then
@@ -2176,13 +2259,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       end
       if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note" and
          not is_whitespace(node) then          finish() end
-      if node.type == "slide_footer" then
-         include(node)
-         footer = footer or node.title
-      elseif node.type == "slide_note" then
-         include(node)
-         notes[#notes + 1] = node.content
-      elseif node.type == "header" and not node.indented and node.level <= config.slide_level then
+      if node.type == "header" and not node.indented and node.level <= config.slide_level then
          finish()
          include(node)
          title = node.content
@@ -2198,32 +2275,12 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       elseif node.type == "slide_break" then
          finish()
          if handout then output[#output + 1] = slide_paragraph() end
-      elseif node.type == "slide_pause" then
-         if handout then
-            output[#output + 1] = slide_paragraph()
-         else
-            pending_pause = has_content
-         end
       elseif not handout and ((config.standalone_learning_blocks and node.type == "latex" and
          node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
          finish()
          output[#output + 1] = node
-      elseif handout then
-         output[#output + 1] = node
-         has_content = has_content or not is_whitespace(node)
       else
-         if not is_whitespace(node) then
-            if pending_pause then body[#body + 1] = slide_pause() end
-            pending_pause, has_content = false, true
-         end
-         local block = node
-         if node.type == "header" then
-            local subheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
-            positions.set(subheading, positions.ranges[node])
-            block = subheading
-         end
-         include(node)
-         body[#body + 1] = block
+         add_content(node, handout and output or body)
       end
       ::continue::
    end
@@ -2585,7 +2642,9 @@ message = problem, }
          elseif image or options.disable_links then
 
             output[#output + 1] = source:sub(index, index)
-            literal_until[match.label_end + 1] = match.finish
+
+
+            if match.finish > match.label_end then literal_until[match.label_end + 1] = match.finish end
             index = index + 1
          else
             local content = { nodes.text(match.label) }
@@ -3363,6 +3422,8 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
 local nodes = {}
 
 
@@ -3428,16 +3489,7 @@ local nodes = {}
 
 
 
-
-
-
-
-
-
 function nodes.content(node)
-   if node.type == "footnote" and node.blocks then
-      return node.blocks
-   end
    return (node).content
 end
 
@@ -3462,8 +3514,9 @@ function nodes.children(node)
       if node.content then lists[#lists + 1] = node.content end
       if node.blocks then lists[#lists + 1] = node.blocks end
       return lists
-   elseif node.type == "environment_begin" then
-      return node.heading and { node.heading } or NO_CHILDREN
+   elseif node.type == "div" then
+      if node.heading then return { node.heading, node.content } end
+      return { node.content }
    elseif node.type == "table" then
       local lists = {}
       for _, cell in ipairs(node.headers) do lists[#lists + 1] = cell end
@@ -3942,12 +3995,15 @@ content = parse_content(element.content, positions.line(element), nil, true), }
          element.content = add_inline_nodes(element.blocks, warnings, context, true)
          element.blocks = nil
          block = element
-      elseif element.type == "environment_begin" then
-         if element.title then element.heading = parse_content(element.title, positions.line(element), false, true) end
-         block = element
-      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" or element.type == "environment_end" or element.type == "columns_begin" or element.type == "columns_end" or element.type == "column_begin" or element.type == "column_end" or element.type == "figure_begin" or element.type == "caption" or element.type == "figure_end" then
-
-
+      elseif element.type == "div" then
+         local div = { type = "div", kind = element.kind, name = element.name, overlay = element.overlay,
+arguments = element.arguments, title = element.title, count = element.count, width = element.width,
+height = element.height, caption = element.caption, closing = element.closing,
+content = add_inline_nodes(element.blocks, warnings, context, disabled), }
+         if element.title then div.heading = parse_content(element.title, positions.line(element), false, true) end
+         positions.resolve_block(div.closing, div.closing, context.source)
+         block = div
+      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" then
 
 
          block = element
@@ -3999,6 +4055,9 @@ target = { destination = element.destination, title = element.title }, }
                item.blocks = collect_definitions(item.blocks or parse_blocks.parse(normalize_input(item.content), false, true),
                context, warnings, disabled)
             end
+         elseif element.type == "div" then
+
+            element.blocks = collect_definitions(element.blocks, context, warnings, disabled)
          end
          result[#result + 1] = element
       end
@@ -4064,7 +4123,11 @@ local function parse(str, config, source_id)
          line_map[#line_map + 1] = line
          line = line + 1
       end
-      local blocks = collect_definitions(parse_blocks.parse(definition_source, false, true, line_map), context, warnings, true)
+
+
+      local raw = divs.select(parse_blocks.parse(definition_source, false, true, line_map), definition_source,
+      config, source_id, warnings, true)
+      local blocks = collect_definitions(raw, context, warnings, true)
       return nodes.footnote_blocks(add_inline_nodes(blocks, warnings, context, true), label)
    end
    local document = { comments = comment_tokens, warnings = warnings }
@@ -5000,7 +5063,7 @@ return block_parser
 end
 
 package.preload["kladde.parse_inlines"] = function(...)
-	return assert(load([=[
+	return assert(load([[
 local inline_tokens = require("kladde.inline_tokens")
 local emphasis = require("kladde.emphasis")
 local positions = require("kladde.positions")
@@ -5239,11 +5302,9 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
       end
       warnings[#warnings + 1] = warning
    end
-   local parsed = inline_pattern:match(protected)
-   if parsed == nil then
-      parsed = { nodes.text(protected) }
-      positions.offsets[parsed[1]] = { first = 1, last = #protected }
-   end
+
+
+   local parsed = assert(inline_pattern:match(protected), "inline grammar did not match")
    parsed = emphasis.resolve(protected, parsed)
    local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
    if locate_after_links then
@@ -5277,7 +5338,7 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
 end
 
 return parse_inlines
-]=], "@src/kladde/parse_inlines.tl"))(...)
+]], "@src/kladde/parse_inlines.tl"))(...)
 end
 
 package.preload["kladde.positions"] = function(...)
@@ -6214,15 +6275,6 @@ local function write_slide_subheading(ast, out, config)
    emit(out, "\\par\n")
 end
 
-local function write_environment_begin(ast, out, config)
-   emit(out, "\n\\begin{", ast.name, "}", attributes.overlay(ast.overlay), ast.arguments)
-   if ast.heading then
-      emit(out, "{")
-      walk_nodes(ast.heading, out, config)
-      emit(out, "}")
-   end
-end
-
 
 local function write_span(ast, out, config)
    local overlay = config.profile == "slides" and attributes.overlay(ast.overlay) or ""
@@ -6273,31 +6325,45 @@ local function write_image(ast, out)
 end
 
 
-local function write_div_marker(node, out, config)
+
+
+local function write_div(div, out, config)
    local slides = config.profile == "slides"
-   if node.type == "environment_end" then
-      emit(out, "\n\\end{", node.name, "}")
-   elseif node.type == "columns_begin" then
-      emit(out, "\n\\begin{columns}", node.arguments ~= "" and node.arguments or "[T,onlytextwidth]")
-   elseif node.type == "columns_end" then
-      emit(out, "\n\\end{columns}")
-   elseif node.type == "column_begin" then
-      if slides and node.arguments ~= "" then
-         emit(out, "\n\\begin{column}", node.arguments)
-      elseif slides and node.count then
-         emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", node.count - 1, node.count))
+   local kind = div.kind
+   if kind == "environment" then
+      emit(out, "\n\\begin{", div.name, "}", attributes.overlay(div.overlay), div.arguments)
+      if div.heading then
+         emit(out, "{")
+         walk_nodes(div.heading, out, config)
+         emit(out, "}")
+      end
+   elseif kind == "columns" then
+
+      if slides then emit(out, "\n\\begin{columns}", div.arguments ~= "" and div.arguments or "[T,onlytextwidth]") end
+   elseif kind == "column" then
+      if slides and div.arguments ~= "" then
+         emit(out, "\n\\begin{column}", div.arguments)
+      elseif slides and div.count then
+         emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", div.count - 1, div.count))
       else
          emit(out, "\n\\par")
       end
-   elseif node.type == "column_end" then
-      emit(out, slides and "\n\\end{column}" or "\n\\par")
-   elseif node.type == "figure_begin" then
+   elseif kind == "figure" then
       emit(out, "\n\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{",
-      size_keys({ width = node.width, height = node.height }), "max width=\\linewidth}")
-   elseif node.type == "caption" then
+      size_keys({ width = div.width, height = div.height }), "max width=\\linewidth}")
+   elseif kind == "caption" then
       emit(out, "\n\\end{adjustbox}\\par")
-   elseif node.type == "figure_end" then
-      if not node.caption then emit(out, "\n\\end{adjustbox}") end
+   end
+   for _, child in ipairs(div.content) do write_block(child, out, config) end
+   mark(out, div.closing, "")
+   if kind == "environment" then
+      emit(out, "\n\\end{", div.name, "}")
+   elseif kind == "columns" then
+      if slides then emit(out, "\n\\end{columns}") end
+   elseif kind == "column" then
+      emit(out, slides and "\n\\end{column}" or "\n\\par")
+   elseif kind == "figure" then
+      if not div.caption then emit(out, "\n\\end{adjustbox}") end
       emit(out, "\n\\par\\endgroup")
    end
 end
@@ -6467,9 +6533,7 @@ write_block = function(node, out, config)
    elseif node.type == "table" then write_table(node, out, config)
    elseif node.type == "latex" then emit(out, "\n", node.content)
    elseif node.type == "code" then write_code(node, out, config)
-   elseif node.type == "environment_begin" then write_environment_begin(node, out, config)
-   elseif node.type == "environment_end" or node.type == "columns_begin" or node.type == "columns_end" or node.type == "column_begin" or node.type == "column_end" or node.type == "figure_begin" or node.type == "caption" or node.type == "figure_end" then
-      write_div_marker(node, out, config)
+   elseif node.type == "div" then write_div(node, out, config)
    elseif node.type == "display_math" then write_display_math(node, out)
    elseif node.type == "image" then write_image(node, out)
    elseif node.type == "horizontal_rule" then

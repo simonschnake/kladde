@@ -127,24 +127,63 @@ return function(luaunit)
 
 	-- Rendered divs are typed markers in the tree, without LaTeX: the
 	-- selection decides what is there, the writer how it looks.
-	function test_div_markers_carry_values_not_latex()
+	-- Rendered divs are containers in the tree, without LaTeX: the selection
+	-- decides what is there, the writer how it looks.
+	function test_divs_are_containers_with_values_not_latex()
 		local core = require("kladde.core")
 		local source = "::: columns\n:::: column\nA\n::::\n:::: {.column}\nB\n::::\n:::: column {0.3\\textwidth}\nC\n::::\n:::\n"
-		local slides_ast = parse(source, assert(core.resolve_config({ profile = "slides" })))
-		local slides = visible(slides_ast)
-		luaunit.assertEquals(block_types(slides_ast), "columns_begin column_begin paragraph column_end column_begin paragraph"
-			.. " column_end column_begin paragraph column_end columns_end")
+		local slides = visible(parse(source, assert(core.resolve_config({ profile = "slides" }))))
+		luaunit.assertEquals(block_types(slides), "div")
+		luaunit.assertEquals(slides[1].kind, "columns")
+		local columns = visible(slides[1].content)
+		luaunit.assertEquals(block_types(slides[1].content), "div div div")
 		-- Columns without a width share the line: three visible columns.
-		luaunit.assertEquals({ slides[2].count, slides[2].arguments }, { 3, "" })
-		luaunit.assertEquals(slides[8].arguments, "{0.3\\textwidth}")
-		-- Text has no column group, only the columns one below the other.
-		luaunit.assertEquals(block_types(parse(source, default_config)),
-			"column_begin paragraph column_end column_begin paragraph column_end column_begin paragraph column_end")
-		local figure_ast = parse("::: {.figure width=60%}\n![x](a.png)\n:::: caption\nCap\n::::\n:::\n", default_config)
-		local figure = visible(figure_ast)
-		luaunit.assertEquals(block_types(figure_ast), "figure_begin image caption paragraph figure_end")
-		luaunit.assertEquals({ figure[1].width, figure[#figure].caption }, { "60%", true })
-		luaunit.assertEquals(block_types(parse("::: theorem\nT\n:::\n", default_config)), "environment_begin paragraph environment_end")
+		luaunit.assertEquals({ columns[1].kind, columns[1].count, columns[1].arguments }, { "column", 3, "" })
+		luaunit.assertEquals(columns[3].arguments, "{0.3\\textwidth}")
+		luaunit.assertEquals(block_types(columns[2].content), "paragraph")
+		-- In a script the group is there too; the writer prints the columns in turn.
+		local text = visible(parse(source, default_config))
+		luaunit.assertEquals({ text[1].kind, #visible(text[1].content), text[1].content[1].count }, { "columns", 3, nil })
+		local figure = visible(parse("::: {.figure width=60%}\n![x](a.png)\n:::: caption\nCap\n::::\n:::\n", default_config))[1]
+		luaunit.assertEquals({ figure.kind, figure.width, figure.caption }, { "figure", "60%", true })
+		luaunit.assertEquals(block_types(figure.content), "image div")
+		luaunit.assertEquals(block_types(visible(figure.content)[2].content), "paragraph")
+		local theorem = visible(parse("::: theorem Pythagoras\nT\n:::\n", default_config))[1]
+		luaunit.assertEquals({ theorem.kind, theorem.name, theorem.heading[1].content }, { "environment", "theorem", "Pythagoras" })
+		-- A div that only selects content makes no container.
+		luaunit.assertEquals(block_types(parse("::: student\nS\n:::\n", default_config)), "paragraph")
+	end
+
+	-- Inside a div, notes still go to the slide, and a pause before its end
+	-- comes before LaTeX ends it, as when the div's ends were markers.
+	function test_lecture_structure_looks_inside_divs()
+		local core = require("kladde.core")
+		local slides = assert(core.resolve_config({ profile = "slides" }))
+		local function tex(source)
+			return require("kladde.write")(require("kladde.lecture").structure(parse(source, slides), slides), slides)
+		end
+		luaunit.assertStrContains(tex("## S\n\n::: theorem\nT\n\n:::: notes\nSay this\n::::\n:::\n"),
+			"\\frametitle{S}\n\\note{Say this}\n\n\\begin{theorem}\nT\n\n\\end{theorem}")
+		luaunit.assertStrContains(tex("## S\n\n::: theorem\nA\n\n. . .\n:::\n\nAfter\n"),
+			"A\n\n\\par\\pause\n\n\\end{theorem}\n\nAfter")
+	end
+
+	-- A slide cannot start inside a rendered div (decided for 0.5): in slides
+	-- and handouts a slide heading or break there is an error, in a script a
+	-- heading is fine, and inside a div that only selects content too.
+	function test_slide_heading_inside_a_div_is_an_error()
+		local core = require("kladde.core")
+		local slides = assert(core.resolve_config({ profile = "slides" }))
+		local ok, message = pcall(parse, "::: theorem\nT\n\n## Next\n:::\n", slides, "notes.md")
+		luaunit.assertEquals(ok, false)
+		luaunit.assertStrContains(message, "notes.md:4: a slide heading cannot be inside ::: theorem; close the div first")
+		ok, message = pcall(parse, "::: {.figure}\n![x](a.png)\n\n---\n\n:::\n", slides, "notes.md")
+		luaunit.assertStrContains(message, "a slide break cannot be inside ::: figure")
+		luaunit.assertEquals(pcall(parse, "::: theorem\n## Fine in a script\n:::\n", default_config), true)
+		luaunit.assertEquals(pcall(parse, "::: instructor\n## Fine\n:::\n", slides), true)
+		-- A heading below the slide level is a subheading inside the div.
+		local tex = require("kladde.write")(require("kladde.lecture").structure(parse("## S\n\n::: theorem\n### Sub\nT\n:::\n", slides), slides), slides)
+		luaunit.assertStrContains(tex, "\\begin{theorem}\n\\par\\medskip\\noindent\\textbf{Sub}")
 	end
 
 	function test_ast_diagnostics_ignore_html_comments()

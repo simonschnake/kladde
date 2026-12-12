@@ -96,6 +96,59 @@ function lecture.structure(ast: Document, config: Config): Document
 		has_content, pending_pause, section_only = false, false, false
 	end
 
+	-- Content of the current slide, or for a handout of the output, also
+	-- inside divs: notes and footers go to the slide, pauses wait for the
+	-- next content, headings below the slide level become subheadings.
+	local add_content: function(node: Block, target: {Block})
+	local function div_content(div: nodes.Div)
+		local children = div.content
+		div.content = {}
+		for _, child in ipairs(children) do
+			-- divs.select reported a slide break here (kladde --check goes on).
+			if not (child is nodes.SlideBreak) then add_content(child, div.content) end
+		end
+		-- A pause before the end of the div comes before LaTeX ends it, as
+		-- before content (a caption ends nothing: its figure does).
+		if not handout and pending_pause and div.kind ~= "caption" then
+			div.content[#div.content + 1] = slide_pause()
+			pending_pause = false
+		end
+		include(div.closing as Block)
+	end
+	add_content = function(node: Block, target: {Block})
+		if node is nodes.SlideFooter then
+			include(node)
+			footer = footer or node.title
+		elseif node is nodes.SlideNote then
+			include(node)
+			notes[#notes + 1] = node.content
+		elseif node is nodes.SlidePause then
+			if handout then
+				target[#target + 1] = slide_paragraph()
+			else
+				pending_pause = has_content
+			end
+		elseif handout then
+			if node is nodes.Div then div_content(node) end
+			target[#target + 1] = node
+			has_content = has_content or not is_whitespace(node)
+		else
+			if not is_whitespace(node) then
+				if pending_pause then target[#target + 1] = slide_pause() end
+				pending_pause, has_content = false, true
+			end
+			local block: Block = node
+			if node is nodes.Header then
+				local subheading: nodes.SlideSubheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
+				positions.set(subheading, positions.ranges[node])
+				block = subheading
+			end
+			include(node)
+			if node is nodes.Div then div_content(node) end
+			target[#target + 1] = block
+		end
+	end
+
 	for _, node in ipairs(ast) do
 		local h1 = false
 		if not handout and node is nodes.Header then
@@ -110,13 +163,7 @@ function lecture.structure(ast: Document, config: Config): Document
 		end
 		if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note"
 			and not is_whitespace(node) then finish() end
-		if node is nodes.SlideFooter then
-			include(node)
-			footer = footer or node.title
-		elseif node is nodes.SlideNote then
-			include(node)
-			notes[#notes + 1] = node.content
-		elseif node is nodes.Header and not node.indented and node.level <= config.slide_level then
+		if node is nodes.Header and not node.indented and node.level <= config.slide_level then
 			finish()
 			include(node)
 			title = node.content
@@ -132,32 +179,12 @@ function lecture.structure(ast: Document, config: Config): Document
 		elseif node is nodes.SlideBreak then
 			finish()
 			if handout then output[#output + 1] = slide_paragraph() end
-		elseif node is nodes.SlidePause then
-			if handout then
-				output[#output + 1] = slide_paragraph()
-			else
-				pending_pause = has_content
-			end
 		elseif not handout and ((config.standalone_learning_blocks and node is nodes.Latex
 			and node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
 			finish()
 			output[#output + 1] = node
-		elseif handout then
-			output[#output + 1] = node
-			has_content = has_content or not is_whitespace(node)
 		else
-			if not is_whitespace(node) then
-				if pending_pause then body[#body + 1] = slide_pause() end
-				pending_pause, has_content = false, true
-			end
-			local block: Block = node
-			if node is nodes.Header then
-				local subheading: nodes.SlideSubheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
-				positions.set(subheading, positions.ranges[node])
-				block = subheading
-			end
-			include(node)
-			body[#body + 1] = block
+			add_content(node, handout and output as {Block} or body)
 		end
 		::continue::
 	end
