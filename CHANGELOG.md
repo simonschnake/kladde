@@ -5,6 +5,15 @@ Such changes are listed under "Removed" or "Renamed".
 
 ## Unreleased
 
+### Removed
+
+- The special handling of `\begin{Lernblock}` in slides, the
+  `standalone_learning_blocks` setting and the `Lernblock` environment of
+  the built-in templates. Kladde knows no environments of particular
+  templates. A template that wants a frame-building environment defines it
+  and the Markdown uses a raw `\begin{frame}` or a command whose name ends
+  in `frame`, which stays between the slides as before.
+
 ### Changed
 
 - Emphasis follows CommonMark: a delimiter stack pairs `*`, `_` and `**`

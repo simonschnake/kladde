@@ -1378,7 +1378,6 @@ local function stage(build: string, options: Options, root: string)
 	if options.format ~= "text" then
 		config.profile = options.format
 		config.slide_level = options.slide_level or "2"
-		config.standalone_learning_blocks = options.format == "slides"
 	end
 	if options.instructor then config.audience = "instructor" end
 	if options.h1 then config.h1 = options.h1 end

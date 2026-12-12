@@ -21,7 +21,6 @@ local function convert()
             config[key] = value
         end
     end
-    config.standalone_learning_blocks = config.profile == "slides"
     local kladde = dofile(directory .. "/kladde.lua")
     return assert(kladde.convert(arg[1], config))
 end

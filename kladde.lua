@@ -740,7 +740,6 @@ local Config = {}
 
 
 
-
 Config.header = {
    "section",
    "subsection",
@@ -2257,8 +2256,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       elseif node.type == "slide_break" then
          finish()
          if handout then output[#output + 1] = slide_paragraph() end
-      elseif not handout and ((config.standalone_learning_blocks and node.type == "latex" and
-         node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
+      elseif not handout and builds_frames(node) then
          finish()
          output[#output + 1] = node
       else

@@ -265,10 +265,6 @@ only printed when the document cites something, and only cited entries are
 listed. `--citation-style` takes any biblatex style and defaults to `numeric`.
 A change to a `.bib` file triggers a rebuild, also in `--watch` mode.
 
-For raw TeX learning blocks, the built-in templates define
-`\begin{Lernblock}{Title}` to begin a section or a slide. The starred form
-continues the previous section in text and handouts.
-
 Every output PDF has its own build directory under
 `$XDG_CACHE_HOME/kladde/builds/` (default `~/.cache/kladde/builds/`).
 latexmk records every file a build reads, including the Markdown, images,
@@ -478,8 +474,8 @@ the converted Markdown with `\KladdeContent` inside the document body.
   cites something, so wrap `\printbibliography` in
   `\ifdefined\KladdeHasCitations … \fi` after the content.
 
-The template applies layout flags itself. If the Markdown uses raw TeX
-environments such as `Lernblock`, define them in the template.
+The template applies layout flags itself. If the Markdown uses environments
+of its own in raw TeX, define them in the template.
 
 The Markdown and template directories are both searched for relative input
 files, with the Markdown directory first. Set `TEXINPUTS` for additional
@@ -724,6 +720,11 @@ conversion is the default. Direct Lua calls use `profile` and `slide_level`.
   slide level inside a `slides` block.
 - A standalone `. . .` paragraph creates a Beamer overlay. In handouts, the
   blocks appear in sequence.
+- Raw TeX that makes slides itself stands between the slides, not inside
+  one: a raw `\begin{frame}` environment, or a paragraph of nothing but
+  commands whose names end in `frame` (`\tocframe`, `\finalframe[...]`).
+  An environment of your own that opens a frame belongs in a `\…frame`
+  command or a raw frame of the template; Kladde knows no other names.
 
 Headings, separators, and pauses follow the conventions of
 [Pandoc's Beamer output](https://pandoc.org/MANUAL.html#structuring-the-slide-show).

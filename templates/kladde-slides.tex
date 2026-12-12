@@ -22,12 +22,6 @@
 \setbeamertemplate{navigation symbols}{}
 \setbeamerfont{normal text}{size=\KladdeBody}
 \AtBeginDocument{\usebeamerfont{normal text}}
-\NewDocumentEnvironment{Lernblock}{s m +b}
-  {\begin{frame}[t]{#2}
-     \raggedright\KladdeBody\KladdeMathSpacing
-     \setlength{\parskip}{10bp}#3
-   \end{frame}}
-  {}
 \providecommand{\SlideFooter}[1]{\gdef\KladdeFooter{#1}}
 \newcommand{\KladdeFooter}{}
 \AddToHook{env/frame/begin}{\gdef\KladdeFooter{}}

@@ -37,7 +37,6 @@ local record Config
 	-- any content, is the frame subtitle.
 	subtitles: boolean
 	audience: Audience
-	standalone_learning_blocks: boolean
 	document_id: string
 	verbose: boolean
 	-- Record div errors as issues of kind "error" and go on (kladde --check).

@@ -596,9 +596,9 @@ Response to the calibration.
 
 [^instrument]: Instrument reference.
 
-\begin{Lernblock}{Worked Example}
+\begin{frame}{Worked Example}
 Manual example.
-\end{Lernblock}
+\end{frame}
 ]]
 
 local BIBLIOGRAPHY = [[
@@ -677,7 +677,7 @@ test("builds every format and audience variant", function()
 		local function check(condition, what) assert(condition, ("%s: %s\n%s"):format(suffix, what, text)) end
 		local slides = suffix:find("^%-slides") ~= nil
 		local instructor = suffix:find("%-instructor$") ~= nil
-		check(has("Calibration & results") and has("Worked Example"), "title or learning block missing")
+		check(has("Calibration & results") and has("Worked Example"), "title or raw frame missing")
 		check(has("Instrument reference"), "footnote missing")
 		local without_nested = (text:gsub("InstructorScriptVariant", ""))
 		check((without_nested:find("ScriptVariant", 1, true) ~= nil) == not slides, "script variant")
@@ -857,7 +857,6 @@ local LAYOUT = [[
 \ifKladdeSpeakerNotes
   \setbeameroption{show notes on second screen=right}
 \fi
-\NewDocumentEnvironment{Lernblock}{s m +b}{\begin{frame}{#2}#3\end{frame}}{}
 \begin{document}
 \begin{frame}{\CustomHeader}
   \KladdeTitle\par

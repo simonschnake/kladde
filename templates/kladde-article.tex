@@ -14,9 +14,6 @@
      colback=black!4,borderline west={.75bp}{0pt}{black!40},
      boxsep=0pt,left=12bp,right=4bp,top=4bp,bottom=4bp,fontupper=\itshape]}
   {\end{tcolorbox}}
-\NewDocumentEnvironment{Lernblock}{s m}
-  {\IfBooleanF{#1}{\section{#2}}\ignorespaces}
-  {\ignorespacesafterend}
 \hypersetup{pdftitle={@TITLE@},pdfauthor={@AUTHOR@}}
 \titleformat{\section}{\sffamily\bfseries\fontsize{19.5bp}{23.4bp}\selectfont}{\thesection}{.65em}{}
 \titleformat{\subsection}{\sffamily\bfseries\fontsize{15bp}{19.125bp}\selectfont}{\thesubsection}{.65em}{}

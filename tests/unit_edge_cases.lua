@@ -313,17 +313,4 @@ return function(luaunit)
 		luaunit.assertEquals(separate:find("\\pause", 1, true) ~= nil, true)
 	end
 
-	-- The CLI's slides keep raw learning blocks out of the automatic frames.
-	function test_standalone_learning_blocks_stay_outside_frames()
-		local markdown = "## Intro\n\nText\n\n\\begin{Lernblock}{Titel}\nInhalt\n\\end{Lernblock}\n\nMore\n"
-		local text = convert_text(markdown, { profile = "slides", standalone_learning_blocks = true,
-			save_dir = fresh_path("lernblock-output") })
-		local block = text:find("\\begin{Lernblock}", 1, true)
-		luaunit.assertEquals(block ~= nil, true)
-		local before = text:sub(1, block)
-		local _, opened = before:gsub("\\begin{frame}", "")
-		local _, closed = before:gsub("\\end{frame}", "")
-		luaunit.assertEquals(opened, closed)
-		luaunit.assertEquals(text:find("More", block, true) ~= nil, true)
-	end
 end

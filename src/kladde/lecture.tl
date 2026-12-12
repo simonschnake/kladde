@@ -179,8 +179,7 @@ function lecture.structure(ast: Document, config: Config): Document
 		elseif node is nodes.SlideBreak then
 			finish()
 			if handout then output[#output + 1] = slide_paragraph() end
-		elseif not handout and ((config.standalone_learning_blocks and node is nodes.Latex
-			and node.content:match("^%s*\\begin%s*{Lernblock}") ~= nil) or builds_frames(node)) then
+		elseif not handout and builds_frames(node) then
 			finish()
 			output[#output + 1] = node
 		else
