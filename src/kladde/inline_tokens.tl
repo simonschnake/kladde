@@ -42,13 +42,17 @@ function inline_tokens.locator(text: string, group: {Token}, locate: Locate): Lo
 	return positions.remap(text, tokens.pattern, widths, locate)
 end
 
--- Each pass expands only its own placeholders. Math can also split
--- non-text leaves; links and footnotes occur only in text.
-function inline_tokens.expand(list: {Inline}, replacements: {string: Inline}, math_pass?: boolean): {Inline}
+-- Put the nodes of one pass back in place of its placeholders. Math can also
+-- split other leaves, such as a citation locator; links and footnotes occur
+-- only in text. The replacements are already located (see locator).
+function inline_tokens.expand(list: {Inline}, group: {Token}, any_leaf?: boolean): {Inline}
+	if #group == 0 then return list end
+	local replacements: {string: Inline} = {}
+	for _, token in ipairs(group) do replacements[token.token] = token.node end
 	local result: {Inline} = {}
 	for _, node in ipairs(list) do
 		local content = nodes.content(node)
-		if content is string and (math_pass or node is nodes.Text) then
+		if content is string and (any_leaf or node is nodes.Text) then
 			local text = content as string
 			local first = 1
 			local function append(last: integer)
@@ -68,14 +72,13 @@ function inline_tokens.expand(list: {Inline}, replacements: {string: Inline}, ma
 				if replacement then
 					append((at as integer) - 1)
 					first = after as integer
-					if math_pass then positions.slice(node, replacement, at as integer, first - 1) end
 					result[#result + 1] = replacement
 				end
 			end
 			append(#text)
 		else
 			local inner = nodes.inline_content(node)
-			if inner then nodes.refill(inner, inline_tokens.expand(inner, replacements, math_pass)) end
+			if inner then nodes.refill(inner, inline_tokens.expand(inner, group, any_leaf)) end
 			result[#result + 1] = node
 		end
 	end

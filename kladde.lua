@@ -740,39 +740,10 @@ return Config
 ]], "@src/kladde/default_config.tl"))(...)
 end
 
-package.preload["kladde.delimiters"] = function(...)
-	return assert(load([[
-local delimiters = {}
-
-function delimiters.is_escaped(input, position)
-   local slashes = 0
-   local index = position - 1
-   while index >= 1 and input:sub(index, index) == "\\" do
-      slashes = slashes + 1
-      index = index - 1
-   end
-   return slashes % 2 == 1
-end
-
-function delimiters.find_unescaped(input, delimiter, start)
-   local index = start
-   while true do
-      index = input:find(delimiter, index, true)
-      if not index or not delimiters.is_escaped(input, index) then
-         return index
-      end
-      index = index + #delimiter
-   end
-end
-
-return delimiters
-]], "@src/kladde/delimiters.tl"))(...)
-end
-
 package.preload["kladde.diagnostics"] = function(...)
 	return assert(load([[
 
-local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
 
 
 
@@ -820,8 +791,8 @@ end
 local function display_warnings(scanned, source, warnings)
    local position = 1
    while position <= #scanned do
-      local dollar = delimiters.find_unescaped(scanned, "$$", position)
-      local bracket = delimiters.find_unescaped(scanned, "\\[", position)
+      local dollar = spans.find_unescaped(scanned, "$$", position)
+      local bracket = spans.find_unescaped(scanned, "\\[", position)
       local opening
       local closing_delimiter
       if dollar and (not bracket or dollar < bracket) then
@@ -832,7 +803,7 @@ local function display_warnings(scanned, source, warnings)
          break
       end
 
-      local closing = delimiters.find_unescaped(scanned, closing_delimiter, opening + 2)
+      local closing = spans.find_unescaped(scanned, closing_delimiter, opening + 2)
       if not closing then
          warnings[#warnings + 1] = warning(source, opening, {
             category = "math-delimiter",
@@ -1676,18 +1647,7 @@ function footnotes.protect(
          identifier = source:match("^%[%^([^%[%]%s]+)%]", index)
          if identifier then finish = index + #identifier + 2 end
          if source:sub(index, index + 1) == "^[" then
-            local cursor, depth = index + 2, 1
-            while cursor <= #source do
-               local protected = links.protected_end(source, cursor)
-               local character = source:sub(cursor, cursor)
-               if protected then cursor = protected + 1
-               else
-                  if character == "[" then depth = depth + 1 end
-                  if character == "]" then depth = depth - 1 end
-                  if depth == 0 then finish = cursor; break end
-                  cursor = cursor + 1
-               end
-            end
+            finish = links.closing_bracket(source, index + 1)
             if finish then content = source:sub(index + 2, finish - 1) end
          end
       end
@@ -1986,11 +1946,15 @@ end
 
 
 
-function inline_tokens.expand(list, replacements, math_pass)
+
+function inline_tokens.expand(list, group, any_leaf)
+   if #group == 0 then return list end
+   local replacements = {}
+   for _, token in ipairs(group) do replacements[token.token] = token.node end
    local result = {}
    for _, node in ipairs(list) do
       local content = nodes.content(node)
-      if type(content) == "string" and (math_pass or node.type == "text") then
+      if type(content) == "string" and (any_leaf or node.type == "text") then
          local text = content
          local first = 1
          local function append(last)
@@ -2010,14 +1974,13 @@ function inline_tokens.expand(list, replacements, math_pass)
             if replacement then
                append((at) - 1)
                first = after
-               if math_pass then positions.slice(node, replacement, at, first - 1) end
                result[#result + 1] = replacement
             end
          end
          append(#text)
       else
          local inner = nodes.inline_content(node)
-         if inner then nodes.refill(inner, inline_tokens.expand(inner, replacements, math_pass)) end
+         if inner then nodes.refill(inner, inline_tokens.expand(inner, group, any_leaf)) end
          result[#result + 1] = node
       end
    end
@@ -2317,7 +2280,6 @@ package.preload["kladde.links"] = function(...)
 local inline_tokens = require("kladde.inline_tokens")
 
 local autolinks = require("kladde.autolinks")
-local delimiters = require("kladde.delimiters")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
@@ -2356,6 +2318,7 @@ local links = {}
 
 
 
+
 local punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 local function unescape(value)
@@ -2368,7 +2331,7 @@ end
 
 local function protected_end(source, position)
    local character = source:sub(position, position)
-   if character == "`" and not delimiters.is_escaped(source, position) then
+   if character == "`" and not spans.is_escaped(source, position) then
       return spans.code_or_run_end(source, position)
    end
    local opening, closing = spans.math_span(source, position)
@@ -2382,6 +2345,29 @@ local function protected_end(source, position)
       if punctuation:find(source:sub(position + 1, position + 1), 1, true) then
          return position + 1
       end
+   end
+   return nil
+end
+
+
+
+
+local function closing_bracket(source, position, single_line)
+   local index, depth = position + 1, 1
+   while index <= #source do
+      local character = source:sub(index, index)
+      local last = protected_end(source, index)
+      if single_line and character == "\n" then return nil end
+      if last then
+         index = last
+      elseif character == "[" then
+         depth = depth + 1
+         if depth > 128 then return nil end
+      elseif character == "]" then
+         depth = depth - 1
+         if depth == 0 then return index end
+      end
+      index = index + 1
    end
    return nil
 end
@@ -2403,21 +2389,8 @@ local function malformed_end(source, position)
    if source:sub(position, position) ~= "[" then return nil end
 
 
-   local depth, label_end = 1, position + 1
-   while label_end <= #source do
-      local character = source:sub(label_end, label_end)
-      local protected = protected_end(source, label_end)
-      if character == "\n" then return nil end
-      if protected then
-         label_end = protected + 1
-      else
-         if character == "[" then depth = depth + 1 end
-         if character == "]" then depth = depth - 1 end
-         if depth == 0 then break end
-         label_end = label_end + 1
-      end
-   end
-   if depth ~= 0 or source:sub(label_end + 1, label_end + 1) ~= "(" then return nil end
+   local label_end = closing_bracket(source, position, true)
+   if not label_end or source:sub(label_end + 1, label_end + 1) ~= "(" then return nil end
    local finish = source:find(")", label_end + 2, true)
    local newline = source:find("\n", label_end + 2, true)
    if finish and (not newline or finish < newline) then return finish, label_end end
@@ -2564,21 +2537,8 @@ function links.match(source, position, resolve)
       return autolinks.match(source, position)
    end
    if source:sub(position, position) ~= "[" then return nil end
-   local index, depth = position + 1, 1
-   while index <= #source do
-      local c = source:sub(index, index)
-      local last = protected_end(source, index)
-      if last then index = last + 1
-      elseif c == "[" then
-         depth, index = depth + 1, index + 1
-         if depth > 128 then return nil end
-      elseif c == "]" then
-         depth = depth - 1
-         if depth == 0 then break end
-         index = index + 1
-      else index = index + 1 end
-   end
-   if depth ~= 0 then return nil end
+   local index = closing_bracket(source, position)
+   if not index then return nil end
 
    if source:sub(index + 1, index + 1) == "{" then
       local close = source:find("[}\n]", index + 2)
@@ -2641,7 +2601,7 @@ function links.protect(source, parse_label, options)
          add(nodes.span(match.classes, match.overlay, content), index, match.finish)
          index = match.finish + 1
       elseif match then
-         local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1) and
+         local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not spans.is_escaped(source, index - 1) and
          output[#output] == "!" and match.kind == "inline"
          if image and image_path(match.destination) then
 
@@ -2694,12 +2654,6 @@ message = problem, }
    return table.concat(output), tokens, warnings
 end
 
-function links.expand(ast, tokens)
-   local replacements = {}
-   for _, token in ipairs(tokens) do replacements[token.token] = token.node end
-   return inline_tokens.expand(ast, replacements)
-end
-
 
 function links.mask_destinations(source)
    local output = {}
@@ -2736,6 +2690,7 @@ end
 
 
 links.protected_end = protected_end
+links.closing_bracket = closing_bracket
 
 return links
 ]], "@src/kladde/links.tl"))(...)
@@ -2919,18 +2874,10 @@ end
 
 package.preload["kladde.math"] = function(...)
 	return assert(load([[
-local inline_tokens = require("kladde.inline_tokens")
-local delimiters = require("kladde.delimiters")
+
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
 local placeholders = require("kladde.tokens")
-
-
-
-
-
-
-
 
 
 
@@ -2963,19 +2910,9 @@ local math_parser = {}
 
 
 
-local function add_token(tokens, node)
-   tokens.nodes[#tokens.nodes + 1] = node
-   return placeholders.make(tokens.prefix, #tokens.nodes)
-end
+local DISPLAY = { ["\\("] = false, ["\\["] = true, ["$$"] = true, ["$"] = false }
 
-local function warn(warnings, kind, delimiter, position)
-   warnings[#warnings + 1] = {
-      category = "math-delimiter",
-      kind = kind,
-      delimiter = delimiter,
-      position = position,
-   }
-end
+
 
 
 
@@ -2983,72 +2920,49 @@ end
 function math_parser.protect_inlines(input, options)
    options = options or {}
    local allow_display = options.allow_display ~= false
-   local tokens = { prefix = placeholders.prefix(input, "M"), nodes = {} }
+   local prefix = placeholders.prefix(input, "M")
+   local tokens = {}
    local warnings = {}
    local output = {}
    local index = 1
+
+   local function protect(node, last)
+      local token = placeholders.make(prefix, #tokens + 1)
+      tokens[#tokens + 1] = { token = token, node = node, source_start = index, source_end = last }
+      output[#output + 1] = token
+      index = last + 1
+   end
+
+   local function warn(kind, delimiter)
+      warnings[#warnings + 1] = { category = "math-delimiter", kind = kind, delimiter = delimiter, position = index }
+   end
 
    while index <= #input do
       local character = input:sub(index, index)
 
 
-      local opaque = (character == "`" and not delimiters.is_escaped(input, index) and
+      local opaque = (character == "`" and not spans.is_escaped(input, index) and
       spans.code_or_run_end(input, index)) or
       (character == "\\" and spans.command_end(input, index))
-
 
       local opening, closing = spans.math_span(input, index)
 
       if opaque then
          output[#output + 1] = input:sub(index, opaque)
          index = opaque + 1
-      elseif opening == "\\(" then
-         if closing and closing > index + 2 then
-            output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing + 1)))
-            index = closing + 2
+      elseif opening then
+         local width = #opening
+         local last = closing and closing + width - 1 or index + width - 1
+         if not closing or closing == index + width then
+            warn(closing and "empty" or "unclosed", opening)
+            protect(nodes.text(input:sub(index, last)), last)
+         elseif DISPLAY[opening] and not allow_display then
+            warn("display-in-table", opening)
+            protect(nodes.text(input:sub(index, last)), last)
+         elseif DISPLAY[opening] then
+            protect(nodes.display_math(input:sub(index + width, closing - 1)), last)
          else
-            warn(warnings, closing and "empty" or "unclosed", "\\(", index)
-            local ending = closing and closing + 1 or index + 1
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
-            index = ending + 1
-         end
-      elseif opening == "\\[" then
-         if closing and closing > index + 2 and allow_display then
-            output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
-            index = closing + 2
-         elseif closing and closing > index + 2 then
-            warn(warnings, "display-in-table", "\\[", index)
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
-            index = closing + 2
-         else
-            warn(warnings, closing and "empty" or "unclosed", "\\[", index)
-            local ending = closing and closing + 1 or index + 1
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
-            index = ending + 1
-         end
-      elseif opening == "$$" then
-         if closing and closing > index + 2 and allow_display then
-            output[#output + 1] = add_token(tokens, nodes.display_math(input:sub(index + 2, closing - 1)))
-            index = closing + 2
-         elseif closing and closing > index + 2 then
-            warn(warnings, "display-in-table", "$$", index)
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, closing + 1)))
-            index = closing + 2
-         else
-            warn(warnings, closing and "empty" or "unclosed", "$$", index)
-            local ending = closing and closing + 1 or index + 1
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
-            index = ending + 1
-         end
-      elseif opening == "$" then
-         if closing and closing > index + 1 then
-            output[#output + 1] = add_token(tokens, nodes.inline_math(input:sub(index, closing)))
-            index = closing + 1
-         else
-            warn(warnings, closing and "empty" or "unclosed", "$", index)
-            local ending = closing or index
-            output[#output + 1] = add_token(tokens, nodes.text(input:sub(index, ending)))
-            index = ending + 1
+            protect(nodes.inline_math(input:sub(index, last)), last)
          end
       else
          output[#output + 1] = character
@@ -3057,14 +2971,6 @@ function math_parser.protect_inlines(input, options)
    end
 
    return table.concat(output), tokens, warnings
-end
-
-function math_parser.expand_tokens(ast, tokens)
-   local replacements = {}
-   for index, node in ipairs(tokens.nodes) do
-      replacements[placeholders.make(tokens.prefix, index)] = node
-   end
-   return inline_tokens.expand(ast, replacements, true)
 end
 
 return math_parser
@@ -4181,7 +4087,6 @@ local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
-local delimiters = require("kladde.delimiters")
 local comments = require("kladde.comments")
 local attribute_lists = require("kladde.attributes")
 
@@ -4681,7 +4586,7 @@ local function split_table_row(line)
       has_pipe = true
       line = line:sub(2)
    end
-   if line:sub(-1) == "|" and not delimiters.is_escaped(line, #line) then
+   if line:sub(-1) == "|" and not spans.is_escaped(line, #line) then
       has_pipe = true
       line = line:sub(1, -2)
    end
@@ -4694,7 +4599,7 @@ local function split_table_row(line)
    while index <= #line do
       local character = scanned:sub(index, index)
       local opening, closing = spans.math_span(scanned, index)
-      if character == "`" and not delimiters.is_escaped(scanned, index) then
+      if character == "`" and not spans.is_escaped(scanned, index) then
          index = spans.code_or_run_end(scanned, index)
       elseif closing then
          index = closing + #spans.math_closer(opening) - 1
@@ -4702,7 +4607,7 @@ local function split_table_row(line)
          index = index + #opening - 1
       elseif character == "\\" then
          index = spans.command_end(scanned, index) or index
-      elseif character == "|" and not delimiters.is_escaped(scanned, index) then
+      elseif character == "|" and not spans.is_escaped(scanned, index) then
          has_pipe = true
          table.insert(cells, trim(line:sub(cell_start, index - 1)))
          cell_start = index + 1
@@ -5303,7 +5208,8 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
       return line
    end, })
    local locate_after_links = inline_tokens.locator(link_protected, link_tokens, locate_after_footnotes)
-   local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
+   local protected, math_tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
+   local locate = inline_tokens.locator(protected, math_tokens, locate_after_links)
    local warnings = {}
    for _, warning in ipairs(math_warnings) do
       if locate_after_links then warning.line, warning.column = locate_after_links(warning.position) end
@@ -5327,15 +5233,9 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
    local parsed = assert(inline_pattern:match(protected), "inline grammar did not match")
    local unmatched
    parsed, unmatched = emphasis.resolve(protected, parsed)
-   local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
-   if locate_after_links then
-      local widths = {}
-      for number, node in ipairs(tokens.nodes) do
-         local width = #(nodes.content(node))
-         if node.type == "display_math" then width = width + 4 end
-         widths[placeholders.make(tokens.prefix, number)] = width
-      end
-      local locate = positions.remap(protected, placeholders.pattern, widths, locate_after_links)
+   local expanded = inline_tokens.expand(inline_tokens.expand(
+   inline_tokens.expand(parsed, math_tokens, true), link_tokens), footnote_tokens)
+   if locate then
 
       local first = protected:find("[^\n]") or 1
       local last = #(protected:gsub("\n+$", ""))
@@ -5747,10 +5647,25 @@ package.preload["kladde.spans"] = function(...)
 
 
 
-local delimiters = require("kladde.delimiters")
 local placeholders = require("kladde.tokens")
 
 local spans = {}
+
+
+function spans.is_escaped(input, position)
+   local index = position - 1
+   while index >= 1 and input:byte(index) == 92 do index = index - 1 end
+   return (position - 1 - index) % 2 == 1
+end
+
+
+function spans.find_unescaped(input, delimiter, start)
+   local index = input:find(delimiter, start, true)
+   while index and spans.is_escaped(input, index) do
+      index = input:find(delimiter, index + #delimiter, true)
+   end
+   return index
+end
 
 
 
@@ -5769,7 +5684,7 @@ end
 
 
 function spans.code_end(source, position)
-   if source:sub(position, position) ~= "`" or delimiters.is_escaped(source, position) then
+   if source:sub(position, position) ~= "`" or spans.is_escaped(source, position) then
       return nil
    end
    local length = spans.run_length(source, position)
@@ -5792,7 +5707,7 @@ end
 
 function spans.find_closing(source, delimiter, start)
    local limit = paragraph_end(source, start) or #source + 1
-   local found = delimiters.find_unescaped(source, delimiter, start)
+   local found = spans.find_unescaped(source, delimiter, start)
    if found and found < limit then return found end
    return nil
 end
@@ -5803,10 +5718,10 @@ end
 function spans.math_span(source, position)
    local character = source:sub(position, position)
    local pair = source:sub(position, position + 1)
-   if (pair == "\\(" or pair == "\\[") and not delimiters.is_escaped(source, position) then
+   if (pair == "\\(" or pair == "\\[") and not spans.is_escaped(source, position) then
       return pair, spans.find_closing(source, pair == "\\(" and "\\)" or "\\]", position + 2)
    end
-   if character ~= "$" or delimiters.is_escaped(source, position) then return nil end
+   if character ~= "$" or spans.is_escaped(source, position) then return nil end
    if pair == "$$" then
       return "$$", spans.find_closing(source, "$$", position + 2)
    end

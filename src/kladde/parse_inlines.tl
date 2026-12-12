@@ -218,7 +218,8 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 				return line
 			end })
 	local locate_after_links = inline_tokens.locator(link_protected, link_tokens, locate_after_footnotes)
-	local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
+	local protected, math_tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
+	local locate = inline_tokens.locator(protected, math_tokens, locate_after_links)
 	local warnings: {Issue} = {}
 	for _, warning in ipairs(math_warnings) do
 		if locate_after_links then warning.line, warning.column = locate_after_links(warning.position) end
@@ -242,15 +243,9 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 	local parsed = assert(inline_pattern:match(protected) as {Inline}, "inline grammar did not match")
 	local unmatched: {Inline}
 	parsed, unmatched = emphasis.resolve(protected, parsed)
-	local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
-	if locate_after_links then
-		local widths: {string: integer} = {}
-		for number, node in ipairs(tokens.nodes) do
-			local width = #(nodes.content(node) as string)
-			if node is nodes.DisplayMath then width = width + 4 end
-			widths[placeholders.make(tokens.prefix, number)] = width
-		end
-		local locate = positions.remap(protected, placeholders.pattern, widths, locate_after_links)
+	local expanded = inline_tokens.expand(inline_tokens.expand(
+		inline_tokens.expand(parsed, math_tokens, true), link_tokens), footnote_tokens)
+	if locate then
 		-- Paragraphs keep synthetic leading newlines for the writer.
 		local first = protected:find("[^\n]") or 1
 		local last = #(protected:gsub("\n+$", ""))

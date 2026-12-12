@@ -1,5 +1,5 @@
 local type ParserIssue = require("kladde.issue")
-local delimiters = require("kladde.delimiters")
+local spans = require("kladde.spans")
 
 local enum WarningCategory
 	"math-delimiter"
@@ -47,8 +47,8 @@ end
 local function display_warnings(scanned: string, source: string, warnings: {Warning})
 	local position = 1
 	while position <= #scanned do
-		local dollar = delimiters.find_unescaped(scanned, "$$", position)
-		local bracket = delimiters.find_unescaped(scanned, "\\[", position)
+		local dollar = spans.find_unescaped(scanned, "$$", position)
+		local bracket = spans.find_unescaped(scanned, "\\[", position)
 		local opening: integer
 		local closing_delimiter: string
 		if dollar and (not bracket or dollar < bracket) then
@@ -59,7 +59,7 @@ local function display_warnings(scanned: string, source: string, warnings: {Warn
 			break
 		end
 
-		local closing = delimiters.find_unescaped(scanned, closing_delimiter, opening + 2)
+		local closing = spans.find_unescaped(scanned, closing_delimiter, opening + 2)
 		if not closing then
 			warnings[#warnings + 1] = warning(source, opening, {
 				category = "math-delimiter",

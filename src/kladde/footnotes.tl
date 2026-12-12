@@ -66,18 +66,7 @@ function footnotes.protect<W is Issue>(
 			identifier = source:match("^%[%^([^%[%]%s]+)%]", index)
 			if identifier then finish = index + #identifier + 2 end
 			if source:sub(index, index + 1) == "^[" then
-				local cursor, depth = index + 2, 1
-				while cursor <= #source do
-					local protected = links.protected_end(source, cursor)
-					local character = source:sub(cursor, cursor)
-					if protected then cursor = protected + 1
-					else
-						if character == "[" then depth = depth + 1 end
-						if character == "]" then depth = depth - 1 end
-						if depth == 0 then finish = cursor; break end
-						cursor = cursor + 1
-					end
-				end
+				finish = links.closing_bracket(source, index + 1)
 				if finish then content = source:sub(index + 2, finish - 1) end
 			end
 		end

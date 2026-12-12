@@ -40,21 +40,12 @@ You can keep using `texlua kladde-cli.lua` from the checkout instead.
 - [Prepare lecture scripts and slides](#lectures-as-handouts-and-slides)
 - [Look up supported Markdown syntax](#supported-markdown-subset)
 
-## How it got here
+Before version 1.0, options and template macros may change or disappear.
+Lecture profiles and slide layouts are opt-in.
 
-I wrote the first version for my PhD thesis. It was a large LaTeX project, and I wanted to write each chapter as a Markdown file while keeping all the possibilities of TeX. Embedding Markdown in the existing document let me keep the preamble and the typesetting decisions I had already made. The first parser handled just the syntax my thesis needed. The LaTeX package `markdown` was an inspiration, though its design choices did not fit the way I wanted to write.
-
-I kept using Kladde after the thesis. Its Markdown support grew as I needed new constructs in real documents. The way I develop it has changed as well. I wrote the original thesis version myself. Since then, AI has written an increasing share of the code.
-
-The CLI came later, when most of my everyday writing had become individual documents. I wanted to start with one Markdown file and get a consistently formatted PDF without setting up a LaTeX project each time. Lectures are the current focus of that workflow. I want to explain a derivation in the script, present it in stages on slides, and keep a solution in the instructor edition, while editing the shared equations and prose only once.
-
-Until December 2026 the project was called Mark2TeX. A *Kladde* is the notebook for rough drafts that later become a fair copy, which is what this tool does with a Markdown file.
-
-## Compatibility and scope
-
-My day-to-day work shapes what gets built, and the NAK lecture boilerplate uses Kladde for slides in Markdown, so colleagues use it there too. There is no fixed roadmap. Other people's use cases could change the direction. Until 1.0, versions may still drop or rename options and template macros. I want to keep writing new LaTeX projects with Markdown chapters, so direct integration remains a core use case. My thesis is a concrete compatibility benchmark for the package. Lecture profiles and slide layout options are opt-in.
-
-I use Kladde daily and maintain automated parser, LaTeX, and CLI tests. Security has received less attention. Source files can contain executable TeX, and custom templates are complete LaTeX documents compiled with LuaLaTeX. I use this workflow for trusted inputs. Compiling a stranger's document calls for an isolated environment with restricted file access.
+**Compile trusted files only.** Markdown can contain executable TeX, and
+custom templates are complete LaTeX documents. For untrusted inputs, use
+an isolated environment with restricted file access.
 
 ## LaTeX usage
 
@@ -1457,3 +1448,13 @@ and MD5:
 
 A working LuaLaTeX installation is required for the LaTeX integration.
 `luaunit` is optional for tests.
+
+## Project history
+
+I wrote the first version for my PhD thesis. It was a large LaTeX project, and I wanted to write each chapter as a Markdown file while keeping all the possibilities of TeX. Embedding Markdown in the existing document let me keep the preamble and the typesetting decisions I had already made. The first parser handled just the syntax my thesis needed. The LaTeX package `markdown` was an inspiration, though its design choices did not fit the way I wanted to write.
+
+I kept using Kladde after the thesis. Its Markdown support grew as I needed new constructs in real documents. The way I develop it has changed as well. I wrote the original thesis version myself. Since then, AI has written an increasing share of the code.
+
+The CLI came later, when most of my everyday writing had become individual documents. I wanted to start with one Markdown file and get a consistently formatted PDF without setting up a LaTeX project each time. Lectures are the current focus of that workflow. I want to explain a derivation in the script, present it in stages on slides, and keep a solution in the instructor edition, while editing the shared equations and prose only once.
+
+Until December 2026 the project was called Mark2TeX. A *Kladde* is the notebook for rough drafts that later become a fair copy, which is what this tool does with a Markdown file.

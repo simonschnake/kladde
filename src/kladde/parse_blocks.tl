@@ -3,7 +3,6 @@ local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
-local delimiters = require("kladde.delimiters")
 local comments = require("kladde.comments")
 local attribute_lists = require("kladde.attributes")
 
@@ -503,7 +502,7 @@ local function split_table_row(line: string): {string}, boolean
 		has_pipe = true
 		line = line:sub(2)
 	end
-	if line:sub(-1) == "|" and not delimiters.is_escaped(line, #line) then
+	if line:sub(-1) == "|" and not spans.is_escaped(line, #line) then
 		has_pipe = true
 		line = line:sub(1, -2)
 	end
@@ -516,7 +515,7 @@ local function split_table_row(line: string): {string}, boolean
 	while index <= #line do
 		local character = scanned:sub(index, index)
 		local opening, closing = spans.math_span(scanned, index)
-		if character == "`" and not delimiters.is_escaped(scanned, index) then
+		if character == "`" and not spans.is_escaped(scanned, index) then
 			index = spans.code_or_run_end(scanned, index)
 		elseif closing then
 			index = closing + #spans.math_closer(opening) - 1
@@ -524,7 +523,7 @@ local function split_table_row(line: string): {string}, boolean
 			index = index + #opening - 1
 		elseif character == "\\" then
 			index = spans.command_end(scanned, index) or index
-		elseif character == "|" and not delimiters.is_escaped(scanned, index) then
+		elseif character == "|" and not spans.is_escaped(scanned, index) then
 			has_pipe = true
 			table.insert(cells, trim(line:sub(cell_start, index - 1)))
 			cell_start = index + 1

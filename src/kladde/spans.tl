@@ -3,10 +3,25 @@
 -- grammar and table cells. Passes that disagree desynchronise each other, so
 -- no pass may scan these constructs on its own.
 
-local delimiters = require("kladde.delimiters")
 local placeholders = require("kladde.tokens")
 
 local spans = {}
+
+-- Whether the character at position is escaped by an odd run of backslashes.
+function spans.is_escaped(input: string, position: integer): boolean
+	local index = position - 1
+	while index >= 1 and input:byte(index) == 92 do index = index - 1 end
+	return (position - 1 - index) % 2 == 1
+end
+
+-- The next unescaped occurrence of delimiter at or after start.
+function spans.find_unescaped(input: string, delimiter: string, start: integer): integer
+	local index = input:find(delimiter, start, true)
+	while index and spans.is_escaped(input, index) do
+		index = input:find(delimiter, index + #delimiter, true)
+	end
+	return index
+end
 
 -- Inline passes see several paragraphs at once; no inline construct may run
 -- past the next blank line.
@@ -25,7 +40,7 @@ end
 -- closing backtick, or nil when the run at position is escaped or has no
 -- partner; such a run is literal text and callers skip all of it.
 function spans.code_end(source: string, position: integer): integer
-	if source:sub(position, position) ~= "`" or delimiters.is_escaped(source, position) then
+	if source:sub(position, position) ~= "`" or spans.is_escaped(source, position) then
 		return nil
 	end
 	local length = spans.run_length(source, position)
@@ -48,7 +63,7 @@ end
 -- The next unescaped delimiter at or after start within the same paragraph.
 function spans.find_closing(source: string, delimiter: string, start: integer): integer
 	local limit = paragraph_end(source, start) or #source + 1
-	local found = delimiters.find_unescaped(source, delimiter, start)
+	local found = spans.find_unescaped(source, delimiter, start)
 	if found and found < limit then return found end
 	return nil
 end
@@ -59,10 +74,10 @@ end
 function spans.math_span(source: string, position: integer): string, integer
 	local character = source:sub(position, position)
 	local pair = source:sub(position, position + 1)
-	if (pair == "\\(" or pair == "\\[") and not delimiters.is_escaped(source, position) then
+	if (pair == "\\(" or pair == "\\[") and not spans.is_escaped(source, position) then
 		return pair, spans.find_closing(source, pair == "\\(" and "\\)" or "\\]", position + 2)
 	end
-	if character ~= "$" or delimiters.is_escaped(source, position) then return nil end
+	if character ~= "$" or spans.is_escaped(source, position) then return nil end
 	if pair == "$$" then
 		return "$$", spans.find_closing(source, "$$", position + 2)
 	end

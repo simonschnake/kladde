@@ -1,7 +1,6 @@
 local inline_tokens = require("kladde.inline_tokens")
 -- Recognize links before math/formatting, keeping destinations opaque.
 local autolinks = require("kladde.autolinks")
-local delimiters = require("kladde.delimiters")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
@@ -38,6 +37,7 @@ local record links
 	type ImageError = ImageError
 	type Reference = Reference
 	protected_end: function(source: string, position: integer): integer
+	closing_bracket: function(source: string, position: integer, single_line?: boolean): integer
 end
 
 local punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
@@ -52,7 +52,7 @@ end
 -- The rules live in spans, which every pass shares.
 local function protected_end(source: string, position: integer): integer
 	local character = source:sub(position, position)
-	if character == "`" and not delimiters.is_escaped(source, position) then
+	if character == "`" and not spans.is_escaped(source, position) then
 		return spans.code_or_run_end(source, position)
 	end
 	local opening, closing = spans.math_span(source, position)
@@ -66,6 +66,29 @@ local function protected_end(source: string, position: integer): integer
 		if punctuation:find(source:sub(position + 1, position + 1), 1, true) then
 			return position + 1
 		end
+	end
+	return nil
+end
+
+-- The ] that closes the [ at position: brackets nest, and code, math and raw
+-- TeX are skipped whole. Nil when there is none, when the nesting is deeper
+-- than any document needs, or, with single_line, when a line ends first.
+local function closing_bracket(source: string, position: integer, single_line?: boolean): integer
+	local index, depth = position + 1, 1
+	while index <= #source do
+		local character = source:sub(index, index)
+		local last = protected_end(source, index)
+		if single_line and character == "\n" then return nil end
+		if last then
+			index = last
+		elseif character == "[" then
+			depth = depth + 1
+			if depth > 128 then return nil end
+		elseif character == "]" then
+			depth = depth - 1
+			if depth == 0 then return index end
+		end
+		index = index + 1
 	end
 	return nil
 end
@@ -85,23 +108,10 @@ end
 -- Returns the end of the candidate and the index of its closing label bracket.
 local function malformed_end(source: string, position: integer): integer, integer
 	if source:sub(position, position) ~= "[" then return nil end
-	-- Only the bracket that closes this label counts, skipping code, math and
-	-- nested brackets; a later "](" on the line belongs to another candidate.
-	local depth, label_end = 1, position + 1
-	while label_end <= #source do
-		local character = source:sub(label_end, label_end)
-		local protected = protected_end(source, label_end)
-		if character == "\n" then return nil end
-		if protected then
-			label_end = protected + 1
-		else
-			if character == "[" then depth = depth + 1 end
-			if character == "]" then depth = depth - 1 end
-			if depth == 0 then break end
-			label_end = label_end + 1
-		end
-	end
-	if depth ~= 0 or source:sub(label_end + 1, label_end + 1) ~= "(" then return nil end
+	-- Only the bracket that closes this label counts; a later "](" on the
+	-- line belongs to another candidate.
+	local label_end = closing_bracket(source, position, true)
+	if not label_end or source:sub(label_end + 1, label_end + 1) ~= "(" then return nil end
 	local finish = source:find(")", label_end + 2, true)
 	local newline = source:find("\n", label_end + 2, true)
 	if finish and (not newline or finish < newline) then return finish, label_end end
@@ -248,21 +258,8 @@ function links.match(source: string, position: integer, resolve?: function(strin
 		return autolinks.match(source, position)
 	end
 	if source:sub(position, position) ~= "[" then return nil end
-	local index, depth = position + 1, 1
-	while index <= #source do
-		local c = source:sub(index, index)
-		local last = protected_end(source, index)
-		if last then index = last + 1
-		elseif c == "[" then
-			depth, index = depth + 1, index + 1
-			if depth > 128 then return nil end
-		elseif c == "]" then
-			depth = depth - 1
-			if depth == 0 then break end
-			index = index + 1
-		else index = index + 1 end
-	end
-	if depth ~= 0 then return nil end
+	local index = closing_bracket(source, position)
+	if not index then return nil end
 	-- [label]{.name}: a span, when the braces hold attributes with a class.
 	if source:sub(index + 1, index + 1) == "{" then
 		local close = source:find("[}\n]", index + 2)
@@ -325,7 +322,7 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 			add(nodes.span(match.classes, match.overlay, content), index, match.finish)
 			index = match.finish + 1
 		elseif match then
-			local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not delimiters.is_escaped(source, index - 1)
+			local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not spans.is_escaped(source, index - 1)
 				and output[#output] == "!" and match.kind == "inline"
 			if image and image_path(match.destination) then
 				-- The "!" was copied as a character of its own.
@@ -378,12 +375,6 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 	return table.concat(output), tokens, warnings
 end
 
-function links.expand(ast: {Inline}, tokens: {Token}): {Inline}
-	local replacements: {string: Inline} = {}
-	for _, token in ipairs(tokens) do replacements[token.token] = token.node end
-	return inline_tokens.expand(ast, replacements)
-end
-
 -- Keep diagnostic line/column offsets while hiding destinations and titles.
 function links.mask_destinations(source: string): string
 	local output: {string} = {}
@@ -420,5 +411,6 @@ end
 
 -- Shared by inline extensions so code, math and TeX stay opaque.
 links.protected_end = protected_end
+links.closing_bracket = closing_bracket
 
 return links
