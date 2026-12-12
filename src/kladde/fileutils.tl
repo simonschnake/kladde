@@ -36,14 +36,34 @@ function fileutils.read_file(path: string): string, string
 end
 
 
+-- A staging folder of save_file this old was left by a run that crashed.
+-- The next save in the same folder removes it; a running save is younger.
+local STALE_SECONDS = 3600
+
+local function remove_stale_stages(parent: string, now: integer)
+	local folder = parent == "" and "." or parent
+	if lfs.attributes(folder, "mode") ~= "directory" then return end
+	local stale: {string} = {}
+	for name in lfs.dir(folder) do
+		local stamp = math.tointeger(tonumber(name:match("^kladde%-tmp%-(%d+)%-%d+$")))
+		if stamp and stamp < now - STALE_SECONDS then stale[#stale + 1] = parent .. name end
+	end
+	for _, stage in ipairs(stale) do
+		os.remove(join_path(stage, "output"))
+		lfs.rmdir(stage)
+	end
+end
+
 -- Publish only after both writing and closing succeed. The temporary file
 -- lives beside the destination so renaming it stays on the same filesystem.
 -- Its folder name must not start with a dot: inside LuaLaTeX, openout_any=p
--- (TeX Live's default) refuses to create or write such paths.
+-- (TeX Live's default) refuses to create or write such paths. The content
+-- is written as given, byte for byte, so it may be binary (the CLI's PDFs).
 function fileutils.save_file(path: string, content: string): boolean, string
 	local message = "Unable to write file: " .. path
 	local parent = path:match("^(.*[/\\])") or ""
 	local stamp, attempt = os.time(), 0
+	remove_stale_stages(parent, stamp)
 	local stage: string
 	while true do
 		attempt = attempt + 1
@@ -53,7 +73,7 @@ function fileutils.save_file(path: string, content: string): boolean, string
 		if not lfs.symlinkattributes(stage, "mode") then return nil, message .. ": " .. problem end
 	end
 	local temporary = join_path(stage, "output")
-	local file, problem = io.open(temporary, "w")
+	local file, problem = io.open(temporary, "wb")
 	if file then
 		local written, write_error = file:write(content)
 		local closed, close_error = file:close()

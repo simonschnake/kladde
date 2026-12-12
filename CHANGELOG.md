@@ -24,6 +24,9 @@ Such changes are listed under "Removed" or "Renamed".
   of their own.
 - `kladde.sty` checks for LuaTeX with `iftex` instead of the obsolete
   `ifluatex`.
+- A staging folder `kladde-tmp-*` that a crashed run left beside the
+  fragments is removed by the next conversion in that folder once it is an
+  hour old. The CLI publishes its PDF and log the same way as fragments.
 
 ## 0.5.0 (2026-12-12)
 

@@ -316,17 +316,6 @@ local function make_directories(path: string)
 	end
 end
 
--- Copy beside the destination, then rename, so readers never see half a PDF.
-local function publish(source: string, destination: string)
-	local temporary = ("%s/.kladde-%d-%s.tmp"):format(directory_of(destination), math.random(1 << 30), hex(sha2.digest256(destination)):sub(1, 8))
-	write_file(temporary, read_file(source))
-	local ok, err = os.rename(temporary, destination)
-	if not ok then
-		os.remove(temporary)
-		error(err, 0)
-	end
-end
-
 local function latex_text(value: string): string
 	local escapes: {string: string} = {
 		["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}", ["$"] = "\\$", ["&"] = "\\&",
@@ -618,6 +607,15 @@ local function load_bundle(root: string)
 	end
 	dofile(bundle)
 	bundle_loaded = true
+end
+
+-- Copy beside the destination, then rename, so readers never see half a
+-- PDF (see fileutils.save_file). The latexmk hooks publish without prepare,
+-- so the bundle may not be loaded yet.
+local function publish(source: string, destination: string)
+	load_bundle(script_directory())
+	local saved, err = require("kladde.fileutils").save_file(destination, read_file(source))
+	if not saved then error(err, 0) end
 end
 
 local function front_matter_module(root: string): FrontMatter

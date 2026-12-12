@@ -51,6 +51,25 @@ return function(luaunit)
 		luaunit.assertEquals(helpers.read_file(path), "content")
 	end
 
+	-- A crash leaves its staging folder behind; the next save removes it
+	-- once it is an hour old, and leaves younger ones to their runs.
+	function test_save_file_removes_stale_staging_folders()
+		local folder = helpers.TMP_DIR .. "/stale-stages"
+		assert(fileutils.create_directory(folder))
+		local old = folder .. "/kladde-tmp-1000-1"
+		local young = folder .. ("/kladde-tmp-%d-1"):format(os.time() - 60)
+		for _, stage in ipairs({ old, young }) do
+			lfs.mkdir(stage)
+			helpers.write_file(stage .. "/output", "partial")
+		end
+		luaunit.assertEquals(fileutils.save_file(folder .. "/file.txt", "content"), true)
+		luaunit.assertEquals(lfs.attributes(old, "mode"), nil)
+		luaunit.assertEquals(lfs.attributes(young, "mode"), "directory")
+		luaunit.assertEquals(helpers.read_file(folder .. "/file.txt"), "content")
+		os.remove(young .. "/output")
+		lfs.rmdir(young)
+	end
+
 	-- A folder that cannot be made is reported, not raised.
 	function test_save_file_and_create_directory_report_a_failed_mkdir()
 		local mkdir = lfs.mkdir

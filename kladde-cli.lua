@@ -317,17 +317,6 @@ local function make_directories(path)
    end
 end
 
-
-local function publish(source, destination)
-   local temporary = ("%s/.kladde-%d-%s.tmp"):format(directory_of(destination), math.random(1 << 30), hex(sha2.digest256(destination)):sub(1, 8))
-   write_file(temporary, read_file(source))
-   local ok, err = os.rename(temporary, destination)
-   if not ok then
-      os.remove(temporary)
-      error(err, 0)
-   end
-end
-
 local function latex_text(value)
    local escapes = {
       ["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}", ["$"] = "\\$", ["&"] = "\\&",
@@ -619,6 +608,15 @@ local function load_bundle(root)
    end
    dofile(bundle)
    bundle_loaded = true
+end
+
+
+
+
+local function publish(source, destination)
+   load_bundle(script_directory())
+   local saved, err = require("kladde.fileutils").save_file(destination, read_file(source))
+   if not saved then error(err, 0) end
 end
 
 local function front_matter_module(root)
