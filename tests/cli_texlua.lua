@@ -467,7 +467,20 @@ test("runs through a chain of symbolic links", function()
 	local pipe = io.popen("cd " .. quote(work) .. " && pwd -P")
 	local real = pipe:read("l")
 	pipe:close()
-	local chain = "ln -s " .. quote(cli) .. " " .. quote(real .. "/bin/hop0")
+	-- The chain starts at the script itself: the CLI under test may be a link
+	-- already (make cli-dist-check links bin/kladde into the installed tree),
+	-- and each of its links would count towards the system's limit.
+	local script = cli
+	while lfs.symlinkattributes(script, "mode") == "link" do
+		local link = io.popen("readlink " .. quote(script))
+		local target = link:read("l")
+		link:close()
+		script = target:sub(1, 1) == "/" and target or script:match("^(.*)/[^/]*$") .. "/" .. target
+	end
+	local folder = io.popen("cd " .. quote(script:match("^(.*)/[^/]*$")) .. " && pwd -P")
+	script = folder:read("l") .. "/" .. script:match("[^/]*$")
+	folder:close()
+	local chain = "ln -s " .. quote(script) .. " " .. quote(real .. "/bin/hop0")
 	for hop = 1, 31 do chain = chain .. " && ln -s hop" .. (hop - 1) .. " " .. quote(real .. "/bin/hop" .. hop) end
 	assert(sh(chain) == 0)
 	code, out = sh(env .. quote(real .. "/bin/hop31") .. " --version")
