@@ -771,7 +771,7 @@ options:
   --author TEXT            author as plain text
   --date TEXT              date as plain text
   --paper a4|letter        paper size (default: a4)
-  --language NAME          Babel language (default: ngerman)
+  --language NAME          Babel language (default: english)
   --font-size 10|11|12     body size in points
   --template NAME|FILE     stix (built-in), a standard template or a LaTeX file
   --title-image FILE       title image for a custom template (PNG, JPEG, PDF)
@@ -816,7 +816,7 @@ options:
 
 
 local DEFAULTS = {
-   author = "", date = "", paper = "a4", language = "ngerman",
+   author = "", date = "", paper = "a4", language = "english",
    template = "stix", citation_style = "numeric",
 }
 

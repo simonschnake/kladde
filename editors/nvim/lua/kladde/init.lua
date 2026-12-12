@@ -34,7 +34,7 @@ M.options = {
 	-- LTeX language from the front matter language key (Babel names), and
 	-- the buffer's div classes and LaTeX command names in its dictionary.
 	ltex = true,
-	ltex_default = "de-DE",
+	ltex_default = "en-US",
 	markdownlint_config = root and (root .. "/markdownlint-kladde.jsonc") or nil,
 }
 

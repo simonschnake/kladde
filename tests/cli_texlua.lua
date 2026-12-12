@@ -91,6 +91,13 @@ local function write(path, content)
 	file:close()
 end
 
+local function read(path)
+	local file = assert(io.open(path, "rb"))
+	local content = file:read("a")
+	file:close()
+	return content
+end
+
 local function pdf_text(path)
 	local _, output = sh("pdftotext " .. quote(path) .. " - 2>/dev/null")
 	return output
@@ -1012,6 +1019,14 @@ test("keeps one build directory per output PDF", function()
 	assert(code == 0, out)
 	assert(#build_dirs() == before, "a title change created another build directory")
 	assert(pdf_text(pdf):find("B", 1, true))
+end)
+
+-- Without --language or a language key, the document is English.
+test("writes English by default", function()
+	write(source, "# Notes\n\nDefault language.\n")
+	assert(kladde("notes.md") == 0)
+	local document = read(build_dir_for(pdf) .. "/document.tex")
+	assert(document:find("[english]{babel}", 1, true), document)
 end)
 
 test("takes over the lock of a dead process", function()

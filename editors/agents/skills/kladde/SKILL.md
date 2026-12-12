@@ -44,7 +44,7 @@ PATH; a project may name another one (for example a checkout's
 
 - **Front matter** (standalone builds): `title`, `author`, `date`,
   `format: [text|handout|slides, ...]`, `audience: [student, instructor]`,
-  `language` (a Babel name, e.g. `ngerman`, `english`), `slide-level`, `h1`,
+  `language` (a Babel name, default `english`, e.g. `ngerman`), `slide-level`, `h1`,
   `toc`, `numbered`, `bibliography`, `template` and a few more. Unknown keys
   are reported. Several formats or audiences build one PDF each.
 - **Slides:** headings at the slide level (default `##`) start a slide; higher

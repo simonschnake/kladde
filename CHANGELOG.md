@@ -16,6 +16,10 @@ Such changes are listed under "Removed" or "Renamed".
 
 - The warning about a table row with the wrong number of cells starts in
   lower case, like every other warning.
+- The CLI writes English unless `--language`, the front matter, a `.kladde`
+  file or a standard template's `template.yaml` names another language
+  (before: `ngerman`). Set `language: ngerman` to keep German. The Neovim
+  plugin's LTeX language without a `language` key is `en-US` accordingly.
 - The options of the CLI, the front matter, `kladde.sty` and
   `scripts/convert.lua` come from one table in `src/kladde/settings.tl`.
   An empty entry in the `header` package option is reported as

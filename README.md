@@ -315,7 +315,8 @@ accepts `title`, `author`, `date`, `format`, `audience`, `paper`, `language`,
 `no-footer`, `slide-level`, `h1`, `bibliography`, `no-bibliography` and
 `citation-style`, with the same values as the options. Paths are relative to
 the Markdown file. `bibliography` adds its files to `$KLADDE_BIBLIOGRAPHY`
-and to any `--bibliography`.
+and to any `--bibliography`. Without `language` (or `--language`) a document
+is English; `language: ngerman` writes it in German.
 
 The block reads a small part of YAML: `key: value`, quoted strings,
 `true`/`false`, lists as `[a, b]` or as `- item` lines, and `#` comments.
