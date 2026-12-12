@@ -485,9 +485,10 @@ includes, and the title image trigger a rebuild, also in watch mode.
 ### Standalone conversion
 
 The standalone `texlua scripts/convert.lua INPUT OUTPUT_DIR` entry point
-prints the generated TeX fragment path. It accepts optional Lua profile
-settings such as `profile=slides slide_level=2`. An explicit `document_id`
-keeps generated footnote label prefixes stable across source edits.
+prints the generated TeX fragment path. It accepts the package options
+as `key=value`, with `_` for `-`, such as `profile=slides slide_level=2` or
+`header=chapter,section`. An explicit `document_id` keeps generated
+footnote label prefixes stable across source edits.
 
 ### LaTeX errors at their Markdown line
 
