@@ -7,12 +7,6 @@ local type Config = default_config
 -- User-supplied settings before validation; keys are option names.
 local type ConfigOverrides = {string: any}
 
-local record Kpse
-	record_input_file: function(string)
-end
-
-global kpse: Kpse
-
 local nodes = require("kladde.nodes")
 local diagnostics = require("kladde.diagnostics")
 local write_latex = require("kladde.write")
@@ -21,7 +15,25 @@ local fu = require "kladde.fileutils"
 local layout = require "kladde.layout"
 local md5 = require("md5")
 
+-- One block of a source map (see core.format_map). Maps of versions 1 and 2
+-- have only tex, line and kind.
+local record MapEntry
+	tex: integer
+	line: integer
+	kind: string
+	column: integer
+	end_line: integer
+	end_column: integer
+end
+
+local record SourceMap
+	source: string
+	entries: {MapEntry}
+end
+
 local record core
+	type MapEntry = MapEntry
+	type SourceMap = SourceMap
 	resolve_config: function(cfg?: ConfigOverrides): Config, string
 end
 -- Increase this whenever parser or writer behavior changes so existing output
@@ -197,15 +209,42 @@ end
 
 local MAP_HEADER = "% kladde source map 3 "
 
-function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key?: string): string
-	local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
-	local lines = { header, "source " .. source }
+function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key: string): string
+	local lines = { MAP_HEADER .. cache_key, "source " .. source }
 	for _, pair in ipairs(map) do
 		local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
 		local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
 		lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
 	end
 	return table.concat(lines, "\n") .. "\n"
+end
+
+-- The source map beside a fragment, or nil when there is none or it belongs
+-- to another conversion: a map of version 2 or 3 is read only beside the
+-- fragment with the same cache key. Version 1 maps had no key; they are
+-- read as they are, for older logs.
+function core.read_map(fragment: string): SourceMap
+	local file = io.open(core.map_path(fragment), "r")
+	if not file then return nil end
+	local text = file:read("a")
+	file:close()
+	local header = text and text:match("^([^\r\n]+)")
+	if header ~= "% kladde source map 1" then
+		local key = header and header:match("^%% kladde source map [23] ([0-9a-f]+)$")
+		if not key or fu.first_line(fragment) ~= "% cache:" .. key then return nil end
+	end
+	local map: SourceMap = { source = text:match("\nsource ([^\n]*)"), entries = {} }
+	for row in text:gmatch("\n(%d+ [^\n]+)") do
+		local tex_line, line, kind, column, end_line, end_column = row:match("^(%d+) (%d+) ?([pf]?) ?(%d*) ?(%d*) ?(%d*)$")
+		if tex_line then
+			map.entries[#map.entries + 1] = {
+				tex = math.tointeger(tonumber(tex_line)), line = math.tointeger(tonumber(line)), kind = kind,
+				column = math.tointeger(tonumber(column)) or 1,
+				end_line = math.tointeger(tonumber(end_line)), end_column = math.tointeger(tonumber(end_column)),
+			}
+		end
+	end
+	return map
 end
 
 -- Report overfull boxes at their Markdown lines (see kladde.layout).
@@ -255,17 +294,17 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 		local location = line and (input_path .. ":" .. line .. ":" .. column .. ": ") or ""
 		io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
 	end
-	local tex, map = core.write(ast, config)
-	if config.final_par then tex = tex .. "\n\\par\n" end
+	local fragment, map = core.write(ast, config)
+	if config.final_par then fragment = fragment .. "\n\\par\n" end
 
 	-- Add a cache fingerprint to the first line of the output file.
-	tex = tex_header .. "\n" .. tex
+	fragment = tex_header .. "\n" .. fragment
 
 	-- Publish the fragment only once its source map is ready. The cache line
 	-- moves every TeX line down by one.
 	local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
 	if success then
-		success, err = fu.save_file(output_path, tex)
+		success, err = fu.save_file(output_path, fragment)
 	end
 	if not success then
 		return nil, err

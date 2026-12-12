@@ -418,12 +418,6 @@ local default_config = require("kladde.default_config")
 
 
 
-
-
-
-
-
-
 local nodes = require("kladde.nodes")
 local diagnostics = require("kladde.diagnostics")
 local write_latex = require("kladde.write")
@@ -432,7 +426,25 @@ local fu = require("kladde.fileutils")
 local layout = require("kladde.layout")
 local md5 = require("md5")
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local core = {}
+
+
 
 
 
@@ -609,14 +621,41 @@ end
 local MAP_HEADER = "% kladde source map 3 "
 
 function core.format_map(source, map, offset, cache_key)
-   local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
-   local lines = { header, "source " .. source }
+   local lines = { MAP_HEADER .. cache_key, "source " .. source }
    for _, pair in ipairs(map) do
       local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
       local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
       lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
    end
    return table.concat(lines, "\n") .. "\n"
+end
+
+
+
+
+
+function core.read_map(fragment)
+   local file = io.open(core.map_path(fragment), "r")
+   if not file then return nil end
+   local text = file:read("a")
+   file:close()
+   local header = text and text:match("^([^\r\n]+)")
+   if header ~= "% kladde source map 1" then
+      local key = header and header:match("^%% kladde source map [23] ([0-9a-f]+)$")
+      if not key or fu.first_line(fragment) ~= "% cache:" .. key then return nil end
+   end
+   local map = { source = text:match("\nsource ([^\n]*)"), entries = {} }
+   for row in text:gmatch("\n(%d+ [^\n]+)") do
+      local tex_line, line, kind, column, end_line, end_column = row:match("^(%d+) (%d+) ?([pf]?) ?(%d*) ?(%d*) ?(%d*)$")
+      if tex_line then
+         map.entries[#map.entries + 1] = {
+            tex = math.tointeger(tonumber(tex_line)), line = math.tointeger(tonumber(line)), kind = kind,
+            column = math.tointeger(tonumber(column)) or 1,
+            end_line = math.tointeger(tonumber(end_line)), end_column = math.tointeger(tonumber(end_column)),
+         }
+      end
+   end
+   return map
 end
 
 
@@ -666,17 +705,17 @@ function core.convert(input_path, cfg)
       local location = line and (input_path .. ":" .. line .. ":" .. column .. ": ") or ""
       io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
    end
-   local tex, map = core.write(ast, config)
-   if config.final_par then tex = tex .. "\n\\par\n" end
+   local fragment, map = core.write(ast, config)
+   if config.final_par then fragment = fragment .. "\n\\par\n" end
 
 
-   tex = tex_header .. "\n" .. tex
+   fragment = tex_header .. "\n" .. fragment
 
 
 
    local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
    if success then
-      success, err = fu.save_file(output_path, tex)
+      success, err = fu.save_file(output_path, fragment)
    end
    if not success then
       return nil, err
@@ -2001,34 +2040,11 @@ package.preload["kladde.layout"] = function(...)
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local layout = {}
 
 
-local function global_table(name)
-   return rawget(_G, name)
-end
-
 local function report(kind, incident, detail, first, last)
-   local texio = global_table("texio")
-   local line = (first and first > 0) and first or (global_table("tex")).inputlineno
+   local line = (first and first > 0) and first or tex.inputlineno
    local what
    if incident == "overfull" then
       what = string.format("Overfull \\%s (%.1fpt too %s)", kind, detail / 65536, kind == "hbox" and "wide" or "high")
@@ -2039,8 +2055,7 @@ local function report(kind, incident, detail, first, last)
    (" detected at line " .. line)
    texio.write_nl("log", what .. where)
    if incident == "overfull" then
-      local filename = (global_table("status")).filename
-      texio.write_nl("log", "kladde-layout: " .. filename .. ":" .. line .. ": " .. what)
+      texio.write_nl("log", "kladde-layout: " .. status.filename .. ":" .. line .. ": " .. what)
    end
    texio.write_nl("log", "")
 end
@@ -2048,7 +2063,6 @@ end
 
 
 function layout.install()
-   local luatexbase = global_table("luatexbase")
    if not luatexbase then return false end
    local ok = pcall(function()
       luatexbase.add_to_callback("hpack_quality", function(...)
@@ -6239,14 +6253,14 @@ end
 
 
 local function size_keys(size)
-   local function tex(value, relative_to)
+   local function dimension(value, relative_to)
       local percent = value:match("^(%d*%.?%d+)%%$")
       if not percent then return value end
       return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
    end
    local keys = ""
-   if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
-   if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+   if size.width then keys = keys .. "width=" .. dimension(size.width, "\\linewidth") .. "," end
+   if size.height then keys = keys .. "height=" .. dimension(size.height, "\\textheight") .. "," end
    if size.width and size.height then keys = keys .. "keepaspectratio," end
    return keys
 end

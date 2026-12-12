@@ -354,14 +354,14 @@ end
 -- \linewidth for a width and \textheight for a height; with both, the
 -- image keeps its aspect ratio and fits inside them.
 local function size_keys(size: attributes.Size): string
-	local function tex(value: string, relative_to: string): string
+	local function dimension(value: string, relative_to: string): string
 		local percent = value:match("^(%d*%.?%d+)%%$")
 		if not percent then return value end
 		return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
 	end
 	local keys = ""
-	if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
-	if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+	if size.width then keys = keys .. "width=" .. dimension(size.width, "\\linewidth") .. "," end
+	if size.height then keys = keys .. "height=" .. dimension(size.height, "\\textheight") .. "," end
 	if size.width and size.height then keys = keys .. "keepaspectratio," end
 	return keys
 end

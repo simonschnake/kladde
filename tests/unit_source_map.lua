@@ -81,9 +81,37 @@ return function(luaunit)
 		assert(core.convert(input, { save_dir = save_dir }))
 		luaunit.assertEquals(lfs.attributes(map_path, "mode"), "file")
 		-- An existing map without a fingerprint also needs regeneration.
-		helpers.write_file(map_path, core.format_map(input, {}, 1))
+		helpers.write_file(map_path, "% kladde source map 1\nsource " .. input .. "\n")
 		assert(core.convert(input, { save_dir = save_dir }))
 		luaunit.assertEquals(helpers.read_file(map_path), text)
+	end
+
+	function test_read_map_reads_the_map_of_its_own_fragment()
+		local input = helpers.TMP_DIR .. "/read-map.md"
+		helpers.write_file(input, "# Head\n\nOne\ntwo\n")
+		local output = assert(core.convert(input, { save_dir = helpers.TMP_DIR .. "/read-map-output" }))
+		local map = core.read_map(output)
+		luaunit.assertEquals(map.source, input)
+		luaunit.assertEquals(map.entries, {
+			{ tex = 2, line = 1, kind = "", column = 1, end_line = 1, end_column = 6 },
+			{ tex = 4, line = 3, kind = "p", column = 1, end_line = 4, end_column = 3 },
+		})
+		-- A map written for another conversion does not fit this fragment.
+		local map_path = core.map_path(output)
+		local text = helpers.read_file(map_path)
+		helpers.write_file(map_path, (text:gsub("^(%% kladde source map 3 )%x+", "%1abc")))
+		luaunit.assertEquals(core.read_map(output), nil)
+		helpers.write_file(map_path, "% something else\n")
+		luaunit.assertEquals(core.read_map(output), nil)
+		-- Version 1 maps had no key; versions 1 and 2 have no ranges.
+		helpers.write_file(map_path, "% kladde source map 1\nsource old.md\n2 4\n5 7 p\n9 4 f\n")
+		luaunit.assertEquals(core.read_map(output), { source = "old.md", entries = {
+			{ tex = 2, line = 4, kind = "", column = 1 },
+			{ tex = 5, line = 7, kind = "p", column = 1 },
+			{ tex = 9, line = 4, kind = "f", column = 1 },
+		} })
+		os.remove(map_path)
+		luaunit.assertEquals(core.read_map(output), nil)
 	end
 
 	function test_convert_repairs_the_pair_after_a_failed_map_write()

@@ -9,34 +9,11 @@
 -- The callbacks replace TeX's own reports. TeX's message is written to the
 -- log as before, without the listing of the box's content.
 
-local record Texio
-	write_nl: function(string, string)
-end
-
-local record Status
-	filename: string
-end
-
-local record Tex
-	inputlineno: integer
-end
-
-local type Callback = function(...: any): any
-
-local record Luatexbase
-	add_to_callback: function(name: string, callback: Callback, description: string)
-end
-
 local record layout
 end
 
-local function global_table<T>(name: string): T
-	return rawget(_G as {string: any}, name) as T
-end
-
 local function report(kind: string, incident: string, detail: integer, first: integer, last?: integer)
-	local texio = global_table("texio") as Texio
-	local line = (first and first > 0) and first or (global_table("tex") as Tex).inputlineno
+	local line = (first and first > 0) and first or tex.inputlineno
 	local what: string
 	if incident == "overfull" then
 		what = string.format("Overfull \\%s (%.1fpt too %s)", kind, detail / 65536, kind == "hbox" and "wide" or "high")
@@ -47,8 +24,7 @@ local function report(kind: string, incident: string, detail: integer, first: in
 		or (" detected at line " .. line)
 	texio.write_nl("log", what .. where)
 	if incident == "overfull" then
-		local filename = (global_table("status") as Status).filename
-		texio.write_nl("log", "kladde-layout: " .. filename .. ":" .. line .. ": " .. what)
+		texio.write_nl("log", "kladde-layout: " .. status.filename .. ":" .. line .. ": " .. what)
 	end
 	texio.write_nl("log", "")
 end
@@ -56,7 +32,6 @@ end
 -- Take over the callbacks; false when a template or package already has
 -- them, and TeX reports as usual.
 function layout.install(): boolean
-	local luatexbase = global_table("luatexbase") as Luatexbase
 	if not luatexbase then return false end
 	local ok = pcall(function()
 		luatexbase.add_to_callback("hpack_quality", function(...: any): any

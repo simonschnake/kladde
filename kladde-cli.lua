@@ -14,20 +14,6 @@ local lfs = require("lfs")
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local VERSION = "0.5.0"
 
 
@@ -36,17 +22,6 @@ local VERSION = "0.5.0"
 
 
 local texos = os
-
-
-
-
-
-
-
-
-
-
-
 
 local SLIDE_FOOTER = [[\setbeamertemplate{footline}{%
   \leavevmode\hbox to \paperwidth{\hskip10mm\sffamily\scriptsize
@@ -708,12 +683,12 @@ end
 
 local function is_kladde_document(path, content)
    if kladde_marker(path) then return true end
-   local front_matter = (require)("kladde.front_matter")
+   local front_matter = require("kladde.front_matter")
    local metadata = front_matter.split((content:gsub("\r\n", "\n")))
    for _, key in ipairs(KLADDE_KEYS) do
       if metadata and metadata[key] ~= nil then return true end
    end
-   local outline = (require)("kladde.outline")
+   local outline = require("kladde.outline")
    for _, entry in ipairs(outline.read(content)) do
       if entry.type == "div" then return true end
    end
@@ -767,8 +742,8 @@ local function check(arguments, root)
    local content = read_source(source)
    load_bundle(root)
    if only_kladde and not is_kladde_document(name, content) then return 0 end
-   local lint = (require)("kladde.lint")
-   local status = 0
+   local lint = require("kladde.lint")
+   local exit_code = 0
    local counts = { error = 0, warning = 0 }
    local function report(file, diagnostic)
       if json then
@@ -778,17 +753,17 @@ local function check(arguments, root)
          io.write(lint.format(diagnostic, file), "\n")
       end
       counts[diagnostic.severity] = counts[diagnostic.severity] + 1
-      if diagnostic.severity == "error" then status = 1 end
+      if diagnostic.severity == "error" then exit_code = 1 end
    end
    local defaults = nil
    local marker = kladde_marker(name)
    if marker then
-      local front_matter = (require)("kladde.front_matter")
+      local front_matter = require("kladde.front_matter")
       local metadata, problem, line, lines = front_matter.read(read_file(marker))
       if not metadata and problem then fail(("%s:%d: %s"):format(marker, line or 1, problem)) end
 
 
-      local settings = (require)("kladde.settings")
+      local settings = require("kladde.settings")
       for _, key in ipairs(settings.keys(metadata)) do
          local wrong = settings.problem(key, metadata[key])
          if wrong then
@@ -804,9 +779,9 @@ message = wrong, })
       report(name, diagnostic)
    end
    if json then
-      io.write(json_line("type", "result", "ok", status == 0, "errors", counts.error, "warnings", counts.warning))
+      io.write(json_line("type", "result", "ok", exit_code == 0, "errors", counts.error, "warnings", counts.warning))
    end
-   return status
+   return exit_code
 end
 
 
@@ -816,7 +791,7 @@ local function outline_command(arguments, root)
    if source ~= "-" and not is_file(source) then fail("source file not found: " .. source) end
    local content = read_source(source)
    load_bundle(root)
-   local outline = (require)("kladde.outline")
+   local outline = require("kladde.outline")
    local entries = outline.read(content)
    if not json then
       io.write(outline.format(entries))
@@ -1449,63 +1424,23 @@ end
 
 
 
-local function read_source_map(fragment)
-   local map = io.open(fragment:gsub("%.tex$", "") .. ".map", "r")
-   if not map then return nil end
-   local text = map:read("a")
-   map:close()
-   if not text then return nil end
-   local header = text:match("^([^\r\n]+)")
-   if header == "% kladde source map 1" then return text end
-   local key = header and header:match("^%% kladde source map [23] ([0-9a-f]+)$")
-   if not key then return nil end
-   local tex = io.open(fragment, "r")
-   if not tex then return nil end
-   local tex_header = tex:read("l")
-   tex:close()
-   if tex_header == "% cache:" .. key then return text end
-   return nil
-end
-
-
-
-
-
-
-
-
-
-
-
-
-local function map_entries(text)
-   local entries = {}
-   for row in text:gmatch("\n(%d+ [^\n]+)") do
-      local tex, line, kind, column, ending, final = row:match("^(%d+) (%d+) ?([pf]?) ?(%d*) ?(%d*) ?(%d*)$")
-      if tex then
-         entries[#entries + 1] = {
-            tex = math.tointeger(tonumber(tex)), line = math.tointeger(tonumber(line)), kind = kind,
-            column = math.tointeger(tonumber(column)) or 1,
-            end_line = math.tointeger(tonumber(ending)), end_column = math.tointeger(tonumber(final)),
-         }
-      end
-   end
-   return entries
+local function read_map(fragment)
+   load_bundle(script_directory())
+   return require("kladde.core").read_map(fragment)
 end
 
 
 
 local function source_position(bases, file, tex_line)
-   local text
+   local map
    for _, base in ipairs(file:sub(1, 1) == "/" and { "" } or bases) do
-      local candidate = (base == "" and "" or base .. "/") .. file:gsub("^%./", "")
-      text = read_source_map(candidate)
-      if text then break end
+      map = read_map((base == "" and "" or base .. "/") .. file:gsub("^%./", ""))
+      if map then break end
    end
-   if not text then return nil end
-   local source = text:match("\nsource ([^\n]*)")
+   if not map then return nil end
+   local source = map.source
    local found
-   for _, entry in ipairs(map_entries(text)) do
+   for _, entry in ipairs(map.entries) do
       if entry.tex > tex_line then
 
          if found and found.kind == "p" and not found.end_line and entry.line > found.line then
@@ -1647,7 +1582,7 @@ local function fragment_map(build)
    for name in lfs.dir(build .. "/kladde") do
       if name:match("%.map$") then
          local fragment = "kladde/" .. name:gsub("%.map$", ".tex")
-         local map = read_source_map(build .. "/" .. fragment)
+         local map = read_map(build .. "/" .. fragment)
          if map then return fragment, map end
       end
    end
@@ -1660,7 +1595,7 @@ end
 local function pages_of_line(build, line)
    local fragment, map = fragment_map(build)
    if not fragment then return {} end
-   local entries = map_entries(map)
+   local entries = map.entries
 
    local found
    for index, entry in ipairs(entries) do
@@ -1748,9 +1683,9 @@ local function build_once(build, options)
       if options.verbose then io.stderr:write(line, "\n") end
    end
    log:close()
-   local _, _, status = pipe:close()
+   local _, _, exit_code = pipe:close()
    copy_log(build, options.log_file)
-   if status ~= 0 or not is_file(build .. "/document.pdf") then
+   if exit_code ~= 0 or not is_file(build .. "/document.pdf") then
       if not options.verbose then print_log_tail(build) end
       report_source_lines(build, options)
       if options.json then
@@ -1902,7 +1837,7 @@ local function run_variants(arguments, options, root)
       messages[index] = os.tmpname()
       pipes[index] = assert(io.popen(command .. " 2>" .. shell_quote(messages[index])))
    end
-   local status = 0
+   local exit_code = 0
    for index, pipe in ipairs(pipes) do
       local output = pipe:read("a")
       local _, _, code = pipe:close()
@@ -1910,9 +1845,9 @@ local function run_variants(arguments, options, root)
       os.remove(messages[index])
       io.write(output)
       io.stdout:flush()
-      if code == 2 or (code ~= 0 and status == 0) then status = code end
+      if code == 2 or (code ~= 0 and exit_code == 0) then exit_code = code end
    end
-   return status
+   return exit_code
 end
 
 local function main(arguments)
