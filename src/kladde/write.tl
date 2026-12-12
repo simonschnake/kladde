@@ -1,27 +1,8 @@
-local positions = require("kladde.positions")
---[[
-elements:
-- header
-- horizontal_rule
-- latex environment
-- list
-- code
-- paragraph, blank
-- other (an inline group)
-- citation
-- verbatim
-- inline_math
-- display_math
-- latex_cmd
-- italic
-- bold
-- text
---]]
-
 local attributes = require("kladde.attributes")
 local comments = require("kladde.comments")
 local links = require("kladde.links")
 local nodes = require("kladde.nodes")
+local positions = require("kladde.positions")
 local type Config = require("kladde.default_config")
 
 local type Block = nodes.Block

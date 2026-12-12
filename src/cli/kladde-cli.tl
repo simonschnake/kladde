@@ -1,7 +1,5 @@
 -- Compile a Markdown file to PDF with Kladde, LuaLaTeX and latexmk.
 --
--- It replaced an earlier Python CLI.
---
 -- Each output PDF gets a persistent build directory, so latexmk decides what
 -- is out of date. The Markdown is converted inside the LuaLaTeX run, which
 -- records the source in the .fls file. A custom template, title image and

@@ -73,7 +73,7 @@ return function(luaunit)
 		local text = file:read("a")
 		file:close()
 		-- The cache line moves the TeX down by one.
-		local key = fileutils.getFirstLine(output):match("^%% cache:([0-9a-f]+)$")
+		local key = fileutils.first_line(output):match("^%% cache:([0-9a-f]+)$")
 		luaunit.assertNotNil(key)
 		luaunit.assertEquals(text, "% kladde source map 3 " .. key .. "\nsource " .. input .. "\n2 1 1 1 6\n4 3 p 1 3 4\n")
 		-- Without its map, a cached fragment is converted again.
@@ -111,8 +111,8 @@ return function(luaunit)
 
 		luaunit.assertEquals(assert(core.convert(input, config)), output)
 		luaunit.assertStrContains(helpers.read_file(output), "\\section{New}")
-		local key = fileutils.getFirstLine(output):match("^%% cache:([0-9a-f]+)$")
-		luaunit.assertEquals(fileutils.getFirstLine(map_path), "% kladde source map 3 " .. key)
+		local key = fileutils.first_line(output):match("^%% cache:([0-9a-f]+)$")
+		luaunit.assertEquals(fileutils.first_line(map_path), "% kladde source map 3 " .. key)
 		luaunit.assertStrContains(helpers.read_file(map_path), "\n5 4 1 4 5\n")
 
 		-- A fragment beside a mismatched map must also be repaired when

@@ -103,7 +103,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 				if #cells ~= expected then
 					warnings[#warnings + 1] = {
 						category = "table", kind = "column-count", line = positions.line(cells), column = 1,
-						message = ("Expected %d table cells, found %d"):format(expected, #cells),
+						message = ("expected %d table cells, found %d"):format(expected, #cells),
 					}
 				end
 				for index = #alignments + 1, #cells do

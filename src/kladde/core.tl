@@ -8,7 +8,7 @@ local type Config = default_config
 local type ConfigOverrides = {string: any}
 
 local record Kpse
-    record_input_file: function(string)
+	record_input_file: function(string)
 end
 
 global kpse: Kpse
@@ -22,71 +22,71 @@ local layout = require "kladde.layout"
 local md5 = require("md5")
 
 local record core
-    resolve_config: function(cfg?: ConfigOverrides): Config, string
+	resolve_config: function(cfg?: ConfigOverrides): Config, string
 end
 -- Increase this whenever parser or writer behavior changes so existing output
 -- files are regenerated instead of serving stale LaTeX from the cache.
 local CACHE_VERSION = "v35"
 
 local function copy_table(value: any): any
-    if type(value) ~= "table" then
-        return value
-    end
+	if type(value) ~= "table" then
+		return value
+	end
 
-    local copy: {any: any} = {}
-    for k, v in pairs(value as {any: any}) do
-        copy[k] = copy_table(v)
-    end
-    return copy
+	local copy: {any: any} = {}
+	for k, v in pairs(value as {any: any}) do
+		copy[k] = copy_table(v)
+	end
+	return copy
 end
 
 local function resolve_config(cfg?: ConfigOverrides): Config, string
-    local config = copy_table(default_config) as ConfigOverrides
+	local config = copy_table(default_config) as ConfigOverrides
 
-    if cfg then
-        for k, v in pairs(cfg) do
-            config[k] = copy_table(v)
-        end
-    end
+	if cfg then
+		for k, v in pairs(cfg) do
+			config[k] = copy_table(v)
+		end
+	end
 
-    if config.profile ~= nil then
-        if config.profile ~= "handout" and config.profile ~= "slides" then
-            return nil, "profile must be handout or slides"
-        end
-        local level = config.slide_level == nil and 2 or tonumber(config.slide_level)
-        if not level or level % 1 ~= 0 or level < 1 or level > 6 then
-            return nil, "slide-level must be an integer from 1 to 6"
-        end
-        config.slide_level = math.floor(level)
-    elseif config.slide_level ~= nil then
-        return nil, "slide-level requires a handout or slides profile"
-    end
+	if config.profile ~= nil then
+		if config.profile ~= "handout" and config.profile ~= "slides" then
+			return nil, "profile must be handout or slides"
+		end
+		local level = config.slide_level == nil and 2 or tonumber(config.slide_level)
+		if not level or level % 1 ~= 0 or level < 1 or level > 6 then
+			return nil, "slide-level must be an integer from 1 to 6"
+		end
+		config.slide_level = math.floor(level)
+	elseif config.slide_level ~= nil then
+		return nil, "slide-level requires a handout or slides profile"
+	end
 
-    if config.h1 ~= nil then
-        if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
-        if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
-            return nil, "h1 must be section, frame, hide or outline"
-        end
-        if config.h1 == "section" then config.h1 = nil end
-    end
-    if config.subtitles ~= nil then
-        local value = config.subtitles
-        if value == "true" then value = true elseif value == "false" then value = false end
-        if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
-        if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
-        config.subtitles = value or nil
-    end
-    if config.code ~= nil then
-        if config.code ~= "verbatim" and config.code ~= "listings" then
-            return nil, "code must be verbatim or listings"
-        end
-        if config.code == "verbatim" then config.code = nil end
-    end
-    if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
-        return nil, "audience must be student or instructor"
-    end
+	if config.h1 ~= nil then
+		if config.profile ~= "slides" then return nil, "h1 requires the slides profile" end
+		if config.h1 ~= "section" and config.h1 ~= "frame" and config.h1 ~= "hide" and config.h1 ~= "outline" then
+			return nil, "h1 must be section, frame, hide or outline"
+		end
+		if config.h1 == "section" then config.h1 = nil end
+	end
+	if config.subtitles ~= nil then
+		local value = config.subtitles
+		if value == "true" then value = true elseif value == "false" then value = false end
+		if value ~= true and value ~= false then return nil, "subtitles must be true or false" end
+		if value and config.profile ~= "slides" then return nil, "subtitles requires the slides profile" end
+		config.subtitles = value or nil
+	end
+	if config.code ~= nil then
+		if config.code ~= "verbatim" and config.code ~= "listings" then
+			return nil, "code must be verbatim or listings"
+		end
+		if config.code == "verbatim" then config.code = nil end
+	end
+	if config.audience ~= nil and config.audience ~= "instructor" and config.audience ~= "student" then
+		return nil, "audience must be student or instructor"
+	end
 
-    return config as Config
+	return config as Config
 end
 
 core.resolve_config = resolve_config
@@ -95,89 +95,89 @@ core.resolve_config = resolve_config
 -- Walk the parsed document before arranging its blocks into lecture frames.
 local parse = require("kladde.parse")
 function core.parse(source: string, config?: Config, source_id?: string): nodes.Document
-    return parse(source, config or default_config, source_id)
+	return parse(source, config or default_config, source_id)
 end
 
 function core.position(node: nodes.Any): positions.Range
-    return positions.ranges[node]
+	return positions.ranges[node]
 end
 
 function core.walk(document: nodes.Document, visit: nodes.Visitor, leave?: function(nodes.Any))
-    nodes.walk(document, visit, leave)
+	nodes.walk(document, visit, leave)
 end
 
 function core.write(document: nodes.Document, config?: Config): string, {{integer}}
-    config = config or default_config
-    if config.profile then document = lecture.structure(document, config) end
-    return write_latex(document, config)
+	config = config or default_config
+	if config.profile then document = lecture.structure(document, config) end
+	return write_latex(document, config)
 end
 
 function core.get_output_path(input_path: string, cfg?: ConfigOverrides): string, string
-    local config, err = resolve_config(cfg)
-    if not config then return nil, err end
-    local path = fu.get_output_filename(input_path, config.save_dir)
-    local variant = config.audience == "instructor"
-    local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
-    if variant then suffix = suffix .. "-instructor" end
-    if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
-    if config.code then suffix = suffix .. "-" .. config.code end
-    if config.subtitles then suffix = suffix .. "-subtitles" end
-    return (path:gsub("%.tex$", suffix .. ".tex"))
+	local config, err = resolve_config(cfg)
+	if not config then return nil, err end
+	local path = fu.get_output_filename(input_path, config.save_dir)
+	local variant = config.audience == "instructor"
+	local suffix = config.profile and ("-" .. config.profile .. "-" .. config.slide_level) or ""
+	if variant then suffix = suffix .. "-instructor" end
+	if config.h1 then suffix = suffix .. "-h1-" .. config.h1 end
+	if config.code then suffix = suffix .. "-" .. config.code end
+	if config.subtitles then suffix = suffix .. "-subtitles" end
+	return (path:gsub("%.tex$", suffix .. ".tex"))
 end
 
 local function sort_keys(left: any, right: any): boolean
-    local left_type = type(left)
-    local right_type = type(right)
+	local left_type = type(left)
+	local right_type = type(right)
 
-    if left_type == right_type then
-        if left_type == "number" then
-            return (left as number) < (right as number)
-        end
-        return tostring(left) < tostring(right)
-    end
+	if left_type == right_type then
+		if left_type == "number" then
+			return (left as number) < (right as number)
+		end
+		return tostring(left) < tostring(right)
+	end
 
-    return left_type < right_type
+	return left_type < right_type
 end
 
 local function serialize_value(value: any): string
-    local value_type = type(value)
+	local value_type = type(value)
 
-    if value_type == "table" then
-        local entries = value as {any: any}
-        local keys: {any} = {}
-        for key in pairs(entries) do
-            keys[#keys + 1] = key
-        end
+	if value_type == "table" then
+		local entries = value as {any: any}
+		local keys: {any} = {}
+		for key in pairs(entries) do
+			keys[#keys + 1] = key
+		end
 
-        table.sort(keys, sort_keys)
+		table.sort(keys, sort_keys)
 
-        local parts = { "{" }
-        for _, key in ipairs(keys) do
-            parts[#parts + 1] = serialize_value(key)
-            parts[#parts + 1] = "="
-            parts[#parts + 1] = serialize_value(entries[key])
-            parts[#parts + 1] = ";"
-        end
-        parts[#parts + 1] = "}"
-        return table.concat(parts)
-    elseif value_type == "string" then
-        return string.format("%q", value as string)
-    elseif value_type == "number" or value_type == "boolean" then
-        return tostring(value)
-    end
+		local parts = { "{" }
+		for _, key in ipairs(keys) do
+			parts[#parts + 1] = serialize_value(key)
+			parts[#parts + 1] = "="
+			parts[#parts + 1] = serialize_value(entries[key])
+			parts[#parts + 1] = ";"
+		end
+		parts[#parts + 1] = "}"
+		return table.concat(parts)
+	elseif value_type == "string" then
+		return string.format("%q", value as string)
+	elseif value_type == "number" or value_type == "boolean" then
+		return tostring(value)
+	end
 
-    return string.format("%s:%s", value_type, tostring(value))
+	return string.format("%s:%s", value_type, tostring(value))
 end
 
 local function build_cache_key(source: string, content: string, config: Config): string
-    local serialized = table.concat({
-        CACHE_VERSION,
-        serialize_value(source),
-        serialize_value(content),
-        serialize_value(config),
-    }, "\n")
+	local serialized = table.concat({
+		CACHE_VERSION,
+		serialize_value(source),
+		serialize_value(content),
+		serialize_value(config),
+	}, "\n")
 
-    return md5.sumhexa(serialized)
+	return md5.sumhexa(serialized)
 end
 
 -- Beside each fragment, which TeX line starts the block from which source
@@ -192,59 +192,59 @@ end
 -- follow its source lines one to one; "f" the end of a slide frame, where
 -- beamer reports the errors of the whole frame, with the slide's line.
 function core.map_path(output_path: string): string
-    return (output_path:gsub("%.tex$", "")) .. ".map"
+	return (output_path:gsub("%.tex$", "")) .. ".map"
 end
 
 local MAP_HEADER = "% kladde source map 3 "
 
 function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key?: string): string
-    local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
-    local lines = { header, "source " .. source }
-    for _, pair in ipairs(map) do
-        local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
-        local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
-        lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
-    end
-    return table.concat(lines, "\n") .. "\n"
+	local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
+	local lines = { header, "source " .. source }
+	for _, pair in ipairs(map) do
+		local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
+		local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
+		lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
+	end
+	return table.concat(lines, "\n") .. "\n"
 end
 
 -- Report overfull boxes at their Markdown lines (see kladde.layout).
 function core.report_layout(): boolean
-    return layout.install()
+	return layout.install()
 end
 
 -- Main function
 function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
-    local config, config_error = resolve_config(cfg)
-    if not config then return nil, config_error end
+	local config, config_error = resolve_config(cfg)
+	if not config then return nil, config_error end
 
-    -- Create mdtex directory if it does not exist
-    local created, directory_error = fu.create_directory(config.save_dir)
-    if not created then
-        return nil, directory_error
-    end
+	-- Create mdtex directory if it does not exist
+	local created, directory_error = fu.create_directory(config.save_dir)
+	if not created then
+		return nil, directory_error
+	end
 
-    -- Output file path
-    local output_path = core.get_output_path(input_path, config as ConfigOverrides)
+	-- Output file path
+	local output_path = core.get_output_path(input_path, config as ConfigOverrides)
 
-    local content, read_error = fu.read_file(input_path)
-    if not content then
-        return nil, read_error
-    end
+	local content, read_error = fu.read_file(input_path)
+	if not content then
+		return nil, read_error
+	end
 
-    if kpse and kpse.record_input_file then
-        kpse.record_input_file(input_path)
-    end
+	if kpse and kpse.record_input_file then
+		kpse.record_input_file(input_path)
+	end
 
-    local cache_key = build_cache_key(input_path, content, config)
-    local tex_header = "% cache:" .. cache_key
-    local map_path = core.map_path(output_path)
+	local cache_key = build_cache_key(input_path, content, config)
+	local tex_header = "% cache:" .. cache_key
+	local map_path = core.map_path(output_path)
 
-    -- Each file is published after a successful close. Check both versions
-    -- because a failed or interrupted conversion can publish just one file.
-    if fu.getFirstLine(output_path) == tex_header and fu.getFirstLine(map_path) == MAP_HEADER .. cache_key then
-        return output_path
-    end
+	-- Each file is published after a successful close. Check both versions
+	-- because a failed or interrupted conversion can publish just one file.
+	if fu.first_line(output_path) == tex_header and fu.first_line(map_path) == MAP_HEADER .. cache_key then
+		return output_path
+	end
 
 	local ok, ast = pcall(core.parse, content, config, input_path)
 	if not ok then return nil, ast as string end
@@ -258,21 +258,21 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
 	local tex, map = core.write(ast, config)
 	if config.final_par then tex = tex .. "\n\\par\n" end
 
-    -- Add a cache fingerprint to the first line of the output file.
-    tex = tex_header .. "\n" .. tex
+	-- Add a cache fingerprint to the first line of the output file.
+	tex = tex_header .. "\n" .. tex
 
-    -- Publish the fragment only once its source map is ready. The cache line
-    -- moves every TeX line down by one.
-    local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
-    if success then
-        success, err = fu.save_file(output_path, tex)
-    end
-    if not success then
-        return nil, err
-    elseif config.verbose then
-        print("\nFile processed and saved to " .. output_path)
-    end
-    return output_path
+	-- Publish the fragment only once its source map is ready. The cache line
+	-- moves every TeX line down by one.
+	local success, err = fu.save_file(map_path, core.format_map(input_path, map, 1, cache_key))
+	if success then
+		success, err = fu.save_file(output_path, tex)
+	end
+	if not success then
+		return nil, err
+	elseif config.verbose then
+		print("\nFile processed and saved to " .. output_path)
+	end
+	return output_path
 end
 
 return core

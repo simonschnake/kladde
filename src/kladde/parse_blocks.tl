@@ -761,7 +761,6 @@ local function add_text(blocks: {RawBlock}, text: string)
 	end
 end
 
---
 -- lines is the subject's line map (see Scan); div fences get their source
 -- line and column from it. parent passes on probing and fences.
 local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}, parent: Scan): {RawBlock}

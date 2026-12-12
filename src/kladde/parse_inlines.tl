@@ -92,10 +92,6 @@ end) / function(content: string, run: integer): Inline
 end
 
 --------------------
--- Math
---------------------
-
---------------------
 -- Latex Command
 --------------------
 

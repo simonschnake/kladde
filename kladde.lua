@@ -653,7 +653,7 @@ function core.convert(input_path, cfg)
 
 
 
-   if fu.getFirstLine(output_path) == tex_header and fu.getFirstLine(map_path) == MAP_HEADER .. cache_key then
+   if fu.first_line(output_path) == tex_header and fu.first_line(map_path) == MAP_HEADER .. cache_key then
       return output_path
    end
 
@@ -1562,14 +1562,12 @@ function fileutils.get_output_filename(input_path, out_dir)
 end
 
 
-function fileutils.getFirstLine(filePath)
-   local file = io.open(filePath, "r")
-   if file then
-      local firstLine = file:read("*l")
-      file:close()
-      return firstLine
-   end
-   return nil
+function fileutils.first_line(path)
+   local file = io.open(path, "r")
+   if not file then return nil end
+   local line = file:read("*l")
+   file:close()
+   return line
 end
 
 return fileutils
@@ -3857,7 +3855,7 @@ add_inline_nodes = function(ast, warnings, context, disabled)
             if #cells ~= expected then
                warnings[#warnings + 1] = {
                   category = "table", kind = "column-count", line = positions.line(cells), column = 1,
-                  message = ("Expected %d table cells, found %d"):format(expected, #cells),
+                  message = ("expected %d table cells, found %d"):format(expected, #cells),
                }
             end
             for index = #alignments + 1, #cells do
@@ -4827,7 +4825,6 @@ end
 
 
 
-
 local function read_blocks(rules, subject, lines, parent)
    local scan = { lines = lines, probing = parent.probing, fences = parent.fences }
    local blocks = {}
@@ -5089,10 +5086,6 @@ end) / function(content, run)
    end
    return nodes.verbatim(content)
 end
-
-
-
-
 
 
 
@@ -5890,30 +5883,11 @@ end
 
 package.preload["kladde.write"] = function(...)
 	return assert(load([[
-local positions = require("kladde.positions")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local attributes = require("kladde.attributes")
 local comments = require("kladde.comments")
 local links = require("kladde.links")
 local nodes = require("kladde.nodes")
+local positions = require("kladde.positions")
 
 
 

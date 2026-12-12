@@ -10,6 +10,11 @@ Such changes are listed under "Removed" or "Renamed".
 - `kladde.sty` no longer loads `array` and `tabularx`; Kladde's own output
   does not use them. A document that uses `tabularx` loads it itself.
 
+### Changed
+
+- The warning about a table row with the wrong number of cells starts in
+  lower case, like every other warning.
+
 ### Fixed
 
 - `\mdinput`, `\mdinclude` and `\mdincludeonly` pass the path to Lua as a

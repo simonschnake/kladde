@@ -139,7 +139,7 @@ return function(luaunit)
 		local ok, err = fileutils.create_directory("")
 		luaunit.assertEquals(ok, nil)
 		luaunit.assertEquals(err, "Unable to create directory: empty path")
-		luaunit.assertEquals(fileutils.getFirstLine(fresh_path("missing")), nil)
+		luaunit.assertEquals(fileutils.first_line(fresh_path("missing")), nil)
 	end
 
 	-- Source that already contains a placeholder prefix gets a longer one.
