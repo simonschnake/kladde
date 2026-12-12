@@ -31,8 +31,20 @@ local type CommentToken = comments.Token
 
 -- Output is collected in a buffer and joined once; growing one string by
 -- concatenation would copy it on every write.
+-- The output being written, and what writing it collects:
+-- - marks: the source ranges of the blocks marked so far, in emission order
+--   (see mark); nil where nothing is marked (notes and footnotes).
+-- - notes: while a table is written, the footnotes of its cells (see
+--   write_table); nil elsewhere.
 local record Buffer
 	parts: {string}
+	marks: {positions.Range}
+	notes: {nodes.Footnote}
+end
+
+-- A buffer for nested blocks, written separately and then emitted into out.
+local function inner(out: Buffer): Buffer
+	return { parts = {}, marks = out.marks, notes = out.notes }
 end
 
 local function emit(out: Buffer, ...: string)
@@ -43,12 +55,11 @@ end
 
 -- Mark the start of each mapped block until whitespace and comments
 -- have been restored. Index the source ranges in emission order.
-local marking: {positions.Range}
 local function mark(out: Buffer, node: Block, kind: string)
-	local range = marking and positions.ranges[node]
+	local range = out.marks and positions.ranges[node]
 	if range then
-		marking[#marking + 1] = range
-		emit(out, "\1" .. tostring(#marking) .. kind .. "\2")
+		out.marks[#out.marks + 1] = range
+		emit(out, "\1" .. tostring(#out.marks) .. kind .. "\2")
 	end
 end
 
@@ -132,15 +143,6 @@ local function source_map(text: string, ranges: {positions.Range}): string, {{in
 	return table.concat(parts), map
 end
 
--- Write without markers (notes and footnotes).
-local function unmarked<T>(fn: function(): T): T
-	local saved = marking
-	marking = nil
-	local result = fn()
-	marking = saved
-	return result
-end
-
 -- Estimate displayed text from inline nodes, excluding Markdown formatting.
 -- TeX commands/math are deliberately conservative: their source length is only
 -- an approximation of their typeset width. Footnotes in a cell count as well.
@@ -200,7 +202,8 @@ local function table_columns(ast: nodes.Table): string
 	return "@{}" .. table.concat(columns) .. "@{}"
 end
 
-local write_blocks: function(ast: {Block}, config: Config, nested: boolean, comment_tokens?: {CommentToken}): string
+-- Writes into a fresh buffer: inner(out), or { parts = {} } for unmarked blocks.
+local write_blocks: function(ast: {Block}, config: Config, out: Buffer, nested: boolean, comment_tokens?: {CommentToken}): string
 
 -- In ordinary prose an ampersand is a LaTeX alignment character, a percent
 -- sign would start a TeX comment that swallows the rest of the line, closing
@@ -274,7 +277,7 @@ local ALIGNMENTS: {string: boolean} = { t = true, c = true, b = true }
 
 -- A note's blocks, without the blank lines around them.
 local function write_note(blocks: {Block}, config: Config): string
-	local text = unmarked(function(): string return write_blocks(blocks, config, true) end)
+	local text = write_blocks(blocks, config, { parts = {} }, true)
 	return (text:match("^%s*(.-)%s*$"))
 end
 
@@ -324,7 +327,7 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 		end
 		emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
 	end
-	emit(out, write_blocks(ast.content, config, true))
+	emit(out, write_blocks(ast.content, config, inner(out), true))
 	-- beamer reads a frame's body as an argument: an error in it shows at
 	-- \end{frame}, which the map gives the slide's line.
 	mark(out, ast, "f")
@@ -451,28 +454,28 @@ local function write_list(ast: nodes.List, out: Buffer, config: Config)
 	end
 	for _, item in ipairs(ast.content) do
 		-- The next \item or \end starts on a new line anyway.
-		emit(out, "\n\\item ", (write_blocks(item.content, config, true):gsub("%s+$", "")))
+		emit(out, "\n\\item ", (write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")))
 	end
 	emit(out, "\n\\end{", environment, "}")
 end
 
 local function write_blockquote(ast: nodes.Blockquote, out: Buffer, config: Config)
-	emit(out, "\n\\begin{quote}\n", write_blocks(ast.content, config, true), "\n\\end{quote}")
+	emit(out, "\n\\begin{quote}\n", write_blocks(ast.content, config, inner(out), true), "\n\\end{quote}")
 end
 
--- While a table is written: the footnotes of its cells. tabulary sets the
--- cells twice, the first time in a box where footnote text is lost, so a
--- cell holds only \footnotemark and the texts follow the table.
-local table_notes: {nodes.Footnote} = nil
 local write_footnote_text: function(ast: nodes.Footnote, out: Buffer, config: Config)
 
+-- tabulary sets the cells twice, the first time in a box where footnote
+-- text is lost, so a cell holds only \footnotemark and the texts follow the
+-- table. The cells are written through a view of out that collects them.
 local function write_table(ast: nodes.Table, out: Buffer, config: Config)
-	table_notes = {}
+	local notes: {nodes.Footnote} = {}
+	local cells: Buffer = { parts = out.parts, marks = out.marks, notes = notes }
 	-- At most the line width, centred when narrower.
 	emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\begingroup\\centering\n\\begin{tabulary}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
 	for index = 1, #ast.alignments do
 		if index > 1 then emit(out, " & ") end
-		if ast.headers[index] then walk_nodes(ast.headers[index], out, config) end
+		if ast.headers[index] then walk_nodes(ast.headers[index], cells, config) end
 	end
 	emit(out, " \\\\\n\\midrule")
 
@@ -480,14 +483,12 @@ local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 		emit(out, "\n")
 		for index = 1, #ast.alignments do
 			if index > 1 then emit(out, " & ") end
-			if row[index] then walk_nodes(row[index], out, config) end
+			if row[index] then walk_nodes(row[index], cells, config) end
 		end
 		emit(out, " \\\\")
 	end
 
 	emit(out, "\n\\bottomrule\n\\end{tabulary}\n\\par\\endgroup")
-	local notes = table_notes
-	table_notes = nil
 	-- Each \footnotemark stepped the counter; step through the same numbers.
 	if #notes > 0 then emit(out, "\n\\addtocounter{footnote}{-", tostring(#notes), "}") end
 	for _, note in ipairs(notes) do
@@ -531,15 +532,15 @@ write_footnote_text = function(ast: nodes.Footnote, out: Buffer, config: Config)
 	if ast.inline then
 		walk_nodes(ast.content, out, config)
 	else
-		emit(out, unmarked(function(): string return write_blocks(ast.blocks, config, true) end))
+		emit(out, write_blocks(ast.blocks, config, { parts = {} }, true))
 	end
 end
 
 local function write_footnote(ast: nodes.Footnote, out: Buffer, config: Config)
 	if ast.repeated then
 		emit(out, "\\footref{", ast.label, "}")
-	elseif table_notes then
-		table_notes[#table_notes + 1] = ast
+	elseif out.notes then
+		out.notes[#out.notes + 1] = ast
 		emit(out, "\\footnotemark{}")
 	else
 		emit(out, "\\footnote{")
@@ -616,8 +617,7 @@ local function is_link(node: nodes.Any): boolean
 	return node is nodes.Link
 end
 
-write_blocks = function(ast: {Block}, config: Config, nested: boolean, comment_tokens?: {CommentToken}): string
-	local out: Buffer = { parts = {} }
+write_blocks = function(ast: {Block}, config: Config, out: Buffer, nested: boolean, comment_tokens?: {CommentToken}): string
 	for _, node in ipairs(ast) do
 		write_block(node, out, config)
 	end
@@ -634,10 +634,7 @@ end
 -- source_map): which TeX line starts the block from which source line.
 local function write(ast: Document, config: Config, nested?: boolean): string, {{integer}}
 	local ranges: {positions.Range} = {}
-	marking = not nested and ranges or nil
-	local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
-	marking = nil
-	if not ok then error(result, 0) end
+	local result = write_blocks(ast, config, { parts = {}, marks = not nested and ranges or nil }, nested, ast.comments)
 	return source_map(result, ranges)
 end
 

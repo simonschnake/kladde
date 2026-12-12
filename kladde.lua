@@ -4103,7 +4103,7 @@ local rest_of_line = (P(1) - newline) ^ 1
 local horizontal_space = S(" \t") ^ 0
 local line_end = #newline + -P(1)
 
-local Cp, Cmt = lpeg.Cp, lpeg.Cmt
+local Cp, Cmt, Carg = lpeg.Cp, lpeg.Cmt, lpeg.Carg
 local colons = P(":") ^ 3
 local div_name = (R("az", "AZ", "09") + S("_-")) ^ 1
 local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + div_name)
@@ -4335,11 +4335,6 @@ local function count_lines(text)
    return count
 end
 
-
-
-
-
-
 local block_parser = {}
 
 
@@ -4350,7 +4345,20 @@ local block_parser = {}
 
 
 
-local context = { probing = false }
+
+
+
+
+
+
+
+
+
+
+
+
+
+local PROBE = { probing = true }
 
 
 
@@ -4372,10 +4380,7 @@ local starts_block
 
 local function ends_in_paragraph(text)
    if blank(text:match("([^\n]*)$")) then return false end
-   local probing = context.probing
-   context.probing = true
-   local blocks = parse_content("\n" .. text, nil)
-   context.probing = probing
+   local blocks = parse_content("\n" .. text, nil, PROBE)
    local last = blocks and blocks[#blocks]
    if last.type == "paragraph" then
       return true
@@ -4421,19 +4426,19 @@ end
 
 
 
-local function scan_list(subject, line_start)
+local function scan_list(subject, line_start, scan)
    local line, stop = line_from(subject, line_start)
    if is_rule(line) then return false end
    local marker = list_marker(line)
    if not marker then return false end
-   if context.interrupting and (marker.first == "" or (marker.kind == "decimal" and marker.start ~= 1)) then
+   if scan.interrupting and (marker.first == "" or (marker.kind == "decimal" and marker.start ~= 1)) then
       return false
    end
    local delimiter = marker.delimiter
    local list = nodes.raw_list(marker.kind, marker.start, delimiter)
    local finish = stop
 
-   local map, item_line, item_start = context.lines, context.first_line, line_start
+   local map, item_line, item_start = scan.lines, scan.first_line, line_start
    while marker do
       local lines = { marker.first }
       local column = marker.column
@@ -4464,10 +4469,10 @@ local function scan_list(subject, line_start)
          next_start = text_stop + 1
       end
       local item = nodes.raw_list_item(table.concat(lines, "\n"))
-      if not context.probing then
+      if not scan.probing then
          local item_lines = content_lines(map, item_line, #lines)
          if item_lines then positions.block(item, item_lines[2], subject:sub(item_start, finish - 1):match("^%s*(.*)")) end
-         item.blocks = parse_content("\n" .. item.content, item_lines)
+         item.blocks = parse_content("\n" .. item.content, item_lines, scan)
 
 
          local seen = false
@@ -4504,19 +4509,19 @@ end
 
 
 grammar.list = #(newline * horizontal_space * (S("-*+") + R("09") + R("az") * P(")"))) *
-Cmt(newline, scan_list)
+Cmt(newline * Carg(1), scan_list)
 
 
 
 
 
-grammar.code = Cmt(newline, function(subject, line_start)
+grammar.code = Cmt(newline * Carg(1), function(subject, line_start, scan)
    local finish, indent, content_start, closing, info = spans.line_fence(subject, line_start)
    if not finish then return false end
-   if context.fences and not context.probing then
-      local first = context.first_line
+   if scan.fences and not scan.probing then
+      local first = scan.first_line
       local last = first + count_lines(subject:sub(line_start, finish - 1))
-      context.fences[context.lines[first]] = { last_line = context.lines[last], closed = closing ~= nil }
+      scan.fences[scan.lines[first]] = { last_line = scan.lines[last], closed = closing ~= nil }
    end
    local content = subject:sub(content_start, (closing or finish) - 1)
    if indent > 0 then
@@ -4540,12 +4545,12 @@ end)
 local quote_marker = P(" ") ^ (-3) * P(">") * P(" ") ^ (-1) * Cp()
 
 
-local function scan_quote(subject, line_start)
+local function scan_quote(subject, line_start, scan)
    local lines = {}
    local lazy = {}
    local finish
    local next_start = line_start
-   local map, first_line = context.lines, context.first_line
+   local map, first_line = scan.lines, scan.first_line
    while next_start <= #subject do
       local text, text_stop = line_from(subject, next_start)
       local content_start = lpeg.match(quote_marker, text)
@@ -4563,13 +4568,13 @@ local function scan_quote(subject, line_start)
    end
    if #lines == 0 then return false end
    local quote = nodes.blockquote(table.concat(lines, "\n"))
-   if not context.probing then
-      quote.blocks = parse_content("\n" .. quote.content, content_lines(map, first_line, #lines))
+   if not scan.probing then
+      quote.blocks = parse_content("\n" .. quote.content, content_lines(map, first_line, #lines), scan)
    end
    return finish, quote
 end
 
-grammar.blockquote = #(newline * P(" ") ^ (-3) * P(">")) * Cmt(newline, scan_quote)
+grammar.blockquote = #(newline * P(" ") ^ (-3) * P(">")) * Cmt(newline * Carg(1), scan_quote)
 
 
 
@@ -4765,9 +4770,9 @@ local CLASSIC_RULES = rule_list(grammar, { "div_fence" })
 local LECTURE_RULES = rule_list(lecture, { "slide_break", "slide_pause", "div_fence" })
 
 
-local function block_at(rules, subject, position)
+local function block_at(rules, subject, position, scan)
    for _, block_rule in ipairs(rules) do
-      local node, finish = block_rule:match(subject, position)
+      local node, finish = block_rule:match(subject, position, scan)
       if node and finish > position then return node, finish end
    end
    return nil
@@ -4823,7 +4828,8 @@ end
 
 
 
-local function read_blocks(rules, subject, lines)
+local function read_blocks(rules, subject, lines, parent)
+   local scan = { lines = lines, probing = parent.probing, fences = parent.fences }
    local blocks = {}
    local paragraph_start, paragraph_line
    local open_paragraph = false
@@ -4874,13 +4880,8 @@ local function read_blocks(rules, subject, lines)
    while position <= #subject do
       local node, finish
       if subject:byte(position) == 10 then
-         local saved_lines, saved_first = context.lines, context.first_line
-         context.lines, context.first_line = lines, line + 1
-         local saved = context.interrupting
-         context.interrupting = open_paragraph
-         node, finish = block_at(rules, subject, position)
-         context.interrupting = saved
-         context.lines, context.first_line = saved_lines, saved_first
+         scan.first_line, scan.interrupting = line + 1, open_paragraph
+         node, finish = block_at(rules, subject, position, scan)
       end
       if node then
          open_paragraph = false
@@ -4951,34 +4952,28 @@ setext_headings = function(block, result)
    end
 end
 
-parse_content = function(text, lines)
-   return read_blocks(NESTED_RULES, text, lines)
+parse_content = function(text, lines, parent)
+   return read_blocks(NESTED_RULES, text, lines, parent)
 end
 starts_block = function(subject, newline_position)
-   local probing = context.probing
-   context.probing = true
-   local saved = context.interrupting
-   context.interrupting = true
-   local found = block_at(CLASSIC_RULES, subject, newline_position) ~= nil
-   context.interrupting = saved
-   context.probing = probing
-   return found
+   return block_at(CLASSIC_RULES, subject, newline_position, { probing = true, interrupting = true }) ~= nil
 end
 
 
 
-function block_parser.parse(str, lecture_profile, nested, lines)
-   if nested then return parse_content(str, lines) end
-   return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines)
+
+function block_parser.parse(str, lecture_profile, nested, lines,
+   fences)
+   local root = { probing = false, fences = fences }
+   if nested then return parse_content(str, lines, root) end
+   return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines, root)
 end
 
 function block_parser.fence_lines(str, lecture_profile, nested)
    local lines = {}
    for index = 1, count_lines(str) + 1 do lines[index] = index end
    local fences = {}
-   context.fences = fences
-   block_parser.parse(str, lecture_profile, nested, lines)
-   context.fences = nil
+   block_parser.parse(str, lecture_profile, nested, lines, fences)
    return fences
 end
 
@@ -5918,6 +5913,18 @@ local nodes = require("kladde.nodes")
 
 
 
+
+
+
+
+
+
+
+
+local function inner(out)
+   return { parts = {}, marks = out.marks, notes = out.notes }
+end
+
 local function emit(out, ...)
    for index = 1, select("#", ...) do
       out.parts[#out.parts + 1] = select(index, ...)
@@ -5926,12 +5933,11 @@ end
 
 
 
-local marking
 local function mark(out, node, kind)
-   local range = marking and positions.ranges[node]
+   local range = out.marks and positions.ranges[node]
    if range then
-      marking[#marking + 1] = range
-      emit(out, "\1" .. tostring(#marking) .. kind .. "\2")
+      out.marks[#out.marks + 1] = range
+      emit(out, "\1" .. tostring(#out.marks) .. kind .. "\2")
    end
 end
 
@@ -6016,15 +6022,6 @@ range.start.column, range.finish.line, range.finish.column, }
 end
 
 
-local function unmarked(fn)
-   local saved = marking
-   marking = nil
-   local result = fn()
-   marking = saved
-   return result
-end
-
-
 
 
 
@@ -6082,6 +6079,7 @@ local function table_columns(ast)
    end
    return "@{}" .. table.concat(columns) .. "@{}"
 end
+
 
 local write_blocks
 
@@ -6157,7 +6155,7 @@ local ALIGNMENTS = { t = true, c = true, b = true }
 
 
 local function write_note(blocks, config)
-   local text = unmarked(function() return write_blocks(blocks, config, true) end)
+   local text = write_blocks(blocks, config, { parts = {} }, true)
    return (text:match("^%s*(.-)%s*$"))
 end
 
@@ -6207,7 +6205,7 @@ local function write_slide_frame(ast, out, config)
       end
       emit(out, "\\note{", table.concat(notes, "\\par\n"), "}\n")
    end
-   emit(out, write_blocks(ast.content, config, true))
+   emit(out, write_blocks(ast.content, config, inner(out), true))
 
 
    mark(out, ast, "f")
@@ -6334,28 +6332,28 @@ local function write_list(ast, out, config)
    end
    for _, item in ipairs(ast.content) do
 
-      emit(out, "\n\\item ", (write_blocks(item.content, config, true):gsub("%s+$", "")))
+      emit(out, "\n\\item ", (write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")))
    end
    emit(out, "\n\\end{", environment, "}")
 end
 
 local function write_blockquote(ast, out, config)
-   emit(out, "\n\\begin{quote}\n", write_blocks(ast.content, config, true), "\n\\end{quote}")
+   emit(out, "\n\\begin{quote}\n", write_blocks(ast.content, config, inner(out), true), "\n\\end{quote}")
 end
 
-
-
-
-local table_notes = nil
 local write_footnote_text
 
+
+
+
 local function write_table(ast, out, config)
-   table_notes = {}
+   local notes = {}
+   local cells = { parts = out.parts, marks = out.marks, notes = notes }
 
    emit(out, "\n\\par\\addvspace{\\medskipamount}\n\\begingroup\\centering\n\\begin{tabulary}{\\linewidth}{", table_columns(ast), "}\n\\toprule\n")
    for index = 1, #ast.alignments do
       if index > 1 then emit(out, " & ") end
-      if ast.headers[index] then walk_nodes(ast.headers[index], out, config) end
+      if ast.headers[index] then walk_nodes(ast.headers[index], cells, config) end
    end
    emit(out, " \\\\\n\\midrule")
 
@@ -6363,14 +6361,12 @@ local function write_table(ast, out, config)
       emit(out, "\n")
       for index = 1, #ast.alignments do
          if index > 1 then emit(out, " & ") end
-         if row[index] then walk_nodes(row[index], out, config) end
+         if row[index] then walk_nodes(row[index], cells, config) end
       end
       emit(out, " \\\\")
    end
 
    emit(out, "\n\\bottomrule\n\\end{tabulary}\n\\par\\endgroup")
-   local notes = table_notes
-   table_notes = nil
 
    if #notes > 0 then emit(out, "\n\\addtocounter{footnote}{-", tostring(#notes), "}") end
    for _, note in ipairs(notes) do
@@ -6414,15 +6410,15 @@ write_footnote_text = function(ast, out, config)
    if ast.inline then
       walk_nodes(ast.content, out, config)
    else
-      emit(out, unmarked(function() return write_blocks(ast.blocks, config, true) end))
+      emit(out, write_blocks(ast.blocks, config, { parts = {} }, true))
    end
 end
 
 local function write_footnote(ast, out, config)
    if ast.repeated then
       emit(out, "\\footref{", ast.label, "}")
-   elseif table_notes then
-      table_notes[#table_notes + 1] = ast
+   elseif out.notes then
+      out.notes[#out.notes + 1] = ast
       emit(out, "\\footnotemark{}")
    else
       emit(out, "\\footnote{")
@@ -6499,8 +6495,7 @@ local function is_link(node)
    return node.type == "link"
 end
 
-write_blocks = function(ast, config, nested, comment_tokens)
-   local out = { parts = {} }
+write_blocks = function(ast, config, out, nested, comment_tokens)
    for _, node in ipairs(ast) do
       write_block(node, out, config)
    end
@@ -6517,10 +6512,7 @@ end
 
 local function write(ast, config, nested)
    local ranges = {}
-   marking = not nested and ranges or nil
-   local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
-   marking = nil
-   if not ok then error(result, 0) end
+   local result = write_blocks(ast, config, { parts = {}, marks = not nested and ranges or nil }, nested, ast.comments)
    return source_map(result, ranges)
 end
 

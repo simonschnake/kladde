@@ -15,7 +15,8 @@ local record lpeg
 		metamethod __div: function<A, B, C, D, R>(Pattern, function(A, B, C, D): R): Pattern
 		metamethod __div: function<A, B, C, D, E, R>(Pattern, function(A, B, C, D, E): R): Pattern
 		metamethod __div: function<A, B, C, R>(Pattern, function(A, B, C...): R): Pattern
-		match: function(self, string, init?: integer): any
+		-- Extra arguments are read by Carg.
+		match: function(self, string, init?: integer, any...): any
 	end
 
 	P: function(string | integer | Pattern): Pattern
@@ -25,6 +26,7 @@ local record lpeg
 	C: function(Pattern): Pattern
 	Ct: function(Pattern): Pattern
 	Cp: function(): Pattern
+	Carg: function(integer): Pattern
 	-- A predicate: true keeps the match, false fails it.
 	Cmt: function(Pattern, function(string, integer): boolean): Pattern
 	Cmt: function<A, B, R>(Pattern, function(string, integer, A, B): (integer, R)): Pattern
