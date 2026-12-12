@@ -221,6 +221,8 @@ local record DivFence is NodeBase where self.type == "div_fence"
 	ending: integer
 	length: integer
 	attributes: string
+	-- The attributes as read (attributes.fence); no classes on a closing fence.
+	attr: attributes.Attributes
 	-- What follows the attributes on the fence line: LaTeX arguments.
 	arguments: string
 	-- The source line and column of the colons, set by parse_blocks.

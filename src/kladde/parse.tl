@@ -2,9 +2,7 @@ local positions = require("kladde.positions")
 local parse_blocks = require("kladde.parse_blocks")
 local parse_inlines = require("kladde.parse_inlines")
 local diagnostics = require("kladde.diagnostics")
-local comments = require("kladde.comments")
 local divs = require("kladde.divs")
-local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
 local type footnotes = require("kladde.footnotes")
 local type links = require("kladde.links")
@@ -226,19 +224,16 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 	local lecture_profile = config and (config.profile == "slides" or config.profile == "handout")
 	-- A metadata block is for the CLI; its lines become blank, so line numbers
 	-- in warnings and errors still match the file.
-	local _, body, metadata_error, metadata_line = front_matter.split((str:gsub("\r\n", "\n")))
-	if metadata_error then
-		error((source_id or "Markdown") .. ":" .. metadata_line .. ": front matter: " .. metadata_error, 0)
+	local prepared = parse_blocks.prepare(str, lecture_profile)
+	if prepared.metadata_error then
+		error((source_id or "Markdown") .. ":" .. prepared.metadata_line .. ": front matter: " .. prepared.metadata_error, 0)
 	end
-	local source = normalize_input(body)
-	local protected, comment_tokens, masked, fences = comments.protect(source, function(input: string): {integer: comments.Fence}
-		return parse_blocks.fence_lines(input, lecture_profile)
-	end)
+	local protected, comment_tokens = prepared.protected, prepared.comments
 	local warnings: {Issue} = {}
-	for _, warning in ipairs(diagnostics.collect(masked:sub(2))) do
+	for _, warning in ipairs(diagnostics.collect(prepared.masked:sub(2))) do
 		warnings[#warnings + 1] = warning
 	end
-	for line, fence in pairs(fences) do
+	for line, fence in pairs(prepared.fences) do
 		if not fence.closed then
 			warnings[#warnings + 1] = {
 				category = "code-fence", kind = "unclosed", line = line - 1, column = 1,
@@ -246,8 +241,7 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 			}
 		end
 	end
-	local lines = comments.line_numbers(source, protected, comment_tokens)
-	local block_ast = divs.select(parse_blocks.parse(protected, lecture_profile, false, lines), protected,
+	local block_ast = divs.select(parse_blocks.parse(protected, lecture_profile, false, prepared.lines), protected,
 		config, source_id, warnings)
 	local fingerprint: string
 	if config and config.document_id then
@@ -257,7 +251,7 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 	end
 	local context: InlineContext = {
 		definitions = {}, seen = {}, count = 0, references = {}, reference_order = {},
-		source = positions.source(body, comment_tokens),
+		source = prepared.original,
 	}
 	block_ast = collect_definitions(block_ast, context, warnings)
 	context.resolve_reference = function(label: string): links.Reference

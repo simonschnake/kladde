@@ -52,4 +52,11 @@ return function(luaunit)
 		local entries = outline.read("::: {#id key=value}\nText\n:::\n:::\n")
 		luaunit.assertEquals(entries, { { type = "div", line = 1, column = 1, end_line = 3, end_column = 3, level = 1, text = "{#id key=value}" } })
 	end
+
+	-- The outline names the classes divs.select reads, quoted values aside.
+	function test_outline_reads_classes_as_divs_do()
+		local entries = outline.read('::: {.theorem title=".x" .proof}\nA\n:::\n\n::: {.a.b}\nB\n:::\n')
+		luaunit.assertEquals(entries[1].text, "theorem proof")
+		luaunit.assertEquals(entries[2].text, "{.a.b}")
+	end
 end

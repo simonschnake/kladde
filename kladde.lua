@@ -92,6 +92,24 @@ function attributes.parse(text)
    return result
 end
 
+
+
+
+
+function attributes.fence(text)
+   if text == "" then return { classes = {}, pairs = {} } end
+   if text:sub(1, 1) ~= "{" then return { classes = { text }, pairs = {} } end
+   local parsed = attributes.parse(text:sub(2, -2))
+   local result = { classes = {}, pairs = parsed and parsed.pairs or {},
+id = parsed and parsed.id, overlay = parsed and parsed.overlay, }
+
+   local unquoted = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
+   for class in unquoted:sub(2, -2):gmatch("%S+") do
+      if class:match("^%.[%w_-]+$") then result.classes[#result.classes + 1] = class:sub(2) end
+   end
+   return result
+end
+
 local length_units = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
 
 
@@ -948,6 +966,7 @@ local divs = {}
 
 
 
+
 local annotations = { notes = "slide_note", footer = "slide_footer" }
 
 local function append_block(output, node)
@@ -977,27 +996,9 @@ local function append_block(output, node)
    output[#output + 1] = node
 end
 
-local function classes(text)
-   if text:sub(1, 1) ~= "{" then return { text } end
-   local result = {}
 
-   text = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
-   for class in text:sub(2, -2):gmatch("%S+") do
-      if class:match("^%.[%w_-]+$") then result[#result + 1] = class:sub(2) end
-   end
-   return result
-end
-
-
-local function overlay(text)
-   if text:sub(1, 1) ~= "{" then return nil end
-   local parsed = attributes.parse(text:sub(2, -2))
-   return parsed and parsed.overlay
-end
-
-
-local function environment(text)
-   for _, class in ipairs(classes(text)) do
+local function environment(attr)
+   for _, class in ipairs(attr.classes) do
       if not attributes.reserved_divs[class] then return class end
    end
    return nil
@@ -1203,7 +1204,7 @@ line = at_line, column = 1, }
             node.outer_hidden_level = hidden_level
             node.visible = not hidden_level and (not parent or parent.visible)
             hidden_level = nil
-            for _, class in ipairs(classes(node.attributes)) do
+            for _, class in ipairs(node.attr.classes) do
                if enabled[class] == false then node.visible = false end
 
                if nested and lecture and annotations[class] then
@@ -1226,7 +1227,7 @@ line = at_line, column = 1, }
                node.outer_output, output = output, node.note.blocks
             end
             if node.visible and not node.annotation then
-               for _, class in ipairs(classes(node.attributes)) do
+               for _, class in ipairs(node.attr.classes) do
                   if class == "columns" then
                      node.layout, node.columns = class, {}
                      open(node, { kind = "columns", arguments = node.arguments })
@@ -1239,8 +1240,7 @@ line = at_line, column = 1, }
                      end
                   elseif class == "figure" then
                      node.layout = class
-                     local parsed = attributes.parse(node.attributes:sub(2, -2))
-                     local size, problem = attributes.size(parsed and parsed.pairs or {})
+                     local size, problem = attributes.size(node.attr.pairs)
                      if problem then fail("figure " .. problem, node.line) end
                      open(node, { kind = "figure", width = size and size.width, height = size and size.height })
                   elseif class == "caption" then
@@ -1255,7 +1255,7 @@ line = at_line, column = 1, }
                   end
                end
                local name = nil
-               if not node.layout then name = environment(node.attributes) end
+               if not node.layout then name = environment(node.attr) end
                if name then
                   node.layout, node.environment = "environment", name
                   local arguments, title = node.arguments, nil
@@ -1264,7 +1264,7 @@ line = at_line, column = 1, }
                   if arguments ~= "" and not arguments:match("^[%[{]") then
                      arguments, title = "", arguments
                   end
-                  open(node, { kind = "environment", name = name, overlay = slides and overlay(node.attributes) or nil,
+                  open(node, { kind = "environment", name = name, overlay = slides and node.attr.overlay or nil,
 arguments = arguments, title = title, })
                elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
                   warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
@@ -3349,6 +3349,8 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
 local nodes = {}
 
 
@@ -3648,7 +3650,6 @@ local positions = require("kladde.positions")
 
 local parse_blocks = require("kladde.parse_blocks")
 local comments = require("kladde.comments")
-local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
 
 
@@ -3676,23 +3677,10 @@ local outline = {}
 
 
 
-local function div_label(attributes)
-   if attributes:sub(1, 1) ~= "{" then return attributes end
-   local classes = {}
-   for class in attributes:gmatch("%.([%w_-]+)") do classes[#classes + 1] = class end
-   if #classes == 0 then return attributes end
-   return table.concat(classes, " ")
-end
-
 function outline.read(source)
-   local _, body = front_matter.split((source:gsub("\r\n", "\n")))
-   local text = "\n" .. body
-   local protected, tokens = comments.protect(text, function(input)
-      return parse_blocks.fence_lines(input, true)
-   end)
-   local lines = comments.line_numbers(text, protected, tokens)
+   local prepared = parse_blocks.prepare(source, true)
+   local tokens, original = prepared.comments, prepared.original
    local entries = {}
-   local original = positions.source(body, tokens)
    local function add(block, entry)
       local range = positions.block_range(block, original)
       entry.line, entry.column = range.start.line, range.start.column
@@ -3716,7 +3704,7 @@ text = title:match("^%s*(.-)%s*$"), })
          elseif block.type == "div_fence" then
             if block.attributes ~= "" then
                local entry = { type = "div", level = depth + #open + 1,
-text = div_label(block.attributes), }
+text = #block.attr.classes > 0 and table.concat(block.attr.classes, " ") or block.attributes, }
                add(block, entry)
                open[#open + 1] = entry
             elseif #open > 0 then
@@ -3734,7 +3722,7 @@ text = div_label(block.attributes), }
       end
    end
 
-   walk(parse_blocks.parse(protected, true, false, lines), 0)
+   walk(parse_blocks.parse(prepared.protected, true, false, prepared.lines), 0)
    return entries
 end
 
@@ -3770,9 +3758,7 @@ local positions = require("kladde.positions")
 local parse_blocks = require("kladde.parse_blocks")
 local parse_inlines = require("kladde.parse_inlines")
 local diagnostics = require("kladde.diagnostics")
-local comments = require("kladde.comments")
 local divs = require("kladde.divs")
-local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
 
 
@@ -3994,19 +3980,16 @@ local function parse(str, config, source_id)
    local lecture_profile = config and (config.profile == "slides" or config.profile == "handout")
 
 
-   local _, body, metadata_error, metadata_line = front_matter.split((str:gsub("\r\n", "\n")))
-   if metadata_error then
-      error((source_id or "Markdown") .. ":" .. metadata_line .. ": front matter: " .. metadata_error, 0)
+   local prepared = parse_blocks.prepare(str, lecture_profile)
+   if prepared.metadata_error then
+      error((source_id or "Markdown") .. ":" .. prepared.metadata_line .. ": front matter: " .. prepared.metadata_error, 0)
    end
-   local source = normalize_input(body)
-   local protected, comment_tokens, masked, fences = comments.protect(source, function(input)
-      return parse_blocks.fence_lines(input, lecture_profile)
-   end)
+   local protected, comment_tokens = prepared.protected, prepared.comments
    local warnings = {}
-   for _, warning in ipairs(diagnostics.collect(masked:sub(2))) do
+   for _, warning in ipairs(diagnostics.collect(prepared.masked:sub(2))) do
       warnings[#warnings + 1] = warning
    end
-   for line, fence in pairs(fences) do
+   for line, fence in pairs(prepared.fences) do
       if not fence.closed then
          warnings[#warnings + 1] = {
             category = "code-fence", kind = "unclosed", line = line - 1, column = 1,
@@ -4014,8 +3997,7 @@ local function parse(str, config, source_id)
          }
       end
    end
-   local lines = comments.line_numbers(source, protected, comment_tokens)
-   local block_ast = divs.select(parse_blocks.parse(protected, lecture_profile, false, lines), protected,
+   local block_ast = divs.select(parse_blocks.parse(protected, lecture_profile, false, prepared.lines), protected,
    config, source_id, warnings)
    local fingerprint
    if config and config.document_id then
@@ -4025,7 +4007,7 @@ local function parse(str, config, source_id)
    end
    local context = {
       definitions = {}, seen = {}, count = 0, references = {}, reference_order = {},
-      source = positions.source(body, comment_tokens),
+      source = prepared.original,
    }
    block_ast = collect_definitions(block_ast, context, warnings)
    context.resolve_reference = function(label)
@@ -4088,6 +4070,7 @@ local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
 local comments = require("kladde.comments")
+local front_matter = require("kladde.front_matter")
 local attribute_lists = require("kladde.attributes")
 
 
@@ -4335,7 +4318,26 @@ local function count_lines(text)
    return count
 end
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local block_parser = {}
+
 
 
 
@@ -4685,7 +4687,8 @@ end)
 grammar.div_fence = (fence * Cp()) / function(position, delimiter, attributes_text,
    arguments, ending)
    return { type = "div_fence", position = position, ending = ending,
-length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("%s+$", "")), }
+length = #delimiter, attributes = attributes_text, attr = attribute_lists.fence(attributes_text),
+arguments = (arguments:gsub("%s+$", "")), }
 end
 
 
@@ -4765,8 +4768,7 @@ local function rule_list(rules, first)
    return list
 end
 
-local NESTED_RULES = rule_list(grammar, { "div_fence" })
-local CLASSIC_RULES = rule_list(grammar, { "div_fence" })
+local BLOCK_RULES = rule_list(grammar, { "div_fence" })
 local LECTURE_RULES = rule_list(lecture, { "slide_break", "slide_pause", "div_fence" })
 
 
@@ -4953,10 +4955,10 @@ setext_headings = function(block, result)
 end
 
 parse_content = function(text, lines, parent)
-   return read_blocks(NESTED_RULES, text, lines, parent)
+   return read_blocks(BLOCK_RULES, text, lines, parent)
 end
 starts_block = function(subject, newline_position)
-   return block_at(CLASSIC_RULES, subject, newline_position, { probing = true, interrupting = true }) ~= nil
+   return block_at(BLOCK_RULES, subject, newline_position, { probing = true, interrupting = true }) ~= nil
 end
 
 
@@ -4966,7 +4968,7 @@ function block_parser.parse(str, lecture_profile, nested, lines,
    fences)
    local root = { probing = false, fences = fences }
    if nested then return parse_content(str, lines, root) end
-   return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines, root)
+   return read_blocks(lecture_profile and LECTURE_RULES or BLOCK_RULES, str, lines, root)
 end
 
 function block_parser.fence_lines(str, lecture_profile, nested)
@@ -4975,6 +4977,20 @@ function block_parser.fence_lines(str, lecture_profile, nested)
    local fences = {}
    block_parser.parse(str, lecture_profile, nested, lines, fences)
    return fences
+end
+
+
+
+
+function block_parser.prepare(source, lecture_profile)
+   local _, body, metadata_error, metadata_line = front_matter.split((source:gsub("\r\n", "\n")))
+   local text = "\n" .. body
+   local protected, tokens, masked, fences = comments.protect(text, function(input)
+      return block_parser.fence_lines(input, lecture_profile)
+   end)
+   return { body = body, protected = protected, comments = tokens, masked = masked, fences = fences,
+lines = comments.line_numbers(text, protected, tokens), original = positions.source(body, tokens),
+metadata_error = metadata_error, metadata_line = metadata_line, }
 end
 
 return block_parser

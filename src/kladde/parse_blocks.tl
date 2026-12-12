@@ -4,6 +4,7 @@ local nodes = require("kladde.nodes")
 local links = require("kladde.links")
 local spans = require("kladde.spans")
 local comments = require("kladde.comments")
+local front_matter = require("kladde.front_matter")
 local attribute_lists = require("kladde.attributes")
 
 local type RawBlock = nodes.RawBlock
@@ -251,7 +252,26 @@ local function count_lines(text: string): integer
 	return count
 end
 
+-- A source ready for block parsing (see block_parser.prepare).
+local record Prepared
+	-- The source without front matter, whose lines are blank in its place.
+	body: string
+	-- body after a newline, with comments replaced by placeholders.
+	protected: string
+	comments: {comments.Token}
+	-- protected with code and comments masked, for the delimiter warnings.
+	masked: string
+	fences: {integer: comments.Fence}
+	-- The source line of each line of protected.
+	lines: {integer}
+	-- The original lines and comments, for source positions.
+	original: positions.Source
+	metadata_error: string
+	metadata_line: integer
+end
+
 local record block_parser
+	type Prepared = Prepared
 end
 
 -- What a block rule needs to know besides the subject. read_blocks makes
@@ -601,7 +621,8 @@ grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ -3 * P("[") * -P("^"))
 grammar.div_fence = (fence * Cp()) / function(position: integer, delimiter: string, attributes_text: string,
 	arguments: string, ending: integer): RawBlock
 	return { type = "div_fence", position = position, ending = ending,
-		length = #delimiter, attributes = attributes_text, arguments = (arguments:gsub("%s+$", "")) }
+		length = #delimiter, attributes = attributes_text, attr = attribute_lists.fence(attributes_text),
+		arguments = (arguments:gsub("%s+$", "")) }
 end
 
 -- A standalone image can carry a size, {width=... height=...}, or inherit
@@ -681,8 +702,7 @@ local function rule_list(rules: Grammar, first: {string}): {Pattern}
 	return list
 end
 
-local NESTED_RULES = rule_list(grammar, { "div_fence" })
-local CLASSIC_RULES = rule_list(grammar, { "div_fence" })
+local BLOCK_RULES = rule_list(grammar, { "div_fence" })
 local LECTURE_RULES = rule_list(lecture, { "slide_break", "slide_pause", "div_fence" })
 
 -- The block starting at the newline at position, and the position after it.
@@ -869,10 +889,10 @@ setext_headings = function(block: nodes.RawParagraph, result: {RawBlock})
 end
 
 parse_content = function(text: string, lines: {integer}, parent: Scan): {RawBlock}
-	return read_blocks(NESTED_RULES, text, lines, parent)
+	return read_blocks(BLOCK_RULES, text, lines, parent)
 end
 starts_block = function(subject: string, newline_position: integer): boolean
-	return block_at(CLASSIC_RULES, subject, newline_position, { probing = true, interrupting = true }) ~= nil
+	return block_at(BLOCK_RULES, subject, newline_position, { probing = true, interrupting = true }) ~= nil
 end
 
 -- lines maps the lines of str to source lines (see Scan); without it, a
@@ -882,7 +902,7 @@ function block_parser.parse(str: string, lecture_profile?: boolean, nested?: boo
 	fences?: {integer: comments.Fence}): {RawBlock}
 	local root: Scan = { probing = false, fences = fences }
 	if nested then return parse_content(str, lines, root) end
-	return read_blocks(lecture_profile and LECTURE_RULES or CLASSIC_RULES, str, lines, root)
+	return read_blocks(lecture_profile and LECTURE_RULES or BLOCK_RULES, str, lines, root)
 end
 
 function block_parser.fence_lines(str: string, lecture_profile?: boolean, nested?: boolean): {integer: comments.Fence}
@@ -891,6 +911,20 @@ function block_parser.fence_lines(str: string, lecture_profile?: boolean, nested
 	local fences: {integer: comments.Fence} = {}
 	block_parser.parse(str, lecture_profile, nested, lines, fences)
 	return fences
+end
+
+
+-- The steps before block parsing that parse and the outline share: split
+-- off the front matter, protect comments outside code, and map lines.
+function block_parser.prepare(source: string, lecture_profile?: boolean): Prepared
+	local _, body, metadata_error, metadata_line = front_matter.split((source:gsub("\r\n", "\n")))
+	local text = "\n" .. body
+	local protected, tokens, masked, fences = comments.protect(text, function(input: string): {integer: comments.Fence}
+		return block_parser.fence_lines(input, lecture_profile)
+	end)
+	return { body = body, protected = protected, comments = tokens, masked = masked, fences = fences,
+		lines = comments.line_numbers(text, protected, tokens), original = positions.source(body, tokens),
+		metadata_error = metadata_error, metadata_line = metadata_line }
 end
 
 return block_parser

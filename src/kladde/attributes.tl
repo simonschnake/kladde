@@ -86,6 +86,24 @@ function attributes.parse(text: string): Attributes
 	return result
 end
 
+-- The attributes of a div fence, read once for divs.select and the outline.
+-- A bare word is the one class. In braces the classes are read even when
+-- other parts are malformed, so a typo in a value does not change which
+-- environment the div is; the id, overlay and pairs need a valid list.
+function attributes.fence(text: string): Attributes
+	if text == "" then return { classes = {}, pairs = {} } end
+	if text:sub(1, 1) ~= "{" then return { classes = { text }, pairs = {} } end
+	local parsed = attributes.parse(text:sub(2, -2))
+	local result: Attributes = { classes = {}, pairs = parsed and parsed.pairs or {},
+		id = parsed and parsed.id, overlay = parsed and parsed.overlay }
+	-- Quoted values may themselves contain dots.
+	local unquoted = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
+	for class in unquoted:sub(2, -2):gmatch("%S+") do
+		if class:match("^%.[%w_-]+$") then result.classes[#result.classes + 1] = class:sub(2) end
+	end
+	return result
+end
+
 local length_units: {string: boolean} = { em = true, ex = true, cm = true, mm = true, pt = true, ["in"] = true }
 
 -- Whether value is a size: a length in one of length_units or a percentage.

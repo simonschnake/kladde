@@ -37,6 +37,7 @@ local record Fence
 	ending: integer
 	length: integer
 	attributes: string
+	attr: attributes.Attributes
 	arguments: string
 	environment: string
 	line: integer
@@ -85,27 +86,9 @@ local function append_block(output: {RawBlock}, node: RawBlock)
 	output[#output + 1] = node
 end
 
-local function classes(text: string): {string}
-	if text:sub(1, 1) ~= "{" then return { text } end
-	local result: {string} = {}
-	-- Ignore quoted attribute values, which may themselves contain dots.
-	text = text:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''")
-	for class in text:sub(2, -2):gmatch("%S+") do
-		if class:match("^%.[%w_-]+$") then result[#result + 1] = class:sub(2) end
-	end
-	return result
-end
-
--- The overlay specification of a fence's attributes, or nil.
-local function overlay(text: string): string
-	if text:sub(1, 1) ~= "{" then return nil end
-	local parsed = attributes.parse(text:sub(2, -2))
-	return parsed and parsed.overlay
-end
-
 -- The first class that is no reserved div: the LaTeX environment.
-local function environment(text: string): string
-	for _, class in ipairs(classes(text)) do
+local function environment(attr: attributes.Attributes): string
+	for _, class in ipairs(attr.classes) do
 		if not attributes.reserved_divs[class] then return class end
 	end
 	return nil
@@ -311,7 +294,7 @@ function divs.select(
 				node.outer_hidden_level = hidden_level
 				node.visible = not hidden_level and (not parent or parent.visible)
 				hidden_level = nil
-				for _, class in ipairs(classes(node.attributes)) do
+				for _, class in ipairs(node.attr.classes) do
 					if enabled[class] == false then node.visible = false end
 					-- Notes and footers belong to a slide, which lists and quotes are inside.
 					if nested and lecture and annotations[class] then
@@ -334,7 +317,7 @@ function divs.select(
 					node.outer_output, output = output, node.note.blocks
 				end
 				if node.visible and not node.annotation then
-					for _, class in ipairs(classes(node.attributes)) do
+					for _, class in ipairs(node.attr.classes) do
 						if class == "columns" then
 							node.layout, node.columns = class, {}
 							open(node, { kind = "columns", arguments = node.arguments } as nodes.RawDiv)
@@ -347,8 +330,7 @@ function divs.select(
 							end
 						elseif class == "figure" then
 							node.layout = class
-							local parsed = attributes.parse(node.attributes:sub(2, -2))
-							local size, problem = attributes.size(parsed and parsed.pairs or {})
+							local size, problem = attributes.size(node.attr.pairs)
 							if problem then fail("figure " .. problem, node.line) end
 							open(node, { kind = "figure", width = size and size.width, height = size and size.height } as nodes.RawDiv)
 						elseif class == "caption" then
@@ -363,7 +345,7 @@ function divs.select(
 						end
 					end
 					local name: string = nil
-					if not node.layout then name = environment(node.attributes) end
+					if not node.layout then name = environment(node.attr) end
 					if name then
 						node.layout, node.environment = "environment", name
 						local arguments, title = node.arguments, nil as string
@@ -372,7 +354,7 @@ function divs.select(
 						if arguments ~= "" and not arguments:match("^[%[{]") then
 							arguments, title = "", arguments
 						end
-						open(node, { kind = "environment", name = name, overlay = slides and overlay(node.attributes) or nil,
+						open(node, { kind = "environment", name = name, overlay = slides and node.attr.overlay or nil,
 							arguments = arguments, title = title } as nodes.RawDiv)
 					elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
 						warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)

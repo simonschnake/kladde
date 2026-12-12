@@ -32,6 +32,9 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Fixed
 
+- `kladde --outline` names a div by the classes that select and render it.
+  It used to read classes on its own and could list one that the div does
+  not have (`{.a.b}`, or a dot inside a quoted value).
 - A link only in an environment's title or a frame subtitle requires
   hyperref like any other link.
 - An image by shortcut reference to something that is no local file

@@ -6,7 +6,6 @@ local positions = require("kladde.positions")
 
 local parse_blocks = require("kladde.parse_blocks")
 local comments = require("kladde.comments")
-local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
 
 local type RawBlock = nodes.RawBlock
@@ -34,23 +33,10 @@ local record outline
 	type Entry = Entry
 end
 
-local function div_label(attributes: string): string
-	if attributes:sub(1, 1) ~= "{" then return attributes end
-	local classes: {string} = {}
-	for class in attributes:gmatch("%.([%w_-]+)") do classes[#classes + 1] = class end
-	if #classes == 0 then return attributes end
-	return table.concat(classes, " ")
-end
-
 function outline.read(source: string): {Entry}
-	local _, body = front_matter.split((source:gsub("\r\n", "\n")))
-	local text = "\n" .. body
-	local protected, tokens = comments.protect(text, function(input: string): {integer: comments.Fence}
-		return parse_blocks.fence_lines(input, true)
-	end)
-	local lines = comments.line_numbers(text, protected, tokens)
+	local prepared = parse_blocks.prepare(source, true)
+	local tokens, original = prepared.comments, prepared.original
 	local entries: {Entry} = {}
-	local original = positions.source(body, tokens)
 	local function add(block: RawBlock, entry: Entry)
 		local range = positions.block_range(block, original)
 		entry.line, entry.column = range.start.line, range.start.column
@@ -74,7 +60,7 @@ function outline.read(source: string): {Entry}
 			elseif block is nodes.DivFence then
 				if block.attributes ~= "" then
 					local entry: Entry = { type = "div", level = depth + #open + 1,
-						text = div_label(block.attributes) }
+						text = #block.attr.classes > 0 and table.concat(block.attr.classes, " ") or block.attributes }
 					add(block, entry)
 					open[#open + 1] = entry
 				elseif #open > 0 then
@@ -92,7 +78,7 @@ function outline.read(source: string): {Entry}
 		end
 	end
 
-	walk(parse_blocks.parse(protected, true, false, lines), 0)
+	walk(parse_blocks.parse(prepared.protected, true, false, prepared.lines), 0)
 	return entries
 end
 
