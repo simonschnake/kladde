@@ -3,6 +3,23 @@
 Until 1.0, a minor version may drop or rename options and template macros.
 Such changes are listed under "Removed" or "Renamed".
 
+## Unreleased
+
+### Removed
+
+- `kladde.sty` no longer loads `array` and `tabularx`; Kladde's own output
+  does not use them. A document that uses `tabularx` loads it itself.
+
+### Fixed
+
+- `\mdinput`, `\mdinclude` and `\mdincludeonly` pass the path to Lua as a
+  quoted string, so a path with `"` or `\` no longer breaks the Lua code.
+  Macros in the path are expanded as before.
+- The macros `\mdinput`, `\mdinclude` and `\mdincludeonly` add no spaces
+  of their own.
+- `kladde.sty` checks for LuaTeX with `iftex` instead of the obsolete
+  `ifluatex`.
+
 ## 0.5.0 (2026-12-12)
 
 ### Removed

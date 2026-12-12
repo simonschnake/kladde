@@ -1,10 +1,6 @@
-
-\RequirePackage{ifluatex}
-\ifluatex
-\else
-  \PackageError{kladde}{LuaTeX is required for this package!}{}
-\fi
 \ProvidesPackage{kladde}[2026/12/12 v0.5.0 Markdown-like fragments for LuaLaTeX]
+\RequirePackage{iftex}
+\RequireLuaTeX
 
 \RequirePackage{kvoptions}
 \SetupKeyvalOptions{family=kladde,prefix=kladde@}
@@ -32,8 +28,6 @@
 
 \RequirePackage[normalem]{ulem}
 \RequirePackage{luacode}
-\RequirePackage{array}
-\RequirePackage{tabularx}
 \RequirePackage{tabulary}
 \RequirePackage{booktabs}
 % Load adjustbox at the end of the preamble so that templates loading it later
@@ -77,7 +71,6 @@
   {\par}
 % Slides: a ::: footer div. Templates may define it with \providecommand.
 \AtBeginDocument{\providecommand{\SlideFooter}[1]{}}
-
 
 \begin{luacode*}
   local kladde_path = kpse.find_file("kladde.lua", "lua") or kpse.find_file("kladde.lua")
@@ -185,12 +178,14 @@
   end
 \end{luacode*}
 
-\newcommand{\mdinput}[1]{
-  \luaexec{kladde_input("#1", false)}
+% \luastring expands the argument and quotes it as a Lua string, so paths may
+% hold macros, quotes and backslashes.
+\newcommand{\mdinput}[1]{%
+  \luaexec{kladde_input(\luastring{#1}, false)}%
 }
-\newcommand{\mdinclude}[1]{
-  \luaexec{kladde_input("#1", true)}
+\newcommand{\mdinclude}[1]{%
+  \luaexec{kladde_input(\luastring{#1}, true)}%
 }
-\newcommand{\mdincludeonly}[1]{
-  \luaexec{kladde_includeonly("#1")}
+\newcommand{\mdincludeonly}[1]{%
+  \luaexec{kladde_includeonly(\luastring{#1})}%
 }

@@ -17,7 +17,9 @@
 \clearpage
 \mdinput{tables.md}
 \clearpage
-\mdinput{blockquote.md}
+% The path is expanded before Kladde reads it.
+\newcommand{\mddir}{.}
+\mdinput{\mddir/blockquote.md}
 \clearpage
 \section{Grundlagen}\label{grundlagen}
 \mdinput{links.md}
