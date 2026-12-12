@@ -30,7 +30,7 @@ local lfs = require("lfs")
 
 
 
-local VERSION = "0.4.0"
+local VERSION = "0.5.0"
 
 
 

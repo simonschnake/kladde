@@ -1,4 +1,4 @@
--- Kladde 0.4.0: Markdown-like fragments for LuaLaTeX.
+-- Kladde 0.5.0: Markdown-like fragments for LuaLaTeX.
 -- Generated from src/kladde/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
@@ -437,7 +437,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v34"
+local CACHE_VERSION = "v35"
 
 local function copy_table(value)
    if type(value) ~= "table" then
