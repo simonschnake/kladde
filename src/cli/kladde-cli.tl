@@ -13,8 +13,6 @@ local type Settings = require("kladde.settings")
 local type Core = require("kladde.core")
 local type Lint = require("kladde.lint")
 
-local VERSION = "0.5.0"
-
 -- LuaTeX additions to the Lua standard library.
 local record TexOs
 	exec: function({string}): boolean, string
@@ -349,6 +347,42 @@ local function lua_literal(value: any): string
 	return tostring(value)
 end
 
+-- Follow symlinks, so a link such as ~/.local/bin/kladde finds the files
+-- installed next to the script it points to. The chain ends: the system
+-- resolved it (up to its own limit) when texlua opened the script.
+local function resolve_links(path: string): string
+	while lfs.symlinkattributes(path, "mode") == "link" do
+		local pipe = io.popen("readlink " .. shell_quote(path))
+		local target = pipe:read("l")
+		pipe:close()
+		if not target or target == "" then return path end
+		if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
+		path = absolute(target)
+	end
+	return path
+end
+
+-- The directory holding this script. In a checkout it also holds kladde.sty,
+-- kladde.lua and templates/; installed, Kpathsea finds those.
+local function script_directory(): string
+	return directory_of(resolve_links(absolute(arg[0])))
+end
+
+-- The Kladde bundle beside the script or in the TeX tree, so the CLI reads
+-- Markdown exactly as \mdinput does; its modules are then found by require.
+local bundle_loaded = false
+local function load_bundle(root: string)
+	if bundle_loaded then return end
+	local bundle = root .. "/kladde.lua"
+	if not is_file(bundle) then
+		kpse.set_program_name("luatex")
+		bundle = kpse.find_file("kladde.lua", "lua")
+		if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
+	end
+	dofile(bundle)
+	bundle_loaded = true
+end
+
 -- Defaults apply after the command line and the front matter.
 local DEFAULTS: {string: string} = {
 	author = "", date = "", paper = "a4", language = "ngerman",
@@ -400,7 +434,10 @@ local function parse_arguments(arguments: {string}): Options
 		elseif flags[argument] then
 			(options as {string: boolean})[flags[argument]] = true
 		elseif argument == "--version" then
-			print("kladde " .. VERSION)
+			-- The version is the bundle's, which the Makefile writes (see
+			-- scripts/bundle.lua).
+			load_bundle(script_directory())
+			print("kladde " .. require("kladde.build").version)
 			os.exit(0)
 		elseif argument == "-h" or argument == "--help" then
 			io.write(USAGE)
@@ -560,27 +597,6 @@ local function validate(options: Options)
 	end
 end
 
--- Follow symlinks, so a link such as ~/.local/bin/kladde finds the files
--- installed next to the script it points to. The chain ends: the system
--- resolved it (up to its own limit) when texlua opened the script.
-local function resolve_links(path: string): string
-	while lfs.symlinkattributes(path, "mode") == "link" do
-		local pipe = io.popen("readlink " .. shell_quote(path))
-		local target = pipe:read("l")
-		pipe:close()
-		if not target or target == "" then return path end
-		if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
-		path = absolute(target)
-	end
-	return path
-end
-
--- The directory holding this script. In a checkout it also holds kladde.sty,
--- kladde.lua and templates/; installed, Kpathsea finds those.
-local function script_directory(): string
-	return directory_of(resolve_links(absolute(arg[0])))
-end
-
 -- A built-in template: templates/ beside the script in a checkout, else the
 -- TeX tree, where an installation puts the files.
 local function template_file(root: string, name: string): string
@@ -593,21 +609,6 @@ local function template_file(root: string, name: string): string
 end
 
 local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
-
--- The parser's front matter module, from the Kladde bundle beside the
--- script or in the TeX tree, so the CLI reads blocks exactly as \mdinput does.
-local bundle_loaded = false
-local function load_bundle(root: string)
-	if bundle_loaded then return end
-	local bundle = root .. "/kladde.lua"
-	if not is_file(bundle) then
-		kpse.set_program_name("luatex")
-		bundle = kpse.find_file("kladde.lua", "lua")
-		if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
-	end
-	dofile(bundle)
-	bundle_loaded = true
-end
 
 -- Copy beside the destination, then rename, so readers never see half a
 -- PDF (see fileutils.save_file). The latexmk hooks publish without prepare,

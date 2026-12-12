@@ -14,8 +14,6 @@ local lfs = require("lfs")
 
 
 
-local VERSION = "0.5.0"
-
 
 
 
@@ -351,6 +349,42 @@ local function lua_literal(value)
 end
 
 
+
+
+local function resolve_links(path)
+   while lfs.symlinkattributes(path, "mode") == "link" do
+      local pipe = io.popen("readlink " .. shell_quote(path))
+      local target = pipe:read("l")
+      pipe:close()
+      if not target or target == "" then return path end
+      if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
+      path = absolute(target)
+   end
+   return path
+end
+
+
+
+local function script_directory()
+   return directory_of(resolve_links(absolute(arg[0])))
+end
+
+
+
+local bundle_loaded = false
+local function load_bundle(root)
+   if bundle_loaded then return end
+   local bundle = root .. "/kladde.lua"
+   if not is_file(bundle) then
+      kpse.set_program_name("luatex")
+      bundle = kpse.find_file("kladde.lua", "lua")
+      if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
+   end
+   dofile(bundle)
+   bundle_loaded = true
+end
+
+
 local DEFAULTS = {
    author = "", date = "", paper = "a4", language = "ngerman",
    template = "stix", citation_style = "numeric",
@@ -401,7 +435,10 @@ local function parse_arguments(arguments)
       elseif flags[argument] then
          (options)[flags[argument]] = true
       elseif argument == "--version" then
-         print("kladde " .. VERSION)
+
+
+         load_bundle(script_directory())
+         print("kladde " .. require("kladde.build").version)
          os.exit(0)
       elseif argument == "-h" or argument == "--help" then
          io.write(USAGE)
@@ -563,27 +600,6 @@ end
 
 
 
-
-local function resolve_links(path)
-   while lfs.symlinkattributes(path, "mode") == "link" do
-      local pipe = io.popen("readlink " .. shell_quote(path))
-      local target = pipe:read("l")
-      pipe:close()
-      if not target or target == "" then return path end
-      if target:sub(1, 1) ~= "/" then target = directory_of(path) .. "/" .. target end
-      path = absolute(target)
-   end
-   return path
-end
-
-
-
-local function script_directory()
-   return directory_of(resolve_links(absolute(arg[0])))
-end
-
-
-
 local function template_file(root, name)
    local local_copy = root .. "/templates/" .. name
    if is_file(local_copy) then return local_copy end
@@ -594,21 +610,6 @@ local function template_file(root, name)
 end
 
 local QUIET_VARIABLE = "KLADDE_VARIANT_CHILD"
-
-
-
-local bundle_loaded = false
-local function load_bundle(root)
-   if bundle_loaded then return end
-   local bundle = root .. "/kladde.lua"
-   if not is_file(bundle) then
-      kpse.set_program_name("luatex")
-      bundle = kpse.find_file("kladde.lua", "lua")
-      if not bundle then fail("kladde.lua not found beside the CLI or in the TeX tree") end
-   end
-   dofile(bundle)
-   bundle_loaded = true
-end
 
 
 

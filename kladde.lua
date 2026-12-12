@@ -409,6 +409,7 @@ end
 
 package.preload["kladde.core"] = function(...)
 	return assert(load([[
+local build = require("kladde.build")
 local positions = require("kladde.positions")
 local default_config = require("kladde.default_config")
 
@@ -447,9 +448,6 @@ local core = {}
 
 
 
-
-
-local CACHE_VERSION = "v35"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -594,7 +592,8 @@ end
 
 local function build_cache_key(source, content, config)
    local serialized = table.concat({
-      CACHE_VERSION,
+
+      build.fingerprint,
       serialize_value(source),
       serialize_value(content),
       serialize_value(config),
@@ -6533,6 +6532,10 @@ end
 
 return write
 ]], "@src/kladde/write.tl"))(...)
+end
+
+package.preload["kladde.build"] = function()
+	return { version = "0.5.0", fingerprint = "2ef0e3946d030fbf" }
 end
 
 return require("kladde.core")

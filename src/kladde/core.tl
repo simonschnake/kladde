@@ -1,3 +1,4 @@
+local build = require("kladde.build")
 local positions = require("kladde.positions")
 local default_config = require "kladde.default_config"
 
@@ -36,9 +37,6 @@ local record core
 	type SourceMap = SourceMap
 	resolve_config: function(cfg?: ConfigOverrides): Config, string
 end
--- Increase this whenever parser or writer behavior changes so existing output
--- files are regenerated instead of serving stale LaTeX from the cache.
-local CACHE_VERSION = "v35"
 
 local function copy_table(value: any): any
 	if type(value) ~= "table" then
@@ -183,7 +181,8 @@ end
 
 local function build_cache_key(source: string, content: string, config: Config): string
 	local serialized = table.concat({
-		CACHE_VERSION,
+		-- Any change to the code converts cached fragments again.
+		build.fingerprint,
 		serialize_value(source),
 		serialize_value(content),
 		serialize_value(config),

@@ -2,6 +2,8 @@
 
 LUA ?= lua
 PACKAGE ?= kladde
+# The release. scripts/bundle.lua writes it into kladde.lua, where the CLI
+# reads it; teal-check makes sure kladde.sty and the agent plugin name it.
 VERSION ?= 0.5.0
 REVISION ?= 5
 DIST_DIR ?= dist
@@ -137,7 +139,10 @@ teal-check: teal-version
 	if ! cmp -s kladde-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua"; then \
 		diff -u kladde-cli.lua "$(TEAL_BUILD_DIR)/cli-check.lua" | head -40; \
 		echo "kladde-cli.lua is out of date; run 'make teal-gen'." >&2; exit 1; \
-	fi
+	fi; \
+	grep -q ' v$(VERSION) ' kladde.sty || { echo "kladde.sty does not name version $(VERSION)" >&2; exit 1; }; \
+	grep -q '"version": "$(VERSION)"' editors/agents/.claude-plugin/plugin.json \
+		|| { echo "editors/agents/.claude-plugin/plugin.json does not name version $(VERSION)" >&2; exit 1; }
 
 latex-smoke:
 	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -recorder -interaction=nonstopmode -halt-on-error main.tex
