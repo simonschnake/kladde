@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 local parse_blocks = require("kladde.parse_blocks")
 local parse_inlines = require("kladde.parse_inlines")
 local diagnostics = require("kladde.diagnostics")
@@ -5,6 +6,7 @@ local comments = require("kladde.comments")
 local divs = require("kladde.divs")
 local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
+local type footnotes = require("kladde.footnotes")
 local type links = require("kladde.links")
 local md5 = require("md5")
 
@@ -16,6 +18,7 @@ local type Document = nodes.Document
 local type Issue = diagnostics.Issue
 
 local record ReferenceEntry
+	definition: nodes.LinkDefinition
 	label: string
 	target: links.Reference
 	used: boolean
@@ -23,8 +26,7 @@ end
 
 local record InlineContext
 	definitions: {string: nodes.FootnoteDefinition}
-	source_lines: {string}
-	comment_source: {string: string}
+	source: positions.Source
 	seen: {string: string}
 	count: integer
 	resolve: function(string): nodes.Footnote
@@ -34,10 +36,11 @@ local record InlineContext
 	resolve_reference: function(string): links.Reference
 end
 
-local record DuplicateWarning is Issue
-end
-
+local enum LinkCategory "link" end
+local enum LinkKind "unused" end
 local record LinkWarning is Issue
+	category: LinkCategory
+	kind: LinkKind
 end
 
 local function normalize_input(str: string): string
@@ -67,29 +70,10 @@ local add_inline_nodes: function(ast: {RawBlock}, warnings: {Issue}, context: In
 
 -- Parse the inline content of raw blocks, building the parsed block nodes.
 add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineContext, disabled?: boolean): {Block}
-	local function expand_comments(text: string): string
-		return (text:gsub("KLADDECOMMENTX*%d+END", context.comment_source))
-	end
-	local function parse_content(content: string, line: integer, allow_display?: boolean, disable_footnotes?: boolean, start_column?: integer): {Inline}
-		-- A raw paragraph can start with the newline or blank lines before
-		-- its first visible character. Its recorded line is the visible one.
-		local leading = content:match("^%s*")
-
-		local _, leading_lines = expand_comments(leading):gsub("\n", "")
+	local function parse_content(content: string, line: integer, allow_display?: boolean, disable_footnotes?: boolean, start_column?: integer): {Inline}, positions.Locate
+		local locate = positions.locator(content, line, context.source, start_column)
 		local parsed, content_warnings = parse_inlines(content, {
-			locate = function(position: integer): integer, integer
-				if not line then return nil, nil end
-				local prefix = expand_comments(content:sub(1, position - 1))
-				local _, preceding_lines = prefix:gsub("\n", "")
-				local target_line = line + preceding_lines - leading_lines
-				local prefix_on_line = prefix:match("[^\n]*$")
-				local rest = expand_comments(content:sub(position)):match("^[^\n]*")
-				-- Restore any container marker or heading prefix stripped by
-				-- the block parser before measuring the column.
-				local source_line = context.source_lines[target_line] or ""
-				local start = source_line:find(prefix_on_line .. rest, start_column or 1, true) or 1
-				return target_line, start + #prefix_on_line
-			end,
+			locate = locate,
 			allow_display = allow_display,
 			resolve_footnote = context.resolve,
 			resolve_reference = context.resolve_reference,
@@ -98,7 +82,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 		for _, warning in ipairs(content_warnings) do
 			append_warning(warnings, warning)
 		end
-		return parsed
+		return parsed, locate
 	end
 
 	local result: {Block} = {}
@@ -120,7 +104,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			local function check_width(cells: {string})
 				if #cells ~= expected then
 					warnings[#warnings + 1] = {
-						category = "table", kind = "column-count", line = nodes.source_lines[cells], column = 1,
+						category = "table", kind = "column-count", line = positions.line(cells), column = 1,
 						message = ("Expected %d table cells, found %d"):format(expected, #cells),
 					}
 				end
@@ -130,23 +114,16 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			end
 			local function parse_row(row: {string}): {{Inline}}
 				check_width(row)
-				local line = nodes.source_lines[row]
+				local line = positions.line(row)
 				local cells: {{Inline}} = {}
 				local column = 1
 				for index, cell in ipairs(row) do
-					-- A comment in a cell may span lines: the cells after it start
-					-- on its last line.
-					local expanded = expand_comments(cell)
-					local source_line = line and context.source_lines[line] or ""
-					local start, finish = source_line:find(expanded:match("^[^\n]*"), column, true)
-					cells[index] = parse_content(cell, line, false, nil, start)
-					local _, breaks = expanded:gsub("\n", "")
-					if breaks > 0 and line then
-						line = line + breaks
-						local _, last_end = (context.source_lines[line] or ""):find(expanded:match("[^\n]*$"), 1, true)
-						column = (last_end or 0) + 1
-					elseif finish then
-						column = finish + 1
+					-- Continue after this cell, even across a multiline comment.
+					local locate: positions.Locate
+					cells[index], locate = parse_content(cell, line, false, nil, column)
+					if locate and #cell > 0 then
+						line, column = locate(#cell)
+						column = column + 1
 					end
 				end
 				return cells
@@ -158,34 +135,40 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			block = parsed
 		elseif element is nodes.RawHeader then
 			local parsed: nodes.Header = { type = "header", level = element.level, indented = element.indented, attr = element.attr,
-				content = parse_content(element.content, nodes.source_lines[element], nil, true) }
+				content = parse_content(element.content, positions.line(element), nil, true) }
 			block = parsed
 		elseif element is nodes.RawList then
 			local items: {nodes.ListItem} = {}
 			for index, item in ipairs(element.content) do
 				items[index] = { type = "list_item", content = add_inline_nodes(item.blocks, warnings, context, disabled) }
+				positions.resolve_block(items[index], item, context.source)
 			end
-			local parsed: nodes.List = { type = "list", kind = element.kind, start = element.start, content = items }
+			local parsed: nodes.List = { type = "list", kind = element.kind, start = element.start, loose = element.loose, content = items }
 			block = parsed
 		elseif element is nodes.RawParagraph then
-			block = nodes.paragraph(parse_content(element.content, nodes.source_lines[element]))
+			block = nodes.paragraph((parse_content(element.content, positions.line(element))))
 		elseif element is nodes.SlideNote then
 			-- \note collects its argument like \footnote: no verbatim, no footnotes.
 			element.content = add_inline_nodes(element.blocks, warnings, context, true)
 			element.blocks = nil
 			block = element
 		elseif element is nodes.EnvironmentBegin then
-			if element.title then element.heading = parse_content(element.title, nodes.source_lines[element], false, true) end
+			if element.title then element.heading = parse_content(element.title, positions.line(element), false, true) end
 			block = element
 		elseif element is nodes.Blank | nodes.HorizontalRule | nodes.Latex | nodes.Code | nodes.DisplayMath
-			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideFooter then
+			| nodes.Image | nodes.SlideBreak | nodes.SlidePause | nodes.SlideFooter
+			| nodes.EnvironmentEnd | nodes.ColumnsBegin | nodes.ColumnsEnd | nodes.ColumnBegin | nodes.ColumnEnd
+			| nodes.FigureBegin | nodes.Caption | nodes.FigureEnd then
 			-- Leaf blocks without inline content are the same in both stages.
 			block = element
 		else
 			-- Definitions were collected and div fences selected before this.
 			error("unexpected " .. element.type .. " block")
 		end
-		nodes.source_lines[block] = nodes.source_lines[element]
+		positions.resolve_block(block, element, context.source)
+		if element is nodes.Code and block is nodes.Paragraph then
+			positions.set(block.content[2], positions.ranges[block])
+		end
 		result[#result + 1] = block
 	end
 	return result
@@ -199,21 +182,24 @@ local function collect_definitions(ast: {RawBlock}, context: InlineContext, warn
 		if element is nodes.LinkDefinition then
 			-- Link references anywhere in the document can use these definitions.
 			if not context.references[element.label] then
-				local entry: ReferenceEntry = { label = element.label,
+				local entry: ReferenceEntry = { label = element.label, definition = element,
 					target = { destination = element.destination, title = element.title } }
 				context.references[element.label] = entry
 				context.reference_order[#context.reference_order + 1] = entry
 			end
 		elseif element is nodes.FootnoteDefinition and not disabled then
 			if context.definitions[element.identifier] then
-				local duplicate: DuplicateWarning = { category = "footnote", kind = "duplicate", identifier = element.identifier }
-				append_warning(warnings, duplicate)
+				local duplicate: footnotes.Warning = { category = "footnote", kind = "duplicate", identifier = element.identifier }
+				positions.ranges[duplicate] = positions.block_range(element, context.source)
+				warnings[#warnings + 1] = duplicate
 			else
 				context.definitions[element.identifier] = element
 			end
 		else
 			if element is nodes.FootnoteDefinition then
-				element = nodes.raw_paragraph("[^" .. element.identifier .. "]: " .. element.content)
+				local paragraph = nodes.raw_paragraph("[^" .. element.identifier .. "]: " .. element.content)
+				positions.blocks[paragraph] = positions.blocks[element]
+				element = paragraph
 			elseif element is nodes.RawBlockquote then
 				-- parse_blocks read a container's blocks along with it.
 				element.blocks = collect_definitions(element.blocks or parse_blocks.parse(normalize_input(element.content), false, true),
@@ -265,15 +251,8 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 	end
 	local context: InlineContext = {
 		definitions = {}, seen = {}, count = 0, references = {}, reference_order = {},
-		source_lines = {}, comment_source = {},
+		source = positions.source(body, comment_tokens),
 	}
-	for text in (body .. "\n"):gmatch("([^\n]*)\n") do
-		context.source_lines[#context.source_lines + 1] = text
-	end
-	for _, token in ipairs(comment_tokens) do
-		-- The comment as written: an unclosed one has no -->.
-		context.comment_source[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
-	end
 	block_ast = collect_definitions(block_ast, context, warnings)
 	context.resolve_reference = function(label: string): links.Reference
 		local entry = context.references[label]
@@ -290,7 +269,7 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 		context.seen[identifier] = label
 		local definition_source = normalize_input(definition.content)
 		local line_map: {integer} = {}
-		local line = nodes.source_lines[definition] + (definition.content_line_offset or 0) - 1
+		local line = positions.line(definition) + (definition.content_line_offset or 0) - 1
 		for _ in (definition_source .. "\n"):gmatch("[^\n]*\n") do
 			line_map[#line_map + 1] = line
 			line = line + 1
@@ -312,6 +291,7 @@ local function parse(str: string, config?: Config, source_id?: string): Document
 		if not entry.used then
 			local unused: LinkWarning = { category = "link", kind = "unused",
 				message = "unused link definition [" .. entry.label .. "]; omitted" }
+			positions.ranges[unused] = positions.block_range(entry.definition, context.source)
 			warnings[#warnings + 1] = unused
 		end
 	end

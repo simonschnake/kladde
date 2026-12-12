@@ -154,10 +154,12 @@ die Regel vollständig.
   Inline-Bilder, Setext-Überschriften mit `===` und Markdown-Escapes für
   `* + < > | ? \``. Tests in `tests/commonmark_*.test` und
   `tests/unit_commonmark.lua`; der Fuzzer erzeugt die neuen Konstrukte mit.
+- Ein Delimiter-Stack löst Hervorhebungen mit Unicode-Flanking und Dreierregel
+  auf. 129 von 132 Beispielen bestehen. Die drei übrigen enthalten rohes HTML.
 - CommonMark-Konformitätstest: Alle 652 Beispiele der Spezifikation 0.31.2
   (`tests/commonmark/spec.lua`, CC-BY-SA 4.0) werden konvertiert und über eine
   gemeinsame Normalform mit dem HTML der Spezifikation verglichen. Aktuell
-  bestehen 405; `tests/commonmark/report.md` zeigt den Stand je Abschnitt,
+  bestehen 468. `tests/commonmark/report.md` zeigt den Stand je Abschnitt,
   `make test` schlägt fehl, wenn ein Beispiel aus `passing.txt` zurückfällt.
   Nach Verbesserungen: `lua tests/commonmark/conformance.lua --update`.
 - Ein `#` in Prosa und Überschriften wird als `\#` ausgegeben. Ein
@@ -169,12 +171,13 @@ die Regel vollständig.
   endet (auch verschachtelt), außer sie beginnt selbst einen Block (Marker,
   Überschrift, Linie, Fence, LaTeX-Umgebung, Display-Mathematik, `:::`,
   HTML-Kommentar). Folgt ein Absatz ohne Leerzeile auf eine Liste, gehört er
-  jetzt zum letzten Punkt. Konformität: 405 von 652 Beispielen.
+  jetzt zum letzten Punkt.
 - Listen als echte Container: Ein Listenpunkt enthält Blöcke (weitere
   Absätze, Code-Fences, Zitate, Tabellen, Display-Mathematik, verschachtelte
-  Listen, Fußnoten- und Linkdefinitionen). Fortsetzungszeilen gehören zum
-  Punkt, wenn sie tiefer als sein Marker eingerückt sind; die Einrückung bis
-  zur Inhaltsspalte wird entfernt. `3.14 …` am Zeilenanfang ist keine
+  Listen, Fußnoten- und Linkdefinitionen). Neue Blöcke im Listenpunkt beginnen
+  frühestens an der Inhaltsspalte. Ein Wechsel des Aufzählungszeichens oder
+  des Nummerntrennzeichens beginnt eine neue Liste. Der AST kennzeichnet
+  lose Listen mit `loose`. `3.14 …` am Zeilenanfang ist keine
   Aufzählung mehr (Marker brauchen Leerraum dahinter). Über Div-Grenzen
   getrennte Punkte derselben Liste bleiben eine Liste.
 
@@ -236,8 +239,9 @@ automatisch angelegt.
 - Vollständige CommonMark-Kompatibilität ist kein Ziel; die README-Liste
   „Deliberately unsupported“ nennt die bewussten Abweichungen (u. a.
   eingerückte Codeblöcke, Setext mit `---`, TeX-Escapes, HTML, Task-Listen).
-  Eine weitere Lücke laut Konformitätsbericht ist die CommonMark-Regel, dass
-  erst die Inhaltsspalte verschachtelt.
+  Bei Listen und Zitaten bestehen 77 von 99 Beispielen. Offen bleiben
+  eingerückte Codeblöcke (231, 236, 252–254, 257, 264, 270–274, 278,
+  286–290, 313), HTML-Kommentare (308, 309) und Setext mit `---` (300).
 - Normaler Text wird bewusst nicht vollständig für LaTeX escaped. Rohe
   LaTeX-Kommandos und Mathematik bleiben Teil des Schreibstils.
 - Weitere Grenzfälle für verschachtelte Inlines, Include-Pfade und große

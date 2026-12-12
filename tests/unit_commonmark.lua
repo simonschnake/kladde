@@ -118,8 +118,20 @@ return function(unit)
 		unit.assertEquals(helpers.transform("x * a * and *b*"), "x * a * and \\emph{b}")
 		unit.assertEquals(helpers.transform("x **a ** and **b**"), "x **a ** and \\textbf{b}")
 		unit.assertEquals(helpers.transform("foo*bar*"), "foo\\emph{bar}")
-		-- Math, code and placeholders count as word-adjacent content.
+		-- Emphasis can enclose protected math and code.
 		unit.assertEquals(helpers.transform("_$x$_ and *`c`*"), "\\emph{$x$} and \\emph{\\texttt{c}}")
+	end
+
+	function test_emphasis_runs_and_protected_content()
+		unit.assertEquals(helpers.transform("****x****"), "\\textbf{\\textbf{x}}")
+		unit.assertEquals(helpers.transform("*a *b**"), "\\emph{a \\emph{b}}")
+		unit.assertEquals(helpers.transform("foo__bar__"), "foo\\_\\_bar\\_\\_")
+		unit.assertEquals(helpers.transform("x*«y»* *€*z"), "x*«y»* *€*z")
+		unit.assertEquals(helpers.transform("**$a_b*c$ \\cmd{*z*}**"), "\\textbf{$a_b*c$ \\cmd{*z*}}")
+		local strike = parse_inlines("~~**x**~~")[1]
+		unit.assertEquals(strike.type, "strikethrough")
+		unit.assertEquals(strike.content[1].type, "bold")
+		unit.assertEquals(parse_inlines("**~~x~~**")[1].content[1].type, "strikethrough")
 	end
 
 	function test_commonmark_backslash_escapes()
@@ -216,6 +228,38 @@ return function(unit)
 		unit.assertEquals(helpers.transform("`  a  `"), "\\texttt{ a }")
 		unit.assertEquals(helpers.transform("` a`"), "\\texttt{ a}")
 		unit.assertEquals(helpers.transform("`  `"), "\\texttt{  }")
+	end
+
+	function test_list_columns_and_markers()
+		local function lists(source)
+			local result = {}
+			kladde.walk(kladde.parse(source), function(node)
+				if node.type == "list" then result[#result + 1] = node end
+			end)
+			return result
+		end
+		local separate = lists("1. a\n  - b")
+		unit.assertEquals(#separate, 2)
+		unit.assertEquals(separate[2].position.start.column, 3)
+		local nested = lists("1. a\n   - b")
+		unit.assertEquals(nested[1].content[1].content[2], nested[2])
+		unit.assertEquals(nested[2].position.start.column, 4)
+		unit.assertEquals(#lists("1.\ta\n    - b")[1].content[1].content, 2)
+		unit.assertEquals(#lists("x\n14. text"), 0)
+		unit.assertEquals(lists("x\n\n14. text")[1].start, 14)
+		unit.assertEquals(#lists("x\n1) text"), 1)
+		unit.assertEquals(#lists("1. a\n2) b\nc) c\n- d\n+ e\n* f"), 6)
+		unit.assertEquals(#lists("- a\n::: instructor\nhidden\n:::\n+ b"), 2)
+		unit.assertEquals(#lists("1234567890. text"), 0)
+	end
+
+	function test_list_spacing_belongs_to_the_immediate_container()
+		local outer = kladde.parse("- a\n  - b\n\n    c\n- d")[1]
+		unit.assertEquals(outer.loose, false)
+		unit.assertEquals(outer.content[1].content[2].loose, true)
+		unit.assertEquals(kladde.parse("- a\n\n- b")[1].loose, true)
+		unit.assertEquals(kladde.parse("- a\n  ```\n  x\n\n  y\n  ```")[1].loose, false)
+		unit.assertEquals(kladde.parse("- a\n\n  > b")[1].loose, true)
 	end
 
 	function test_commonmark_loose_lists()

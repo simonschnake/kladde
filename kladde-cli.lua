@@ -30,14 +30,6 @@ local lfs = require("lfs")
 
 
 
-
-
-
-
-
-
-
-
 local VERSION = "0.4.0"
 
 
@@ -303,8 +295,9 @@ local function is_directory(path)
    return lfs.attributes(path, "mode") == "directory"
 end
 
-local function read_file(path)
+local function read_file(path, missing)
    local file, err = io.open(path, "rb")
+   if not file and missing then fail(missing .. path) end
    if not file then error(err, 0) end
    local content = file:read("a")
    file:close()
@@ -690,9 +683,9 @@ local function json_line(...)
 end
 
 local function json_diagnostic(file, line, column, severity, category,
-   message, variant)
+   message, variant, end_line, end_column)
    return json_line("type", "diagnostic", "file", file, "line", line, "column", column, "severity", severity,
-   "category", category, "message", message, "variant", variant)
+   "category", category, "message", message, "variant", variant, "end_line", end_line, "end_column", end_column)
 end
 
 
@@ -729,49 +722,51 @@ local function is_kladde_document(path, content)
    return false
 end
 
+local function inspection_arguments(arguments)
+   local command = arguments[1]
+   local is_log = command == "--explain-log"
+   local kind = is_log and "log file" or "source file"
+   local path, name
+   local json, only_kladde = false, false
+   local index = 2
+   while index <= #arguments do
+      local argument = arguments[index]
+      if argument == "--json" then
+         json = true
+      elseif command == "--check" and argument == "--only-kladde" then
+         only_kladde = true
+      elseif command == "--check" and argument == "--stdin-name" then
+         index = index + 1
+         name = arguments[index]
+         if not name then fail("--stdin-name expects a value") end
+      elseif command == "--check" and argument:match("^%-%-stdin%-name=") then
+         name = argument:sub(#"--stdin-name=" + 1)
+      elseif argument:sub(1, 1) == "-" and (is_log or argument ~= "-") then
+         fail("unknown option for " .. command .. ": " .. argument)
+      elseif path then
+         fail("expected one " .. kind .. ", got " .. path .. " and " .. argument)
+      else
+         path = argument
+      end
+      index = index + 1
+   end
+   if not path then fail(command .. (is_log and " expects a LaTeX log file" or " expects a source file or -")) end
+   return path, json, name or path, only_kladde
+end
+
+local function read_source(path)
+   if path == "-" then return io.read("a") end
+   return read_file(path, "source file not found: ")
+end
+
 
 
 
 
 
 local function check(arguments, root)
-   local source, name
-   local json, only_kladde = false, false
-   local index = 2
-   while index <= #arguments do
-      local argument = arguments[index]
-      local value = argument:match("^%-%-stdin%-name=(.*)$")
-      if argument == "--json" then
-         json = true
-      elseif argument == "--only-kladde" then
-         only_kladde = true
-      elseif argument == "--stdin-name" then
-         index = index + 1
-         name = arguments[index]
-         if not name then fail("--stdin-name expects a value") end
-      elseif value then
-         name = value
-      elseif argument:sub(1, 1) == "-" and argument ~= "-" then
-         fail("unknown option for --check: " .. argument)
-      elseif source then
-         fail("expected one source file, got " .. source .. " and " .. argument)
-      else
-         source = argument
-      end
-      index = index + 1
-   end
-   if not source then fail("--check expects a source file or -") end
-   local content
-   if source == "-" then
-      content = io.read("a")
-      name = name or "-"
-   else
-      local file = io.open(source, "rb")
-      if not file then fail("source file not found: " .. source) end
-      content = file:read("a")
-      file:close()
-      name = name or source
-   end
+   local source, json, name, only_kladde = inspection_arguments(arguments)
+   local content = read_source(source)
    load_bundle(root)
    if only_kladde and not is_kladde_document(name, content) then return 0 end
    local lint = (require)("kladde.lint")
@@ -780,7 +775,7 @@ local function check(arguments, root)
    local function report(file, diagnostic)
       if json then
          io.write(json_diagnostic(file, diagnostic.line, diagnostic.column, diagnostic.severity,
-         diagnostic.category, diagnostic.message))
+         diagnostic.category, diagnostic.message, nil, diagnostic.end_line, diagnostic.end_column))
       else
          io.write(lint.format(diagnostic, file), "\n")
       end
@@ -799,7 +794,8 @@ local function check(arguments, root)
       for _, key in ipairs(settings.keys(metadata)) do
          local wrong = settings.problem(key, metadata[key])
          if wrong then
-            report(marker, { line = lines[key] or 1, column = 1, severity = "error", category = "front-matter",
+            report(marker, { line = lines[key] or 1, column = 1, end_line = lines[key] or 1, end_column = #key,
+severity = "error", category = "front-matter",
 message = wrong, })
             metadata[key] = nil
          end
@@ -818,23 +814,9 @@ end
 
 
 local function outline_command(arguments, root)
-   local source
-   local json = false
-   for index = 2, #arguments do
-      local argument = arguments[index]
-      if argument == "--json" then
-         json = true
-      elseif argument:sub(1, 1) == "-" and argument ~= "-" then
-         fail("unknown option for --outline: " .. argument)
-      elseif source then
-         fail("expected one source file, got " .. source .. " and " .. argument)
-      else
-         source = argument
-      end
-   end
-   if not source then fail("--outline expects a source file or -") end
+   local source, json = inspection_arguments(arguments)
    if source ~= "-" and not is_file(source) then fail("source file not found: " .. source) end
-   local content = source == "-" and io.read("a") or read_file(source)
+   local content = read_source(source)
    load_bundle(root)
    local outline = (require)("kladde.outline")
    local entries = outline.read(content)
@@ -843,7 +825,8 @@ local function outline_command(arguments, root)
       return 0
    end
    for _, entry in ipairs(entries) do
-      io.write(json_line("type", entry.type, "line", entry.line, "end_line", entry.end_line,
+      io.write(json_line("type", entry.type, "line", entry.line, "column", entry.column,
+      "end_line", entry.end_line, "end_column", entry.end_column,
       "level", entry.level, "text", entry.text))
    end
    return 0
@@ -1477,7 +1460,7 @@ local function read_source_map(fragment)
    if not text then return nil end
    local header = text:match("^([^\r\n]+)")
    if header == "% kladde source map 1" then return text end
-   local key = header and header:match("^%% kladde source map 2 ([0-9a-f]+)$")
+   local key = header and header:match("^%% kladde source map [23] ([0-9a-f]+)$")
    if not key then return nil end
    local tex = io.open(fragment, "r")
    if not tex then return nil end
@@ -1491,6 +1474,30 @@ end
 
 
 
+
+
+
+
+
+
+
+local function map_entries(text)
+   local entries = {}
+   for row in text:gmatch("\n(%d+ [^\n]+)") do
+      local tex, line, kind, column, ending, final = row:match("^(%d+) (%d+) ?([pf]?) ?(%d*) ?(%d*) ?(%d*)$")
+      if tex then
+         entries[#entries + 1] = {
+            tex = math.tointeger(tonumber(tex)), line = math.tointeger(tonumber(line)), kind = kind,
+            column = math.tointeger(tonumber(column)) or 1,
+            end_line = math.tointeger(tonumber(ending)), end_column = math.tointeger(tonumber(final)),
+         }
+      end
+   end
+   return entries
+end
+
+
+
 local function source_position(bases, file, tex_line)
    local text
    for _, base in ipairs(file:sub(1, 1) == "/" and { "" } or bases) do
@@ -1500,26 +1507,26 @@ local function source_position(bases, file, tex_line)
    end
    if not text then return nil end
    local source = text:match("\nsource ([^\n]*)")
-   local found = nil
-   local slide, paragraph = false, false
-   local paragraph_start = 0
-   for first, source_line, kind in text:gmatch("\n(%d+) (%d+) ?([pf]?)") do
-      local start = math.tointeger(tonumber(source_line))
-      if tonumber(first) > tex_line then
+   local found
+   for _, entry in ipairs(map_entries(text)) do
+      if entry.tex > tex_line then
 
-
-
-         if paragraph and start > paragraph_start and found >= start then found = start - 1 end
+         if found and found.kind == "p" and not found.end_line and entry.line > found.line then
+            found.end_line = entry.line - 1
+         end
          break
       end
-      found, paragraph_start = start, start
-
-      paragraph = kind == "p"
-      if paragraph then found = found + math.tointeger(tex_line - tonumber(first)) end
-      slide = kind == "f"
+      found = entry
    end
    if not source or not found then return nil end
-   return source, found, slide
+   if found.kind == "p" then
+      local line = found.line + tex_line - found.tex
+      if found.end_line then line = math.min(line, found.end_line) end
+      if line > found.line then found.column = 1 end
+      found.line = line
+      if not found.end_column then found.end_line = nil end
+   end
+   return source, found
 end
 
 
@@ -1580,22 +1587,22 @@ local function report_log(log, report)
       if file and not message:match("^%s*==>") and not message:match("^Emergency stop") then
          if severity == "error" then failed = true end
          local tex_line = math.tointeger(tonumber(number))
-         local source, found, slide = source_position(report.bases, file, tex_line)
+         local source, found = source_position(report.bases, file, tex_line)
          if not source and report.unmapped and severity == "error" then
-            source, found = file, tex_line
+            source, found = file, { line = tex_line, column = 1 }
          end
          if source then
-            if slide and message:match("^Overfull \\vbox") then
+            if found.kind == "f" and message:match("^Overfull \\vbox") then
                message = message .. ": the slide is too full"
-            elseif slide then
+            elseif found.kind == "f" then
                message = message .. " (somewhere on this slide: beamer reports it at its end)"
             end
-            local entry = ("%s:%d:1: %s: [%s] %s"):format(source, found, severity, category, message)
+            local entry = ("%s:%d:%d: %s: [%s] %s"):format(source, found.line, found.column, severity, category, message)
             if not seen[entry] then
                seen[entry] = true
                if report.json then
-                  io.write(json_diagnostic(source, found, 1, severity, category, message,
-                  report.options and variant_name(report.options) or nil))
+                  io.write(json_diagnostic(source, found.line, found.column, severity, category, message,
+                  report.options and variant_name(report.options) or nil, found.end_line, found.end_column))
                else
                   io.stderr:write(entry, "\n")
                end
@@ -1620,21 +1627,7 @@ end
 
 
 local function explain_log_command(arguments)
-   local log
-   local json = false
-   for index = 2, #arguments do
-      local argument = arguments[index]
-      if argument == "--json" then
-         json = true
-      elseif argument:sub(1, 1) == "-" then
-         fail("unknown option for --explain-log: " .. argument)
-      elseif log then
-         fail("expected one log file, got " .. log .. " and " .. argument)
-      else
-         log = argument
-      end
-   end
-   if not log then fail("--explain-log expects a LaTeX log file") end
+   local log, json = inspection_arguments(arguments)
    if not is_file(log) then fail("log file not found: " .. log) end
 
    local failed = report_log(log, { bases = { ".", directory_of(log) }, wrapped = true, unmapped = true, json = json })
@@ -1670,16 +1663,12 @@ end
 local function pages_of_line(build, line)
    local fragment, map = fragment_map(build)
    if not fragment then return {} end
-   local entries = {}
-   for first, source_line, kind in map:gmatch("\n(%d+) (%d+) ?([pf]?)") do
-      entries[#entries + 1] = { math.tointeger(tonumber(first)), math.tointeger(tonumber(source_line)),
-kind == "p" and 1 or kind == "f" and 2 or 0, }
-   end
+   local entries = map_entries(map)
 
    local found
    for index, entry in ipairs(entries) do
-      if entry[3] ~= 2 then
-         if entry[2] > line then break end
+      if entry.kind ~= "f" then
+         if entry.line > line then break end
          found = index
       end
    end
@@ -1688,12 +1677,12 @@ kind == "p" and 1 or kind == "f" and 2 or 0, }
       local entry = entries[found]
 
       for index = found + 1, #entries do
-         if entries[index][3] == 2 then
-            tex_lines[1] = entries[index][1]
+         if entries[index].kind == "f" then
+            tex_lines[1] = entries[index].tex
             break
          end
       end
-      tex_lines[#tex_lines + 1] = entry[3] == 1 and entry[1] + line - entry[2] or entry[1]
+      tex_lines[#tex_lines + 1] = entry.kind == "p" and entry.tex + math.min(line, entry.end_line or line) - entry.line or entry.tex
    end
    local pages = {}
    local seen = {}

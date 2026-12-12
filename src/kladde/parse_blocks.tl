@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
@@ -21,8 +22,8 @@ local line_end = #newline + -P(1)
 
 local Cp, Cmt = lpeg.Cp, lpeg.Cmt
 local colons = P(":") ^ 3
-local name = (R("az", "AZ", "09") + S("_-")) ^ 1
-local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + name)
+local div_name = (R("az", "AZ", "09") + S("_-")) ^ 1
+local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + div_name)
 -- After the attributes of an opening fence, the rest of the line holds its
 -- LaTeX arguments (see divs); a closing fence is colons alone.
 local fence_body = horizontal_space * Cp() * C(colons) * horizontal_space
@@ -154,20 +155,13 @@ grammar.display_math = newline
 -- Lists
 --------------------
 
--- Lists are container blocks and are read line by line: an item owns the
--- lines indented further than its marker and the blank lines between them.
--- Those lines, with the item's indentation removed (up to its content
--- column, as in CommonMark), are parsed as blocks of their own (by parse,
--- like blockquotes), so items hold paragraphs, code, quotes and nested
--- lists. A line without that indentation ends the item unless it is a lazy
--- continuation (see below). Unlike CommonMark, a marker indented further
--- than its item's marker always nests, even short of the content column
--- ("1. a" followed by "  - b"), and any marker interrupts a paragraph.
+-- Item blocks start at the content column. Less indented lines can
+-- still continue a paragraph without opening a new block.
 
 -- The width of a line's leading whitespace in columns (tabs stop every four
 -- columns) and the rest of the line.
-local function indentation(line: string): integer, string
-	local columns, index = 0, 1
+local function indentation(line: string, initial?: integer): integer, string
+	local columns, index = initial or 0, 1
 	while true do
 		local character = line:sub(index, index)
 		if character == " " then
@@ -179,7 +173,7 @@ local function indentation(line: string): integer, string
 		end
 		index = index + 1
 	end
-	return columns, line:sub(index)
+	return columns - (initial or 0), line:sub(index)
 end
 
 -- Remove up to count columns of indentation; deeper indentation stays.
@@ -192,19 +186,19 @@ end
 local record Marker
 	kind: string
 	start: integer
-	indent: integer
+	delimiter: string
 	-- The column where the item's content starts; continuation lines are
 	-- indented at least this far.
 	column: integer
 	first: string
 end
 
-local MAX_COUNTER = 2147483647
 
 -- A list marker starting the line: -, * or + (bullet), 1. or 1) (decimal) or
 -- a) (alpha), followed by whitespace or the end of the line.
 local function list_marker(line: string): Marker
 	local indent, rest = indentation(line)
+	if indent > 3 then return nil end
 	local kind, marker, tail: string, string, string
 	local start = 1
 	local bullet, after_bullet = rest:match("^([-*+])(.*)$")
@@ -213,10 +207,9 @@ local function list_marker(line: string): Marker
 	else
 		local digits, delimiter, after_digits = rest:match("^(%d+)([.)])(.*)$")
 		if digits then
-			-- TeX counters are signed 32-bit integers.
-			local number = tonumber(digits)
+			if #digits > 9 then return nil end
 			kind, marker, tail = "decimal", digits .. delimiter, after_digits
-			start = (number <= MAX_COUNTER and number or 1) as integer
+			start = tonumber(digits) as integer
 		else
 			local letter, after_letter = rest:match("^(%l)%)(.*)$")
 			if not letter then return nil end
@@ -225,16 +218,16 @@ local function list_marker(line: string): Marker
 		end
 	end
 	if tail ~= "" and not tail:match("^[ \t]") then return nil end
-	local spaces, content = indentation(tail)
 	local width = indent + #marker
+	local spaces, content = indentation(tail, width)
 	if content == "" then
-		return { kind = kind, start = start, indent = indent, column = width + 1, first = "" }
+		return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + 1, first = "" }
 	elseif spaces >= 5 then
 		-- Content indented this far keeps all but one space.
-		return { kind = kind, start = start, indent = indent, column = width + 1,
+		return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + 1,
 			first = (" "):rep(spaces - 1) .. content }
 	end
-	return { kind = kind, start = start, indent = indent, column = width + spaces, first = content }
+	return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + spaces, first = content }
 end
 
 local rule_line = horizontal_space * thematic_break * horizontal_space * -1
@@ -271,6 +264,7 @@ local record Context
 	lines: {integer}
 	first_line: integer
 	probing: boolean
+	interrupting: boolean
 	fences: {integer: comments.Fence}
 end
 local context: Context = { probing = false }
@@ -345,24 +339,21 @@ end
 -- newline after its last non-blank line; trailing blank lines are not part
 -- of the list.
 local function scan_list(subject: string, line_start: integer): integer | boolean, RawBlock
-	local position = line_start - 1
 	local line, stop = line_from(subject, line_start)
 	if is_rule(line) then return false end
 	local marker = list_marker(line)
 	if not marker then return false end
-	if marker.first == "" and position > 1 then
-		-- An empty item cannot interrupt a paragraph.
-		local previous = subject:sub(1, position - 1):match("([^\n]*)$")
-		if not blank(previous) then return false end
+	if context.interrupting and (marker.first == "" or (marker.kind == "decimal" and marker.start ~= 1)) then
+		return false
 	end
-
-	local list = nodes.raw_list(marker.kind, marker.start)
+	local delimiter = marker.delimiter
+	local list = nodes.raw_list(marker.kind, marker.start, delimiter)
 	local finish = stop
 	-- The line each item starts on, for the line map of its content.
 	local map, item_line, item_start = context.lines, context.first_line, line_start
 	while marker do
 		local lines = { marker.first }
-		local column, marker_indent = marker.column, marker.indent
+		local column = marker.column
 		local pending = 0
 		local lazy: LazyState = {}
 		local next_start = stop + 1
@@ -373,11 +364,7 @@ local function scan_list(subject: string, line_start: integer): integer | boolea
 				-- An item that starts with a blank line ends at a second one.
 				if #lines == 1 and lines[1] == "" then break end
 				pending = pending + 1
-			elseif indent > marker_indent then
-				-- A code fence short of the item's content column is no part
-				-- of it, as in CommonMark: it ends the item. Inside, its code
-				-- would run to the item's end and leave the rest as text.
-				if indent < column and spans.line_fence(subject, next_start) then break end
+			elseif indent >= column then
 				for _ = 1, pending do lines[#lines + 1] = "" end
 				lines[#lines + 1] = strip_columns(text, column)
 				pending = 0
@@ -386,7 +373,7 @@ local function scan_list(subject: string, line_start: integer): integer | boolea
 			-- A marker line, even an empty item's, is a new item, never lazy.
 			elseif pending == 0 and not list_marker(text)
 				and lazy_continuation(subject, next_start, lines, lazy) then
-				lines[#lines + 1] = rest
+				lines[#lines + 1] = indent > 3 and text or rest
 				finish = text_stop
 			else
 				break
@@ -395,7 +382,20 @@ local function scan_list(subject: string, line_start: integer): integer | boolea
 		end
 		local item = nodes.raw_list_item(table.concat(lines, "\n"))
 		if not context.probing then
-			item.blocks = parse_content("\n" .. item.content, content_lines(map, item_line, #lines))
+			local item_lines = content_lines(map, item_line, #lines)
+			if item_lines then positions.block(item, item_lines[2], subject:sub(item_start, finish - 1):match("^%s*(.*)")) end
+			item.blocks = parse_content("\n" .. item.content, item_lines)
+			-- Only gaps between direct children loosen the list. Blank lines
+			-- inside quotes, sublists and fenced code belong to those blocks.
+			local seen = false
+			for _, block in ipairs(item.blocks) do
+				local source = positions.blocks[block]
+				if source then
+					local previous = source.line - (item_lines and item_lines[2] or 1)
+					if seen and lines[previous] == "" then list.loose = true end
+					seen = true
+				end
+			end
 		end
 		list.content[#list.content + 1] = item
 
@@ -405,7 +405,8 @@ local function scan_list(subject: string, line_start: integer): integer | boolea
 			local text, text_stop = line_from(subject, next_start)
 			if not blank(text) then
 				local sibling = not is_rule(text) and list_marker(text)
-				if sibling and sibling.kind == list.kind then
+				if sibling and sibling.kind == list.kind and sibling.delimiter == delimiter then
+					if pending > 0 or next_start > finish + 1 then list.loose = true end
 					marker, stop, finish = sibling, text_stop, text_stop
 					item_line = item_line and item_line + count_lines(subject:sub(item_start, next_start - 1))
 					item_start = next_start
@@ -469,7 +470,8 @@ local function scan_quote(subject: string, line_start: integer): integer | boole
 			lines[#lines + 1] = text:sub(content_start)
 			keep_open(lazy, lines[#lines])
 		elseif #lines > 0 and lazy_continuation(subject, next_start, lines, lazy) then
-			lines[#lines + 1] = (text:gsub("^[ \t]+", ""))
+			local indent, rest = indentation(text)
+			lines[#lines + 1] = indent > 3 and text or rest
 		else
 			break
 		end
@@ -741,6 +743,7 @@ end
 local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}): {RawBlock}
 	local blocks: {RawBlock} = {}
 	local paragraph_start, paragraph_line: integer, integer
+	local open_paragraph = false
 	local position = 1
 	local line = 1 -- the subject line holding position
 	-- The source line of a subject line (see parse_blocks).
@@ -771,7 +774,17 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 				-- Count only the line breaks since the previous block's position.
 				visible_line = visible_line + count_lines(text:sub(line_cursor, visible - 1))
 				line_cursor = visible
-				nodes.source_lines[block] = source_line(visible_line)
+				local first_visible = source_line(visible_line)
+				if block is nodes.RawParagraph then
+					positions.block(block, first_visible, block.content:match("^%s*(.*)"))
+				elseif block is nodes.RawHeader then
+					local ending = visible
+					for _ = 1, count_lines(block.content) + 2 do
+						ending = (text:find("\n", ending, true) or #text + 1) + 1
+					end
+					positions.block(block, first_visible, text:sub(visible, ending - 2))
+					cursor = ending - 1
+				end
 			end
 		end
 	end
@@ -780,30 +793,34 @@ local function read_blocks(rules: {Pattern}, subject: string, lines: {integer}):
 		if subject:byte(position) == 10 then
 			local saved_lines, saved_first = context.lines, context.first_line
 			context.lines, context.first_line = lines, line + 1
+			local saved = context.interrupting
+			context.interrupting = open_paragraph
 			node, finish = block_at(rules, subject, position)
+			context.interrupting = saved
 			context.lines, context.first_line = saved_lines, saved_first
 		end
 		if node then
+			open_paragraph = false
 			if paragraph_start then
 				add_located_text(subject:sub(paragraph_start, position - 1), paragraph_line)
 				paragraph_start = nil
 			end
+			positions.block(node, source_line(line + 1), subject:sub(position + 1, finish - 1):match("^%s*(.*)"))
 			if node is nodes.DivFence then
 				node.line = lines and lines[line + 1] or line
 				node.column = node.position - position
-			else
-				nodes.source_lines[node] = source_line(line + 1)
 			end
 			if node is nodes.RawTable then
-				nodes.source_lines[node.headers] = source_line(line + 1)
+				positions.block(node.headers, source_line(line + 1), "")
 				for index, row in ipairs(node.rows) do
-					nodes.source_lines[row] = source_line(line + 2 + index)
+					positions.block(row, source_line(line + 2 + index), "")
 				end
 			end
 			blocks[#blocks + 1] = node
 		else
 			if not paragraph_start then paragraph_start, paragraph_line = position, line end
 			finish = subject:find("\n", position + 1, true) or #subject + 1
+			open_paragraph = not blank(subject:sub(position, finish - 1))
 		end
 		line = line + count_lines(subject:sub(position, finish - 1))
 		position = finish
@@ -857,7 +874,10 @@ end
 starts_block = function(subject: string, newline_position: integer): boolean
 	local probing = context.probing
 	context.probing = true
+	local saved = context.interrupting
+	context.interrupting = true
 	local found = block_at(CLASSIC_RULES, subject, newline_position) ~= nil
+	context.interrupting = saved
 	context.probing = probing
 	return found
 end

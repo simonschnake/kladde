@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 -- The structure of a Markdown source, for finding one's way in a long file
 -- (kladde --outline): its headings, ::: divs and slide breaks, each with its
 -- line, in order. It reads the blocks as written, before divs select
@@ -19,7 +20,9 @@ end
 local record Entry
 	type: EntryType
 	line: integer
-	-- The line of a div's closing fence; nil while it is unclosed.
+	column: integer
+	-- A div's end is unknown until its closing fence.
+	end_column: integer
 	end_line: integer
 	-- A heading's level; a div's depth (1 at the top).
 	level: integer
@@ -47,6 +50,15 @@ function outline.read(source: string): {Entry}
 	end)
 	local lines = comments.line_numbers(text, protected, tokens)
 	local entries: {Entry} = {}
+	local original = positions.source(body, tokens)
+	local function add(block: RawBlock, entry: Entry)
+		local range = positions.block_range(block, original)
+		entry.line, entry.column = range.start.line, range.start.column
+		if entry.type ~= "div" then
+			entry.end_line, entry.end_column = range.finish.line, range.finish.column
+		end
+		entries[#entries + 1] = entry
+	end
 
 	-- Divs belong to the container they start in, as divs.select reads them:
 	-- a closing fence closes only a div of its own container, and a div left
@@ -57,20 +69,21 @@ function outline.read(source: string): {Entry}
 		for _, block in ipairs(blocks or {}) do
 			if block is nodes.RawHeader then
 				local title = comments.restore(block.content, tokens):gsub("%s+", " ")
-				entries[#entries + 1] = { type = "heading", line = nodes.source_lines[block], level = block.level,
-					text = title:match("^%s*(.-)%s*$") }
+				add(block, { type = "heading", level = block.level,
+					text = title:match("^%s*(.-)%s*$") })
 			elseif block is nodes.DivFence then
 				if block.attributes ~= "" then
-					local entry: Entry = { type = "div", line = block.line, level = depth + #open + 1,
+					local entry: Entry = { type = "div", level = depth + #open + 1,
 						text = div_label(block.attributes) }
-					entries[#entries + 1] = entry
+					add(block, entry)
 					open[#open + 1] = entry
 				elseif #open > 0 then
-					open[#open].end_line = block.line
+					local range = positions.block_range(block, original)
+					open[#open].end_line, open[#open].end_column = range.finish.line, range.finish.column
 					open[#open] = nil
 				end
 			elseif block is nodes.SlideBreak then
-				entries[#entries + 1] = { type = "slide_break", line = nodes.source_lines[block] }
+				add(block, { type = "slide_break" })
 			elseif block is nodes.RawList then
 				for _, item in ipairs(block.content) do walk(item.blocks, depth + #open) end
 			elseif block is nodes.RawBlockquote then

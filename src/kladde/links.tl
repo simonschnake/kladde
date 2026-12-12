@@ -1,3 +1,4 @@
+local inline_tokens = require("kladde.inline_tokens")
 -- Recognize links before math/formatting, keeping destinations opaque.
 local autolinks = require("kladde.autolinks")
 local delimiters = require("kladde.delimiters")
@@ -23,13 +24,7 @@ local record Options
 	line_at: function(integer): integer
 end
 
--- Placeholder token in the protected source and the node it stands for.
-local record Token
-	token: string
-	node: Inline
-	source_start: integer
-	source_end: integer
-end
+local type Token = inline_tokens.Token
 
 -- An image attribute error carries its source line when parsed in a document.
 local record ImageError
@@ -381,46 +376,10 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 	return table.concat(output), tokens, warnings
 end
 
--- Translate an offset through one pass. Each placeholder stands for one
--- contiguous source range. Bytes between placeholders are copied unchanged.
-function links.source_position(protected: string, tokens: {Token}, position: integer): integer
-	local offset, cursor = 0, 1
-	for _, token in ipairs(tokens) do
-		local first, last = protected:find(token.token, cursor, true)
-		if not first or first > position then break end
-		if position <= last then return token.source_start end
-		offset = token.source_end - last
-		cursor = last + 1
-	end
-	return position + offset
-end
-
--- Replace placeholder tokens in text nodes, descending into inline containers.
--- Footnote nodes are only inserted by the last expansion, so never descended.
 function links.expand(ast: {Inline}, tokens: {Token}): {Inline}
-	local result: {Inline} = {}
-	for _, node in ipairs(ast) do
-		if node is nodes.Text then
-			local content = node.content
-			local position = 1
-			while position <= #content do
-				local first, last: integer, integer
-				local replacement: Inline
-				for _, token in ipairs(tokens) do
-					local start, finish = content:find(token.token, position, true)
-					if start and (not first or start < first) then first, last, replacement = start, finish, token.node end
-				end
-				if not first then result[#result + 1] = nodes.text(content:sub(position)); break end
-				if first > position then result[#result + 1] = nodes.text(content:sub(position, first - 1)) end
-				result[#result + 1], position = replacement, last + 1
-			end
-		else
-			local inner = nodes.inline_content(node)
-			if inner then nodes.refill(inner, links.expand(inner, tokens)) end
-			result[#result + 1] = node
-		end
-	end
-	return result
+	local replacements: {string: Inline} = {}
+	for _, token in ipairs(tokens) do replacements[token.token] = token.node end
+	return inline_tokens.expand(ast, replacements)
 end
 
 -- Keep diagnostic line/column offsets while hiding destinations and titles.

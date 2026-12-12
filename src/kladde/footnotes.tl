@@ -8,17 +8,17 @@ local type Inline = nodes.Inline
 local type Token = links.Token
 local type Issue = diagnostics.Issue
 
+local enum WarningCategory "footnote" end
 local enum WarningKind
+	"duplicate"
 	"undefined"
 	"nested-or-restricted"
 	"unclosed"
 end
 
 local record Warning is Issue
-	category: string
+	category: WarningCategory
 	kind: WarningKind
-	-- The reference identifier, or "inline" / "reference" for unclosed openers.
-	identifier: string
 end
 
 -- Types are exported as aliases: nested records would emit runtime tables.
@@ -35,6 +35,7 @@ local function literal(source: string): {Inline}
 	return result
 end
 
+-- Unclosed openers use "inline" or "reference" as the identifier.
 local function footnote_warning(kind: WarningKind, identifier: string, position: integer): Warning
 	return { category = "footnote", kind = kind, identifier = identifier, position = position }
 end

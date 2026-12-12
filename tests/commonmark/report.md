@@ -21,12 +21,12 @@ TeX escapes that print the same character, such as `\#`, count as that character
 | Link reference definitions | 17 / 27 | partly supported |
 | Paragraphs | 6 / 8 | partly supported |
 | Blank lines | 1 / 1 | supported |
-| Block quotes | 21 / 25 | partly supported |
-| List items | 24 / 48 | partly supported |
-| Lists | 15 / 26 | partly supported |
+| Block quotes | 22 / 25 | partly supported |
+| List items | 32 / 48 | partly supported |
+| Lists | 23 / 26 | partly supported |
 | Inlines | 1 / 1 | supported |
 | Code spans | 21 / 22 | partly supported |
-| Emphasis and strong emphasis | 91 / 132 | partly supported |
+| Emphasis and strong emphasis | 129 / 132 | partly supported |
 | Links | 73 / 90 | partly supported |
 | Images | 18 / 22 | partly supported |
 | Autolinks | 17 / 19 | partly supported |
@@ -34,7 +34,7 @@ TeX escapes that print the same character, such as `\#`, count as that character
 | Hard line breaks | 9 / 15 | partly supported |
 | Soft line breaks | 2 / 2 | supported |
 | Textual content | 3 / 3 | supported |
-| **All** | **413 / 652** | |
+| **All** | **468 / 652** | |
 
 Failures outside the deliberate deviations are listed in
 `tests/commonmark/passing.txt` by omission; inspect one with

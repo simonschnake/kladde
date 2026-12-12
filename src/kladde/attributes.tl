@@ -111,23 +111,6 @@ function attributes.size(pairs_list: {{string}}): Size, string
 	return size
 end
 
--- A size as adjustbox keys, each ending in a comma: percentages are of
--- \linewidth for a width and \textheight for a height; with both, the
--- image keeps its aspect ratio and fits inside them. LaTeX, used by the
--- writer (and, until figures are typed nodes, by divs).
-function attributes.size_keys(size: Size): string
-	local function tex(value: string, relative_to: string): string
-		local percent = value:match("^(%d*%.?%d+)%%$")
-		if not percent then return value end
-		return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
-	end
-	local keys = ""
-	if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
-	if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
-	if size.width and size.height then keys = keys .. "keepaspectratio," end
-	return keys
-end
-
 -- The size of an image's {...}, text being the part between the braces.
 -- nil and nil when text is no attribute list (it stays text, as {x} does);
 -- nil and a message for attributes an image cannot take.

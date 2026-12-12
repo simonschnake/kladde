@@ -3,6 +3,37 @@
 Until 1.0, a minor version may drop or rename options and template macros.
 Such changes are listed under "Removed" or "Renamed".
 
+## Unreleased
+
+### Changed
+
+- Emphasis follows CommonMark: a delimiter stack pairs `*`, `_` and `**`
+  with the flanking rules, now also next to non-ASCII letters and
+  punctuation, and the rule of three. `**Wärme q_zu**` is bold now; a
+  closing `**` between punctuation and a letter or digit (`**Budget:**10`)
+  closes nothing, as in CommonMark; write `**Budget:** 10`.
+- Lists follow the content column: blocks in an item, nested lists
+  included, start at the item's content column or further (`- Parent`
+  needs two spaces, `1. Parent` three). Changing the bullet, the delimiter
+  of an ordered list or between letters and numbers starts a new list. Only
+  an ordered list starting at 1 interrupts a paragraph, so `2. Hauptsatz`
+  inside a paragraph stays text. Ordered markers have at most nine digits.
+- `kladde --check --json` and `--explain-log --json` give `end_line` and
+  `end_column` where the end of a range is known.
+
+### Fixed
+
+- A link only in an environment's title or a frame subtitle requires
+  hyperref like any other link.
+
+### Internal
+
+- Every traversal goes through `nodes.children`. Headings and frames carry
+  their attributes (`attr`), images their size as written, tables
+  `left`/`center`/`right`/`default`; div markers are typed nodes and only
+  the writer writes LaTeX. Nodes have source ranges (`core.position`), and
+  loose lists are marked `loose`.
+
 ## 0.4.0 (2026-12-11)
 
 The names left over from Mark2TeX are gone. Templates and calls that used

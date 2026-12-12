@@ -9,6 +9,7 @@ local FINISH = string.char(31)
 local record tokens
 	-- The two frame characters, for lpeg.S / pattern character classes.
 	markers: string
+	pattern: string
 	-- The kind letter of a placeholder that stands for "(...)" text: the
 	-- part after a link label that is no link there (see links.protect).
 	PAREN: string
@@ -17,6 +18,7 @@ end
 tokens.PAREN = "P"
 
 tokens.markers = START .. FINISH
+tokens.pattern = START .. "%a+%d+" .. FINISH
 
 -- The placeholder prefix for one protection pass over source. Nested passes
 -- (footnote content, link labels) see the placeholders of their outer pass in

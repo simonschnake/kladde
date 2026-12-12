@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 local nodes = require("kladde.nodes")
 local attributes = require("kladde.attributes")
 local type diagnostics = require("kladde.diagnostics")
@@ -6,11 +7,11 @@ local type Config = require("kladde.default_config")
 local type RawBlock = nodes.RawBlock
 local type Issue = diagnostics.Issue
 
+local enum WarningCategory "div-fence" end
+local enum WarningKind "error" end
 local record Warning is Issue
-	category: string
-	message: string
-	line: integer
-	column: integer
+	category: WarningCategory
+	kind: WarningKind
 end
 
 -- Types are exported as aliases: nested records would emit runtime tables.
@@ -43,7 +44,7 @@ local record Fence
 	visible: boolean
 	annotation: FenceAnnotation
 	layout: string
-	columns: {nodes.Latex}
+	columns: {nodes.ColumnBegin}
 	caption: boolean
 	outer_hidden_level: integer
 	-- A visible ::: notes on a slide: its blocks go into note, not the output.
@@ -61,7 +62,13 @@ local function append_block(output: {RawBlock}, node: RawBlock)
 	if node is nodes.RawList then
 		local before = previous
 		if before and before is nodes.Blank then before = output[#output - 1] end
-		if before and before is nodes.RawList and before.kind == node.kind then
+		if before and before is nodes.RawList and before.kind == node.kind and before.delimiter == node.delimiter then
+			before.loose = before.loose or node.loose or before ~= previous
+			local first, last = positions.blocks[before], positions.blocks[node]
+			if first and last then
+				local _, breaks = first.text:gsub("\n", "")
+				first.text = first.text .. string.rep("\n", last.line - first.line - breaks) .. last.text
+			end
 			for _, item in ipairs(node.content) do before.content[#before.content + 1] = item end
 			if before ~= previous then output[#output] = nil end
 			return
@@ -158,8 +165,9 @@ function divs.select(
 		instructor = instructor == true, student = not instructor }
 	local output: {RawBlock} = {}
 	local stack: {Fence} = {}
-	local function tex(content: string): nodes.Latex
-		local marker = nodes.latex(content)
+	local current: Fence
+	local function add<T is RawBlock>(marker: T): T
+		positions.blocks[marker] = positions.blocks[current]
 		output[#output + 1] = marker
 		return marker
 	end
@@ -219,6 +227,7 @@ function divs.select(
 			end
 		else
 			local node = block as Fence
+			current = node
 			if parent and parent.visible and parent.annotation then
 				local chunks = parent.annotation.chunks
 				chunks[#chunks + 1] = protected:sub(previous_fence_end, node.position - 1)
@@ -237,24 +246,19 @@ function divs.select(
 				if parent.visible and parent.layout == "columns" then
 					if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
 					if slides then
-						local count = #parent.columns
-						for _, marker in ipairs(parent.columns) do
-							-- A column with its own width keeps it.
-							if marker.content == "\\par" then
-								marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count-1, count)
-							end
-						end
-						tex("\\end{columns}")
+						-- Columns without a width of their own share the line.
+						for _, column in ipairs(parent.columns) do column.count = #parent.columns end
+						add({ type = "columns_end" } as nodes.ColumnsEnd)
 					end
 				elseif parent.visible and parent.layout == "environment" then
-					tex("\\end{" .. parent.environment .. "}")
+					add({ type = "environment_end", name = parent.environment } as nodes.EnvironmentEnd)
 				elseif parent.visible and parent.layout == "column" then
-					tex(slides and "\\end{column}" or "\\par")
+					add({ type = "column_end" } as nodes.ColumnEnd)
 				elseif parent.visible and parent.layout == "figure" then
-					if not parent.caption then tex("\\end{adjustbox}") end
-					tex("\\par\\endgroup")
+					add({ type = "figure_end", caption = parent.caption } as nodes.FigureEnd)
 				end
 				if parent.note then
+					positions.block(parent.note, parent.line, protected:sub(parent.position, node.ending - 1))
 					output = parent.outer_output
 					-- An empty note leaves nothing behind.
 					if is_empty(parent.note.blocks) then output[#output] = nil end
@@ -266,6 +270,7 @@ function divs.select(
 					local title = table.concat(parent.annotation.chunks):match("^%s*(.-)%s*$")
 					if title ~= "" then
 						local footer: nodes.SlideFooter = { type = "slide_footer", title = title }
+						positions.block(footer, parent.line, protected:sub(parent.position, node.ending - 1))
 						output[#output + 1] = footer
 					end
 				end
@@ -297,37 +302,33 @@ function divs.select(
 					and lecture and node.visible then
 					node.annotation = nil
 					node.note = { type = "slide_note", blocks = {} }
-					output[#output + 1] = node.note
+					add(node.note)
 					node.outer_output, output = output, node.note.blocks
 				end
 				if node.visible and not node.annotation then
 					for _, class in ipairs(classes(node.attributes)) do
 						if class == "columns" then
 							node.layout, node.columns = class, {}
-							local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
-							if slides then tex("\\begin{columns}" .. arguments) end
+							if slides then add({ type = "columns_begin", arguments = node.arguments } as nodes.ColumnsBegin) end
 						elseif class == "column" then
 							if not parent or not parent.columns then
 								fail("column requires columns", node.line)
 							else
 								node.layout = class
-								local marker = tex("\\par")
-								if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
-								table.insert(parent.columns, marker)
+								table.insert(parent.columns, add({ type = "column_begin", arguments = node.arguments } as nodes.ColumnBegin))
 							end
 						elseif class == "figure" then
 							node.layout = class
 							local parsed = attributes.parse(node.attributes:sub(2, -2))
 							local size, problem = attributes.size(parsed and parsed.pairs or {})
 							if problem then fail("figure " .. problem, node.line) end
-							tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{"
-								.. (size and attributes.size_keys(size) or "") .. "max width=\\linewidth}")
+							add({ type = "figure_begin", width = size and size.width, height = size and size.height } as nodes.FigureBegin)
 						elseif class == "caption" then
 							if not parent or parent.layout ~= "figure" or parent.caption then
 								fail("expected one caption in figure", node.line)
 							else
 								parent.caption = true
-								tex("\\end{adjustbox}\\par")
+								add({ type = "caption" } as nodes.Caption)
 								node.visible = not slides
 							end
 						end
@@ -344,7 +345,7 @@ function divs.select(
 						end
 						local opening: nodes.EnvironmentBegin = { type = "environment_begin", name = name,
 							overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title }
-						output[#output + 1] = opening
+						add(opening)
 					elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
 						warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
 					end

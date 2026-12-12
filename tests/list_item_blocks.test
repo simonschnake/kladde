@@ -11,8 +11,8 @@
    | A | B |
    | --- | --- |
    | $x$ | **y** |
-  - nested with two spaces
-  - nested again
+   - nested with three spaces
+   - nested again
 2. Second item
    $$
    E = mc^2
@@ -52,7 +52,7 @@ $x$ & \textbf{y} \\
 \par\endgroup
 \addvspace{\medskipamount}
 \begin{itemize}
-\item nested with two spaces
+\item nested with three spaces
 \item nested again
 \end{itemize}
 \item Second item
@@ -63,6 +63,6 @@ E = mc^2
 3.14 is not a list item.
 
 \begin{itemize}
-\item Note\footnote{\label{kladde:footnote:b8ae30f184cb8d5ba9c34a3bdbb3a1cd:1}A footnote defined inside the item.}
+\item Note\footnote{\label{kladde:footnote:2caa3d953648c46dfd295a34b44d739f:1}A footnote defined inside the item.}
 \item \href{\detokenize{https://example.org}}{Linked}
 \end{itemize}

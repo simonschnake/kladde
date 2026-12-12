@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 local nodes = require("kladde.nodes")
 local comments = require("kladde.comments")
 local type attributes = require("kladde.attributes")
@@ -67,8 +68,13 @@ function lecture.structure(ast: Document, config: Config): Document
 	local has_content, pending_pause = false, false
 
 	local footer: string = nil
-	-- The source line of the slide's heading (see nodes.source_lines).
-	local title_line: integer = nil
+	local frame_range: positions.Range
+	local function include(node: Block)
+		local range = positions.ranges[node]
+		if range then
+			frame_range = { start = frame_range and frame_range.start or range.start, finish = range.finish }
+		end
+	end
 	local notes: {{Block}} = {}
 	local section_only = false
 	local handout = config.profile == "handout"
@@ -81,10 +87,11 @@ function lecture.structure(ast: Document, config: Config): Document
 		elseif title or has_content then
 			local frame: nodes.SlideFrame = { type = "slide_frame", content = body, title = title, attr = frame_attr,
 				subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes }
-			nodes.source_lines[frame] = title_line or (body[1] and nodes.source_lines[body[1]])
+			positions.set(frame, frame_range)
 			output[#output + 1] = frame
 		end
-		body, title, frame_attr, footer, notes, title_line = {}, nil, nil, nil, {}, nil
+		frame_range = nil
+		body, title, frame_attr, footer, notes = {}, nil, nil, nil, {}
 		subtitle, subtitle_id = nil, nil
 		has_content, pending_pause, section_only = false, false, false
 	end
@@ -104,12 +111,15 @@ function lecture.structure(ast: Document, config: Config): Document
 		if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note"
 			and not is_whitespace(node) then finish() end
 		if node is nodes.SlideFooter then
+			include(node)
 			footer = footer or node.title
 		elseif node is nodes.SlideNote then
+			include(node)
 			notes[#notes + 1] = node.content
 		elseif node is nodes.Header and not node.indented and node.level <= config.slide_level then
 			finish()
-			title, title_line = node.content, nodes.source_lines[node]
+			include(node)
+			title = node.content
 			if handout then output[#output + 1] = node end
 			section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
 			frame_attr = node.attr
@@ -117,6 +127,7 @@ function lecture.structure(ast: Document, config: Config): Document
 		elseif config.subtitles and not handout and node is nodes.Header and not node.indented and node.level == config.slide_level + 1
 			and title and not section_only and not subtitle and not has_content then
 			-- The first heading one level below the slide, before any content.
+			include(node)
 			subtitle, subtitle_id = node.content, node.attr and node.attr.id
 		elseif node is nodes.SlideBreak then
 			finish()
@@ -142,9 +153,10 @@ function lecture.structure(ast: Document, config: Config): Document
 			local block: Block = node
 			if node is nodes.Header then
 				local subheading: nodes.SlideSubheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
-				nodes.source_lines[subheading] = nodes.source_lines[node]
+				positions.set(subheading, positions.ranges[node])
 				block = subheading
 			end
+			include(node)
 			body[#body + 1] = block
 		end
 		::continue::

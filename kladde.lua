@@ -120,23 +120,6 @@ end
 
 
 
-
-function attributes.size_keys(size)
-   local function tex(value, relative_to)
-      local percent = value:match("^(%d*%.?%d+)%%$")
-      if not percent then return value end
-      return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
-   end
-   local keys = ""
-   if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
-   if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
-   if size.width and size.height then keys = keys .. "keepaspectratio," end
-   return keys
-end
-
-
-
-
 function attributes.image_size(text)
    local parsed = attributes.parse(text)
    if not parsed then return nil, nil end
@@ -408,6 +391,7 @@ end
 
 package.preload["kladde.core"] = function(...)
 	return assert(load([[
+local positions = require("kladde.positions")
 local default_config = require("kladde.default_config")
 
 
@@ -422,9 +406,9 @@ local default_config = require("kladde.default_config")
 
 
 
-local parse = require("kladde.parse")
+local nodes = require("kladde.nodes")
 local diagnostics = require("kladde.diagnostics")
-local write = require("kladde.write")
+local write_latex = require("kladde.write")
 local lecture = require("kladde.lecture")
 local fu = require("kladde.fileutils")
 local layout = require("kladde.layout")
@@ -435,7 +419,7 @@ local core = {}
 
 
 
-local CACHE_VERSION = "v33"
+local CACHE_VERSION = "v34"
 
 local function copy_table(value)
    if type(value) ~= "table" then
@@ -499,6 +483,27 @@ local function resolve_config(cfg)
 end
 
 core.resolve_config = resolve_config
+
+
+
+local parse = require("kladde.parse")
+function core.parse(source, config, source_id)
+   return parse(source, config or default_config, source_id)
+end
+
+function core.position(node)
+   return positions.ranges[node]
+end
+
+function core.walk(document, visit, leave)
+   nodes.walk(document, visit, leave)
+end
+
+function core.write(document, config)
+   config = config or default_config
+   if config.profile then document = lecture.structure(document, config) end
+   return write_latex(document, config)
+end
 
 function core.get_output_path(input_path, cfg)
    local config, err = resolve_config(cfg)
@@ -585,14 +590,15 @@ function core.map_path(output_path)
    return (output_path:gsub("%.tex$", "")) .. ".map"
 end
 
-local MAP_HEADER = "% kladde source map 2 "
+local MAP_HEADER = "% kladde source map 3 "
 
 function core.format_map(source, map, offset, cache_key)
    local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
    local lines = { header, "source " .. source }
    for _, pair in ipairs(map) do
       local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
-      lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
+      local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
+      lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
    end
    return table.concat(lines, "\n") .. "\n"
 end
@@ -635,14 +641,16 @@ function core.convert(input_path, cfg)
       return output_path
    end
 
-   local ok, ast = pcall(parse, content, config, input_path)
+   local ok, ast = pcall(core.parse, content, config, input_path)
    if not ok then return nil, ast end
    for _, warning in ipairs(ast.warnings or {}) do
-      local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
+      local range = positions.ranges[warning]
+      local line = range and range.start.line or warning.line
+      local column = range and range.start.column or warning.column or 1
+      local location = line and (input_path .. ":" .. line .. ":" .. column .. ": ") or ""
       io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
    end
-   if config.profile then ast = lecture.structure(ast, config) end
-   local tex, map = write(ast, config)
+   local tex, map = core.write(ast, config)
    if config.final_par then tex = tex .. "\n\\par\n" end
 
 
@@ -767,12 +775,6 @@ package.preload["kladde.diagnostics"] = function(...)
 	return assert(load([[
 
 local delimiters = require("kladde.delimiters")
-
-
-
-
-
-
 
 
 
@@ -919,6 +921,7 @@ end
 
 package.preload["kladde.divs"] = function(...)
 	return assert(load([[
+local positions = require("kladde.positions")
 local nodes = require("kladde.nodes")
 local attributes = require("kladde.attributes")
 
@@ -982,7 +985,13 @@ local function append_block(output, node)
    if node.type == "list" then
       local before = previous
       if before and before.type == "blank" then before = output[#output - 1] end
-      if before and before.type == "list" and before.kind == node.kind then
+      if before and before.type == "list" and before.kind == node.kind and before.delimiter == node.delimiter then
+         before.loose = before.loose or node.loose or before ~= previous
+         local first, last = positions.blocks[before], positions.blocks[node]
+         if first and last then
+            local _, breaks = first.text:gsub("\n", "")
+            first.text = first.text .. string.rep("\n", last.line - first.line - breaks) .. last.text
+         end
          for _, item in ipairs(node.content) do before.content[#before.content + 1] = item end
          if before ~= previous then output[#output] = nil end
          return
@@ -1079,8 +1088,9 @@ function divs.select(
 instructor = instructor == true, student = not instructor, }
    local output = {}
    local stack = {}
-   local function tex(content)
-      local marker = nodes.latex(content)
+   local current
+   local function add(marker)
+      positions.blocks[marker] = positions.blocks[current]
       output[#output + 1] = marker
       return marker
    end
@@ -1140,6 +1150,7 @@ line = at_line, column = 1, }
          end
       else
          local node = block
+         current = node
          if parent and parent.visible and parent.annotation then
             local chunks = parent.annotation.chunks
             chunks[#chunks + 1] = protected:sub(previous_fence_end, node.position - 1)
@@ -1158,24 +1169,19 @@ line = at_line, column = 1, }
             if parent.visible and parent.layout == "columns" then
                if #parent.columns < 2 then fail("columns needs at least two visible column blocks", parent.line) end
                if slides then
-                  local count = #parent.columns
-                  for _, marker in ipairs(parent.columns) do
 
-                     if marker.content == "\\par" then
-                        marker.content = string.format("\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", count - 1, count)
-                     end
-                  end
-                  tex("\\end{columns}")
+                  for _, column in ipairs(parent.columns) do column.count = #parent.columns end
+                  add({ type = "columns_end" })
                end
             elseif parent.visible and parent.layout == "environment" then
-               tex("\\end{" .. parent.environment .. "}")
+               add({ type = "environment_end", name = parent.environment })
             elseif parent.visible and parent.layout == "column" then
-               tex(slides and "\\end{column}" or "\\par")
+               add({ type = "column_end" })
             elseif parent.visible and parent.layout == "figure" then
-               if not parent.caption then tex("\\end{adjustbox}") end
-               tex("\\par\\endgroup")
+               add({ type = "figure_end", caption = parent.caption })
             end
             if parent.note then
+               positions.block(parent.note, parent.line, protected:sub(parent.position, node.ending - 1))
                output = parent.outer_output
 
                if is_empty(parent.note.blocks) then output[#output] = nil end
@@ -1187,6 +1193,7 @@ line = at_line, column = 1, }
                local title = table.concat(parent.annotation.chunks):match("^%s*(.-)%s*$")
                if title ~= "" then
                   local footer = { type = "slide_footer", title = title }
+                  positions.block(footer, parent.line, protected:sub(parent.position, node.ending - 1))
                   output[#output + 1] = footer
                end
             end
@@ -1218,37 +1225,33 @@ line = at_line, column = 1, }
                lecture and node.visible then
                node.annotation = nil
                node.note = { type = "slide_note", blocks = {} }
-               output[#output + 1] = node.note
+               add(node.note)
                node.outer_output, output = output, node.note.blocks
             end
             if node.visible and not node.annotation then
                for _, class in ipairs(classes(node.attributes)) do
                   if class == "columns" then
                      node.layout, node.columns = class, {}
-                     local arguments = node.arguments ~= "" and node.arguments or "[T,onlytextwidth]"
-                     if slides then tex("\\begin{columns}" .. arguments) end
+                     if slides then add({ type = "columns_begin", arguments = node.arguments }) end
                   elseif class == "column" then
                      if not parent or not parent.columns then
                         fail("column requires columns", node.line)
                      else
                         node.layout = class
-                        local marker = tex("\\par")
-                        if slides and node.arguments ~= "" then marker.content = "\\begin{column}" .. node.arguments end
-                        table.insert(parent.columns, marker)
+                        table.insert(parent.columns, add({ type = "column_begin", arguments = node.arguments }))
                      end
                   elseif class == "figure" then
                      node.layout = class
                      local parsed = attributes.parse(node.attributes:sub(2, -2))
                      local size, problem = attributes.size(parsed and parsed.pairs or {})
                      if problem then fail("figure " .. problem, node.line) end
-                     tex("\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{" ..
-                     (size and attributes.size_keys(size) or "") .. "max width=\\linewidth}")
+                     add({ type = "figure_begin", width = size and size.width, height = size and size.height })
                   elseif class == "caption" then
                      if not parent or parent.layout ~= "figure" or parent.caption then
                         fail("expected one caption in figure", node.line)
                      else
                         parent.caption = true
-                        tex("\\end{adjustbox}\\par")
+                        add({ type = "caption" })
                         node.visible = not slides
                      end
                   end
@@ -1265,7 +1268,7 @@ line = at_line, column = 1, }
                   end
                   local opening = { type = "environment_begin", name = name,
 overlay = slides and overlay(node.attributes) or nil, arguments = arguments, title = title, }
-                  output[#output + 1] = opening
+                  add(opening)
                elseif node.arguments ~= "" and node.layout ~= "columns" and node.layout ~= "column" then
                   warn("arguments after a div that is no LaTeX environment are ignored", node.line, node.column)
                end
@@ -1284,6 +1287,141 @@ end
 
 return divs
 ]], "@src/kladde/divs.tl"))(...)
+end
+
+package.preload["kladde.emphasis"] = function(...)
+	return assert(load([[
+local nodes = require("kladde.nodes")
+local positions = require("kladde.positions")
+local placeholders = require("kladde.tokens")
+local boundaries = require("kladde.punctuation")
+
+local emphasis = {}
+
+
+local function classify(source, index)
+   if index < 1 or index > #source then return true, false end
+
+   local char = source:sub(index, index)
+   if placeholders.markers:find(char, 1, true) then return false, true end
+   local first = utf8.offset(source, 0, index)
+   if char:byte() < 128 then
+      local n = char:byte()
+      return n == 32 or (n >= 9 and n <= 13), n >= 33 and n <= 126 and not char:match("%w")
+   end
+   local ok, n = pcall(utf8.codepoint, source, first)
+   if not ok then return false, false end
+   if n == 160 or n == 5760 or (n >= 8192 and n <= 8202) or n == 8239 or n == 8287 or n == 12288 then
+      return true, false
+   end
+   local low, high = 0, #boundaries + 1
+   while low + 1 < high do
+      local mid = (low + high) // 2
+      if boundaries[mid] <= n then low = mid else high = mid end
+   end
+   return false, low % 2 == 1
+end
+
+local function flanking(source, first, last, marker)
+   if marker == "~" then return true, true end
+   local ls, lp = classify(source, first - 1)
+   local rs, rp = classify(source, last + 1)
+   local opens = not rs and (not rp or ls or lp)
+   local closes = not ls and (not lp or rs or rp)
+   if marker == "_" then return opens and (not closes or lp), closes and (not opens or rp) end
+   return opens, closes
+end
+
+
+
+
+
+
+
+
+
+
+local function compatible(op, marker, length, opens)
+   if op.marker ~= marker then return false end
+
+   return marker == "~" or not (op.closes or opens) or (op.original + length) % 3 ~= 0 or
+   (op.original % 3 == 0 and length % 3 == 0)
+end
+
+local function literal(marker, first, size)
+   local node = nodes.text(marker:rep(size))
+   positions.offsets[node] = { first = first, last = first + size - 1 }
+   return node
+end
+
+
+
+function emphasis.resolve(source, input)
+   local out = {}
+   local stack = {}
+   local bottom = {}
+   for _, node in ipairs(input) do
+      local marker = ""
+      if node.type == "text" then marker = node.content:sub(1, 1) end
+      if marker ~= "*" and marker ~= "_" and not (node.type == "text" and node.content == "~~") then
+         out[#out + 1] = node
+      else
+         local span = positions.offsets[node]
+         local first, last = span.first, span.last
+         local length = last - first + 1
+         local opens, closes = flanking(source, first, last, marker)
+
+
+         local key = marker .. tostring(opens) .. tostring(length % 3)
+         while closes and first <= last do
+            local i = #stack
+            while i > 0 and stack[i].first > (bottom[key] or 0) do
+               if stack[i].index < #out and compatible(stack[i], marker, length, opens) then break end
+               i = i - 1
+            end
+            if i == 0 or stack[i].first <= (bottom[key] or 0) then
+               bottom[key] = span.first - 1
+               break
+            end
+            local op = stack[i]
+            local width = op.remaining >= 2 and first < last and 2 or 1
+            local children = {}
+            for j = op.index + 1, #out do
+               children[#children + 1] = out[j]
+               out[j] = nil
+            end
+            op.remaining = op.remaining - width
+            for j = #stack, i + 1, -1 do stack[j] = nil end
+            if op.remaining == 0 then
+               stack[i] = nil
+               out[op.index] = nil
+            elseif first + width > last then
+
+               out[op.index] = literal(marker, op.first, op.remaining)
+            end
+            local wrapped
+            if marker == "~" then wrapped = nodes.strikethrough(children)
+            elseif width == 2 then wrapped = nodes.bold(children)
+            else wrapped = nodes.italic(children) end
+            first = first + width
+            positions.offsets[wrapped] = { first = op.first + op.remaining, last = first - 1 }
+            out[#out + 1] = wrapped
+         end
+         if first <= last then
+            local remaining = last - first + 1
+            out[#out + 1] = first == span.first and node or literal(marker, first, remaining)
+            if opens then
+               stack[#stack + 1] = { marker = marker, original = length, remaining = remaining,
+closes = closes, index = #out, first = first, }
+            end
+         end
+      end
+   end
+   return out
+end
+
+return emphasis
+]], "@src/kladde/emphasis.tl"))(...)
 end
 
 package.preload["kladde.fileutils"] = function(...)
@@ -1457,6 +1595,7 @@ local function literal(source)
    end
    return result
 end
+
 
 local function footnote_warning(kind, identifier, position)
    return { category = "footnote", kind = kind, identifier = identifier, position = position }
@@ -1750,6 +1889,96 @@ return front_matter
 ]=], "@src/kladde/front_matter.tl"))(...)
 end
 
+package.preload["kladde.inline_tokens"] = function(...)
+	return assert(load([[
+local nodes = require("kladde.nodes")
+local tokens = require("kladde.tokens")
+local positions = require("kladde.positions")
+
+
+
+
+
+
+
+
+
+
+
+
+local inline_tokens = {}
+
+
+
+
+
+function inline_tokens.locator(text, group, locate)
+   if not locate or #group == 0 then return locate end
+   local widths = {}
+   for _, token in ipairs(group) do
+      widths[token.token] = token.source_end - token.source_start + 1
+      local node = token.node
+      local first = token.source_start
+      positions.locate(node, first, token.source_end, locate)
+      if node.type == "link" and node.kind ~= "inline" and node.content[1] then
+         local label = node.content[1]
+         positions.locate(label, first + 1, first + #label.content, locate)
+      elseif node.type == "other" then
+
+         for _, child in ipairs(node.content) do
+            local length = #(nodes.content(child))
+            positions.locate(child, first, first + length - 1, locate)
+            first = first + length
+         end
+      end
+   end
+   return positions.remap(text, tokens.pattern, widths, locate)
+end
+
+
+
+function inline_tokens.expand(list, replacements, math_pass)
+   local result = {}
+   for _, node in ipairs(list) do
+      local content = nodes.content(node)
+      if type(content) == "string" and (math_pass or node.type == "text") then
+         local text = content
+         local first = 1
+         local function append(last)
+            if last < first then return end
+            if first == 1 and last == #text then
+               result[#result + 1] = node
+               return
+            end
+            local part = {}
+            for key, value in pairs(node) do part[key] = value end
+            part.content = text:sub(first, last)
+            positions.slice(node, part, first, last)
+            result[#result + 1] = part
+         end
+         for at, token, after in text:gmatch("()(" .. tokens.pattern .. ")()") do
+            local replacement = replacements[token]
+            if replacement then
+               append((at) - 1)
+               first = after
+               if math_pass then positions.slice(node, replacement, at, first - 1) end
+               result[#result + 1] = replacement
+            end
+         end
+         append(#text)
+      else
+         local inner = nodes.inline_content(node)
+         if inner then nodes.refill(inner, inline_tokens.expand(inner, replacements, math_pass)) end
+         result[#result + 1] = node
+      end
+   end
+   return result
+end
+
+return inline_tokens
+]], "@src/kladde/inline_tokens.tl"))(...)
+end
+
 package.preload["kladde.layout"] = function(...)
 	return assert(load([[
 
@@ -1834,7 +2063,8 @@ return layout
 end
 
 package.preload["kladde.lecture"] = function(...)
-	return assert(load([=[
+	return assert(load([[
+local positions = require("kladde.positions")
 local nodes = require("kladde.nodes")
 local comments = require("kladde.comments")
 
@@ -1904,8 +2134,13 @@ function lecture.structure(ast, config)
    local has_content, pending_pause = false, false
 
    local footer = nil
-
-   local title_line = nil
+   local frame_range
+   local function include(node)
+      local range = positions.ranges[node]
+      if range then
+         frame_range = { start = frame_range and frame_range.start or range.start, finish = range.finish }
+      end
+   end
    local notes = {}
    local section_only = false
    local handout = config.profile == "handout"
@@ -1918,10 +2153,11 @@ function lecture.structure(ast, config)
       elseif title or has_content then
          local frame = { type = "slide_frame", content = body, title = title, attr = frame_attr,
 subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, }
-         nodes.source_lines[frame] = title_line or (body[1] and nodes.source_lines[body[1]])
+         positions.set(frame, frame_range)
          output[#output + 1] = frame
       end
-      body, title, frame_attr, footer, notes, title_line = {}, nil, nil, nil, {}, nil
+      frame_range = nil
+      body, title, frame_attr, footer, notes = {}, nil, nil, nil, {}
       subtitle, subtitle_id = nil, nil
       has_content, pending_pause, section_only = false, false, false
    end
@@ -1941,12 +2177,15 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       if section_only and node.type ~= "slide_footer" and node.type ~= "slide_note" and
          not is_whitespace(node) then          finish() end
       if node.type == "slide_footer" then
+         include(node)
          footer = footer or node.title
       elseif node.type == "slide_note" then
+         include(node)
          notes[#notes + 1] = node.content
       elseif node.type == "header" and not node.indented and node.level <= config.slide_level then
          finish()
-         title, title_line = node.content, nodes.source_lines[node]
+         include(node)
+         title = node.content
          if handout then output[#output + 1] = node end
          section_only = node.level < config.slide_level and not (h1 and config.h1 == "frame")
          frame_attr = node.attr
@@ -1954,6 +2193,7 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
       elseif config.subtitles and not handout and node.type == "header" and not node.indented and node.level == config.slide_level + 1 and
          title and not section_only and not subtitle and not has_content then
 
+         include(node)
          subtitle, subtitle_id = node.content, node.attr and node.attr.id
       elseif node.type == "slide_break" then
          finish()
@@ -1979,9 +2219,10 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
          local block = node
          if node.type == "header" then
             local subheading = { type = "slide_subheading", id = node.attr and node.attr.id, content = node.content }
-            nodes.source_lines[subheading] = nodes.source_lines[node]
+            positions.set(subheading, positions.ranges[node])
             block = subheading
          end
+         include(node)
          body[#body + 1] = block
       end
       ::continue::
@@ -1992,11 +2233,12 @@ subtitle = subtitle, subtitle_id = subtitle_id, footer = footer, notes = notes, 
 end
 
 return lecture
-]=], "@src/kladde/lecture.tl"))(...)
+]], "@src/kladde/lecture.tl"))(...)
 end
 
 package.preload["kladde.links"] = function(...)
 	return assert(load([[
+local inline_tokens = require("kladde.inline_tokens")
 
 local autolinks = require("kladde.autolinks")
 local delimiters = require("kladde.delimiters")
@@ -2004,12 +2246,6 @@ local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
 local attributes = require("kladde.attributes")
-
-
-
-
-
-
 
 
 
@@ -2380,46 +2616,10 @@ message = problem, }
    return table.concat(output), tokens, warnings
 end
 
-
-
-function links.source_position(protected, tokens, position)
-   local offset, cursor = 0, 1
-   for _, token in ipairs(tokens) do
-      local first, last = protected:find(token.token, cursor, true)
-      if not first or first > position then break end
-      if position <= last then return token.source_start end
-      offset = token.source_end - last
-      cursor = last + 1
-   end
-   return position + offset
-end
-
-
-
 function links.expand(ast, tokens)
-   local result = {}
-   for _, node in ipairs(ast) do
-      if node.type == "text" then
-         local content = node.content
-         local position = 1
-         while position <= #content do
-            local first, last
-            local replacement
-            for _, token in ipairs(tokens) do
-               local start, finish = content:find(token.token, position, true)
-               if start and (not first or start < first) then first, last, replacement = start, finish, token.node end
-            end
-            if not first then result[#result + 1] = nodes.text(content:sub(position)); break end
-            if first > position then result[#result + 1] = nodes.text(content:sub(position, first - 1)) end
-            result[#result + 1], position = replacement, last + 1
-         end
-      else
-         local inner = nodes.inline_content(node)
-         if inner then nodes.refill(inner, links.expand(inner, tokens)) end
-         result[#result + 1] = node
-      end
-   end
-   return result
+   local replacements = {}
+   for _, token in ipairs(tokens) do replacements[token.token] = token.node end
+   return inline_tokens.expand(ast, replacements)
 end
 
 
@@ -2474,13 +2674,13 @@ package.preload["kladde.lint"] = function(...)
 
 
 
-local parse = require("kladde.parse")
-local write = require("kladde.write")
-local lecture = require("kladde.lecture")
+local positions = require("kladde.positions")
 local core = require("kladde.core")
 local diagnostics = require("kladde.diagnostics")
 local front_matter = require("kladde.front_matter")
 local settings = require("kladde.settings")
+
+
 
 
 
@@ -2543,45 +2743,22 @@ category = category, message = message, }
 end
 
 
-local function locate(source, text, nth)
-   local position = 0
-   for _ = 1, nth do
-      position = source:find(text, position + 1, true)
-      if not position then return nil end
-   end
-   local prefix = source:sub(1, position - 1)
-   local _, newlines = prefix:gsub("\n", "")
-   return newlines + 1, position - ((prefix:match(".*()\n")) or 0)
-end
-
-
-local function position_of(source, warning)
-   if warning.line then return warning.line, warning.column or 1 end
-   if warning.category == "footnote" and warning.identifier and warning.identifier ~= "inline" then
-      local reference = "[^" .. warning.identifier .. "]"
-      if warning.kind == "duplicate" then
-         local line = locate(source, "\n" .. reference .. ":", 2)
-         if line then return line + 1, 1 end
-      end
-      local line, column = locate(source, reference, 1)
-      if line then return line, column end
-   elseif warning.category == "link" and warning.message then
-      local label = warning.message:match("%[(.-)%]")
-      local line = label and locate(source, "[" .. label .. "]:", 1)
-      if line then return line, 1 end
-   end
-   return 1, 1
-end
-
-
 
 function lint.check(source, source_id, defaults)
    source_id = source_id or "Markdown"
-   local own, _, _, _, key_lines = front_matter.split((source:gsub("\r\n", "\n")))
+   local normalized = source:gsub("\r\n", "\n")
+   local own, _, _, _, key_lines = front_matter.split(normalized)
+   local lines = {}
+   for text in (normalized .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = text end
    local metadata = {}
    local result = {}
    local seen = {}
    local function add(diagnostic)
+
+      if not diagnostic.end_line then
+         diagnostic.end_line = diagnostic.line
+         diagnostic.end_column = math.max(diagnostic.column, #(lines[diagnostic.line] or ""))
+      end
       local key = table.concat({ tostring(diagnostic.line), tostring(diagnostic.column),
 diagnostic.severity, diagnostic.category, diagnostic.message, }, "\0")
       if seen[key] then return end
@@ -2609,25 +2786,34 @@ diagnostic.severity, diagnostic.category, diagnostic.message, }, "\0")
          add({ line = 1, column = 1, severity = "error", category = "front-matter", message = config_error })
          config = core.resolve_config({ audience = overrides.audience, collect_errors = true })
       end
-      local ok, document = pcall(parse, source, config, source_id)
+      local ok, document = pcall(core.parse, source, config, source_id)
       if not ok then
          add(from_error(tostring(document), source_id))
       else
          local failed = false
          for _, warning in ipairs(document.warnings or {}) do
-            local line, column = position_of(source, warning)
+            local range = positions.ranges[warning]
+            local line = range and range.start.line or warning.line or 1
+            local column = range and range.start.column or warning.column or 1
+            local ending, final
+            if range then
+               ending, final = range.finish.line, range.finish.column
+            elseif warning.delimiter then
+               ending, final = line, column + #warning.delimiter - 1
+            elseif warning.environment then
+               local command = warning.kind == "unexpected-end" and "end" or "begin"
+               local _, last = (lines[line] or ""):find("\\" .. command .. "%s*{[^}]+}", column)
+               if last then ending, final = line, last end
+            end
             failed = failed or warning.kind == "error"
-            add({ line = line, column = column,
+            add({ line = line, column = column, end_line = ending, end_column = final,
 severity = warning.kind == "error" and "error" or "warning",
 category = warning.category, message = diagnostics.describe(warning), })
          end
 
 
          if not failed then
-            local written, failure = pcall(function()
-               if config.profile then document = lecture.structure(document, config) end
-               return (write(document, config))
-            end)
+            local written, failure = pcall(core.write, document, config)
             if not written then add(from_error(tostring(failure), source_id)) end
          end
       end
@@ -2655,11 +2841,11 @@ end
 
 package.preload["kladde.math"] = function(...)
 	return assert(load([[
+local inline_tokens = require("kladde.inline_tokens")
 local delimiters = require("kladde.delimiters")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
 local placeholders = require("kladde.tokens")
-
 
 
 
@@ -2698,10 +2884,6 @@ local math_parser = {}
 
 
 
-
-
-
-local TOKEN_END = string.char(31)
 
 local function add_token(tokens, node)
    tokens.nodes[#tokens.nodes + 1] = node
@@ -2799,54 +2981,12 @@ function math_parser.protect_inlines(input, options)
    return table.concat(output), tokens, warnings
 end
 
-local function copy_with_content(node, content)
-
-   local copy = {}
-   for key, value in pairs(node) do
-      copy[key] = value
-   end
-   copy.content = content
-   return copy
-end
-
-
-
-local function expand_node(node, tokens)
-   local content = nodes.content(node)
-   if type(content) == "string" then
-      local result = {}
-      local position = 1
-      local pattern = tokens.prefix:gsub("%p", "%%%0") .. "(%d+)" .. TOKEN_END
-      while true do
-         local first, last, number = content:find(pattern, position)
-         if not first then
-            if position <= #content then
-               result[#result + 1] = copy_with_content(node, content:sub(position))
-            end
-            break
-         end
-         if first > position then
-            result[#result + 1] = copy_with_content(node, content:sub(position, first - 1))
-         end
-         result[#result + 1] = tokens.nodes[tonumber(number)]
-         position = last + 1
-      end
-      return result
-   end
-   local inner = nodes.inline_content(node)
-   if inner then nodes.refill(inner, math_parser.expand_tokens(inner, tokens)) end
-   return { node }
-end
-
 function math_parser.expand_tokens(ast, tokens)
-   local expanded = {}
-   for _, node in ipairs(ast) do
-      local replacement = expand_node(node, tokens)
-      for _, value in ipairs(replacement) do
-         expanded[#expanded + 1] = value
-      end
+   local replacements = {}
+   for index, node in ipairs(tokens.nodes) do
+      replacements[placeholders.make(tokens.prefix, index)] = node
    end
-   return expanded
+   return inline_tokens.expand(ast, replacements, true)
 end
 
 return math_parser
@@ -2857,6 +2997,50 @@ package.preload["kladde.nodes"] = function(...)
 	return assert(load([[
 
 local attributes = require("kladde.attributes")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -3245,6 +3429,11 @@ local nodes = {}
 
 
 
+
+
+
+
+
 function nodes.content(node)
    if node.type == "footnote" and node.blocks then
       return node.blocks
@@ -3262,8 +3451,7 @@ local NO_CHILDREN = {}
 
 
 function nodes.children(node)
-   if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or node.type == "link" or node.type == "other" or
-      node.type == "span" or node.type == "paragraph" or node.type == "header" or node.type == "slide_subheading" then
+   if node.type == "bold" or node.type == "italic" or node.type == "strikethrough" or node.type == "link" or node.type == "other" or node.type == "span" or node.type == "paragraph" or node.type == "header" or node.type == "slide_subheading" then
       return { node.content }
    elseif node.type == "blockquote" or node.type == "list_item" or node.type == "slide_note" then
       return { node.content }
@@ -3300,11 +3488,13 @@ end
 
 
 
-function nodes.walk(list, visit)
+
+function nodes.walk(list, visit, leave)
    for _, node in ipairs(list) do
       if visit(node) ~= false then
-         for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit) end
+         for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit, leave) end
       end
+      if leave then leave(node) end
    end
 end
 
@@ -3378,8 +3568,8 @@ function nodes.latex(content)
    return { type = "latex", content = content }
 end
 
-function nodes.raw_list(kind, start)
-   return { type = "list", kind = kind, start = start, content = {} }
+function nodes.raw_list(kind, start, delimiter)
+   return { type = "list", kind = kind, start = start, delimiter = delimiter, loose = false, content = {} }
 end
 
 function nodes.raw_list_item(content)
@@ -3397,8 +3587,6 @@ end
 function nodes.table(headers, alignments, rows)
    return { type = "table", headers = headers, alignments = alignments, rows = rows }
 end
-
-nodes.source_lines = setmetatable({}, { __mode = "k" })
 
 function nodes.raw_paragraph(content)
    return { type = "paragraph", content = content }
@@ -3474,6 +3662,7 @@ end
 
 package.preload["kladde.outline"] = function(...)
 	return assert(load([[
+local positions = require("kladde.positions")
 
 
 
@@ -3483,6 +3672,8 @@ local parse_blocks = require("kladde.parse_blocks")
 local comments = require("kladde.comments")
 local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
+
+
 
 
 
@@ -3523,6 +3714,15 @@ function outline.read(source)
    end)
    local lines = comments.line_numbers(text, protected, tokens)
    local entries = {}
+   local original = positions.source(body, tokens)
+   local function add(block, entry)
+      local range = positions.block_range(block, original)
+      entry.line, entry.column = range.start.line, range.start.column
+      if entry.type ~= "div" then
+         entry.end_line, entry.end_column = range.finish.line, range.finish.column
+      end
+      entries[#entries + 1] = entry
+   end
 
 
 
@@ -3533,20 +3733,21 @@ function outline.read(source)
       for _, block in ipairs(blocks or {}) do
          if block.type == "header" then
             local title = comments.restore(block.content, tokens):gsub("%s+", " ")
-            entries[#entries + 1] = { type = "heading", line = nodes.source_lines[block], level = block.level,
-text = title:match("^%s*(.-)%s*$"), }
+            add(block, { type = "heading", level = block.level,
+text = title:match("^%s*(.-)%s*$"), })
          elseif block.type == "div_fence" then
             if block.attributes ~= "" then
-               local entry = { type = "div", line = block.line, level = depth + #open + 1,
+               local entry = { type = "div", level = depth + #open + 1,
 text = div_label(block.attributes), }
-               entries[#entries + 1] = entry
+               add(block, entry)
                open[#open + 1] = entry
             elseif #open > 0 then
-               open[#open].end_line = block.line
+               local range = positions.block_range(block, original)
+               open[#open].end_line, open[#open].end_column = range.finish.line, range.finish.column
                open[#open] = nil
             end
          elseif block.type == "slide_break" then
-            entries[#entries + 1] = { type = "slide_break", line = nodes.source_lines[block] }
+            add(block, { type = "slide_break" })
          elseif block.type == "list" then
             for _, item in ipairs(block.content) do walk(item.blocks, depth + #open) end
          elseif block.type == "blockquote" then
@@ -3587,6 +3788,7 @@ end
 
 package.preload["kladde.parse"] = function(...)
 	return assert(load([[
+local positions = require("kladde.positions")
 local parse_blocks = require("kladde.parse_blocks")
 local parse_inlines = require("kladde.parse_inlines")
 local diagnostics = require("kladde.diagnostics")
@@ -3595,7 +3797,9 @@ local divs = require("kladde.divs")
 local front_matter = require("kladde.front_matter")
 local nodes = require("kladde.nodes")
 
+
 local md5 = require("md5")
+
 
 
 
@@ -3656,29 +3860,10 @@ local add_inline_nodes
 
 
 add_inline_nodes = function(ast, warnings, context, disabled)
-   local function expand_comments(text)
-      return (text:gsub("KLADDECOMMENTX*%d+END", context.comment_source))
-   end
    local function parse_content(content, line, allow_display, disable_footnotes, start_column)
-
-
-      local leading = content:match("^%s*")
-
-      local _, leading_lines = expand_comments(leading):gsub("\n", "")
+      local locate = positions.locator(content, line, context.source, start_column)
       local parsed, content_warnings = parse_inlines(content, {
-         locate = function(position)
-            if not line then return nil, nil end
-            local prefix = expand_comments(content:sub(1, position - 1))
-            local _, preceding_lines = prefix:gsub("\n", "")
-            local target_line = line + preceding_lines - leading_lines
-            local prefix_on_line = prefix:match("[^\n]*$")
-            local rest = expand_comments(content:sub(position)):match("^[^\n]*")
-
-
-            local source_line = context.source_lines[target_line] or ""
-            local start = source_line:find(prefix_on_line .. rest, start_column or 1, true) or 1
-            return target_line, start + #prefix_on_line
-         end,
+         locate = locate,
          allow_display = allow_display,
          resolve_footnote = context.resolve,
          resolve_reference = context.resolve_reference,
@@ -3687,7 +3872,7 @@ add_inline_nodes = function(ast, warnings, context, disabled)
       for _, warning in ipairs(content_warnings) do
          append_warning(warnings, warning)
       end
-      return parsed
+      return parsed, locate
    end
 
    local result = {}
@@ -3709,7 +3894,7 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          local function check_width(cells)
             if #cells ~= expected then
                warnings[#warnings + 1] = {
-                  category = "table", kind = "column-count", line = nodes.source_lines[cells], column = 1,
+                  category = "table", kind = "column-count", line = positions.line(cells), column = 1,
                   message = ("Expected %d table cells, found %d"):format(expected, #cells),
                }
             end
@@ -3719,23 +3904,16 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          end
          local function parse_row(row)
             check_width(row)
-            local line = nodes.source_lines[row]
+            local line = positions.line(row)
             local cells = {}
             local column = 1
             for index, cell in ipairs(row) do
 
-
-               local expanded = expand_comments(cell)
-               local source_line = line and context.source_lines[line] or ""
-               local start, finish = source_line:find(expanded:match("^[^\n]*"), column, true)
-               cells[index] = parse_content(cell, line, false, nil, start)
-               local _, breaks = expanded:gsub("\n", "")
-               if breaks > 0 and line then
-                  line = line + breaks
-                  local _, last_end = (context.source_lines[line] or ""):find(expanded:match("[^\n]*$"), 1, true)
-                  column = (last_end or 0) + 1
-               elseif finish then
-                  column = finish + 1
+               local locate
+               cells[index], locate = parse_content(cell, line, false, nil, column)
+               if locate and #cell > 0 then
+                  line, column = locate(#cell)
+                  column = column + 1
                end
             end
             return cells
@@ -3747,26 +3925,29 @@ add_inline_nodes = function(ast, warnings, context, disabled)
          block = parsed
       elseif element.type == "header" then
          local parsed = { type = "header", level = element.level, indented = element.indented, attr = element.attr,
-content = parse_content(element.content, nodes.source_lines[element], nil, true), }
+content = parse_content(element.content, positions.line(element), nil, true), }
          block = parsed
       elseif element.type == "list" then
          local items = {}
          for index, item in ipairs(element.content) do
             items[index] = { type = "list_item", content = add_inline_nodes(item.blocks, warnings, context, disabled) }
+            positions.resolve_block(items[index], item, context.source)
          end
-         local parsed = { type = "list", kind = element.kind, start = element.start, content = items }
+         local parsed = { type = "list", kind = element.kind, start = element.start, loose = element.loose, content = items }
          block = parsed
       elseif element.type == "paragraph" then
-         block = nodes.paragraph(parse_content(element.content, nodes.source_lines[element]))
+         block = nodes.paragraph((parse_content(element.content, positions.line(element))))
       elseif element.type == "slide_note" then
 
          element.content = add_inline_nodes(element.blocks, warnings, context, true)
          element.blocks = nil
          block = element
       elseif element.type == "environment_begin" then
-         if element.title then element.heading = parse_content(element.title, nodes.source_lines[element], false, true) end
+         if element.title then element.heading = parse_content(element.title, positions.line(element), false, true) end
          block = element
-      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" then
+      elseif element.type == "blank" or element.type == "horizontal_rule" or element.type == "latex" or element.type == "code" or element.type == "display_math" or element.type == "image" or element.type == "slide_break" or element.type == "slide_pause" or element.type == "slide_footer" or element.type == "environment_end" or element.type == "columns_begin" or element.type == "columns_end" or element.type == "column_begin" or element.type == "column_end" or element.type == "figure_begin" or element.type == "caption" or element.type == "figure_end" then
+
+
 
 
          block = element
@@ -3774,7 +3955,10 @@ content = parse_content(element.content, nodes.source_lines[element], nil, true)
 
          error("unexpected " .. element.type .. " block")
       end
-      nodes.source_lines[block] = nodes.source_lines[element]
+      positions.resolve_block(block, element, context.source)
+      if element.type == "code" and block.type == "paragraph" then
+         positions.set(block.content[2], positions.ranges[block])
+      end
       result[#result + 1] = block
    end
    return result
@@ -3788,7 +3972,7 @@ local function collect_definitions(ast, context, warnings, disabled)
       if element.type == "link_definition" then
 
          if not context.references[element.label] then
-            local entry = { label = element.label,
+            local entry = { label = element.label, definition = element,
 target = { destination = element.destination, title = element.title }, }
             context.references[element.label] = entry
             context.reference_order[#context.reference_order + 1] = entry
@@ -3796,13 +3980,16 @@ target = { destination = element.destination, title = element.title }, }
       elseif element.type == "footnote_definition" and not disabled then
          if context.definitions[element.identifier] then
             local duplicate = { category = "footnote", kind = "duplicate", identifier = element.identifier }
-            append_warning(warnings, duplicate)
+            positions.ranges[duplicate] = positions.block_range(element, context.source)
+            warnings[#warnings + 1] = duplicate
          else
             context.definitions[element.identifier] = element
          end
       else
          if element.type == "footnote_definition" then
-            element = nodes.raw_paragraph("[^" .. element.identifier .. "]: " .. element.content)
+            local paragraph = nodes.raw_paragraph("[^" .. element.identifier .. "]: " .. element.content)
+            positions.blocks[paragraph] = positions.blocks[element]
+            element = paragraph
          elseif element.type == "blockquote" then
 
             element.blocks = collect_definitions(element.blocks or parse_blocks.parse(normalize_input(element.content), false, true),
@@ -3854,15 +4041,8 @@ local function parse(str, config, source_id)
    end
    local context = {
       definitions = {}, seen = {}, count = 0, references = {}, reference_order = {},
-      source_lines = {}, comment_source = {},
+      source = positions.source(body, comment_tokens),
    }
-   for text in (body .. "\n"):gmatch("([^\n]*)\n") do
-      context.source_lines[#context.source_lines + 1] = text
-   end
-   for _, token in ipairs(comment_tokens) do
-
-      context.comment_source[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
-   end
    block_ast = collect_definitions(block_ast, context, warnings)
    context.resolve_reference = function(label)
       local entry = context.references[label]
@@ -3879,7 +4059,7 @@ local function parse(str, config, source_id)
       context.seen[identifier] = label
       local definition_source = normalize_input(definition.content)
       local line_map = {}
-      local line = nodes.source_lines[definition] + (definition.content_line_offset or 0) - 1
+      local line = positions.line(definition) + (definition.content_line_offset or 0) - 1
       for _ in (definition_source .. "\n"):gmatch("[^\n]*\n") do
          line_map[#line_map + 1] = line
          line = line + 1
@@ -3901,6 +4081,7 @@ local function parse(str, config, source_id)
       if not entry.used then
          local unused = { category = "link", kind = "unused",
 message = "unused link definition [" .. entry.label .. "]; omitted", }
+         positions.ranges[unused] = positions.block_range(entry.definition, context.source)
          warnings[#warnings + 1] = unused
       end
    end
@@ -3913,6 +4094,7 @@ end
 
 package.preload["kladde.parse_blocks"] = function(...)
 	return assert(load([=[
+local positions = require("kladde.positions")
 local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local links = require("kladde.links")
@@ -3936,8 +4118,8 @@ local line_end = #newline + -P(1)
 
 local Cp, Cmt = lpeg.Cp, lpeg.Cmt
 local colons = P(":") ^ 3
-local name = (R("az", "AZ", "09") + S("_-")) ^ 1
-local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + name)
+local div_name = (R("az", "AZ", "09") + S("_-")) ^ 1
+local attributes = C(P("{") * (P(1) - S("}\n")) ^ 1 * P("}") + div_name)
 
 
 local fence_body = horizontal_space * Cp() * C(colons) * horizontal_space *
@@ -4074,15 +4256,8 @@ space ^ 0 *
 
 
 
-
-
-
-
-
-
-
-local function indentation(line)
-   local columns, index = 0, 1
+local function indentation(line, initial)
+   local columns, index = initial or 0, 1
    while true do
       local character = line:sub(index, index)
       if character == " " then
@@ -4094,7 +4269,7 @@ local function indentation(line)
       end
       index = index + 1
    end
-   return columns, line:sub(index)
+   return columns - (initial or 0), line:sub(index)
 end
 
 
@@ -4114,12 +4289,12 @@ end
 
 
 
-local MAX_COUNTER = 2147483647
 
 
 
 local function list_marker(line)
    local indent, rest = indentation(line)
+   if indent > 3 then return nil end
    local kind, marker, tail
    local start = 1
    local bullet, after_bullet = rest:match("^([-*+])(.*)$")
@@ -4128,10 +4303,9 @@ local function list_marker(line)
    else
       local digits, delimiter, after_digits = rest:match("^(%d+)([.)])(.*)$")
       if digits then
-
-         local number = tonumber(digits)
+         if #digits > 9 then return nil end
          kind, marker, tail = "decimal", digits .. delimiter, after_digits
-         start = (number <= MAX_COUNTER and number or 1)
+         start = tonumber(digits)
       else
          local letter, after_letter = rest:match("^(%l)%)(.*)$")
          if not letter then return nil end
@@ -4140,16 +4314,16 @@ local function list_marker(line)
       end
    end
    if tail ~= "" and not tail:match("^[ \t]") then return nil end
-   local spaces, content = indentation(tail)
    local width = indent + #marker
+   local spaces, content = indentation(tail, width)
    if content == "" then
-      return { kind = kind, start = start, indent = indent, column = width + 1, first = "" }
+      return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + 1, first = "" }
    elseif spaces >= 5 then
 
-      return { kind = kind, start = start, indent = indent, column = width + 1,
+      return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + 1,
 first = (" "):rep(spaces - 1) .. content, }
    end
-   return { kind = kind, start = start, indent = indent, column = width + spaces, first = content }
+   return { kind = kind, start = start, delimiter = marker:sub(-1), column = width + spaces, first = content }
 end
 
 local rule_line = horizontal_space * thematic_break * horizontal_space * -1
@@ -4180,6 +4354,7 @@ end
 
 
 local block_parser = {}
+
 
 
 
@@ -4260,24 +4435,21 @@ end
 
 
 local function scan_list(subject, line_start)
-   local position = line_start - 1
    local line, stop = line_from(subject, line_start)
    if is_rule(line) then return false end
    local marker = list_marker(line)
    if not marker then return false end
-   if marker.first == "" and position > 1 then
-
-      local previous = subject:sub(1, position - 1):match("([^\n]*)$")
-      if not blank(previous) then return false end
+   if context.interrupting and (marker.first == "" or (marker.kind == "decimal" and marker.start ~= 1)) then
+      return false
    end
-
-   local list = nodes.raw_list(marker.kind, marker.start)
+   local delimiter = marker.delimiter
+   local list = nodes.raw_list(marker.kind, marker.start, delimiter)
    local finish = stop
 
    local map, item_line, item_start = context.lines, context.first_line, line_start
    while marker do
       local lines = { marker.first }
-      local column, marker_indent = marker.column, marker.indent
+      local column = marker.column
       local pending = 0
       local lazy = {}
       local next_start = stop + 1
@@ -4288,11 +4460,7 @@ local function scan_list(subject, line_start)
 
             if #lines == 1 and lines[1] == "" then break end
             pending = pending + 1
-         elseif indent > marker_indent then
-
-
-
-            if indent < column and spans.line_fence(subject, next_start) then break end
+         elseif indent >= column then
             for _ = 1, pending do lines[#lines + 1] = "" end
             lines[#lines + 1] = strip_columns(text, column)
             pending = 0
@@ -4301,7 +4469,7 @@ local function scan_list(subject, line_start)
 
          elseif pending == 0 and not list_marker(text) and
             lazy_continuation(subject, next_start, lines, lazy) then
-            lines[#lines + 1] = rest
+            lines[#lines + 1] = indent > 3 and text or rest
             finish = text_stop
          else
             break
@@ -4310,7 +4478,20 @@ local function scan_list(subject, line_start)
       end
       local item = nodes.raw_list_item(table.concat(lines, "\n"))
       if not context.probing then
-         item.blocks = parse_content("\n" .. item.content, content_lines(map, item_line, #lines))
+         local item_lines = content_lines(map, item_line, #lines)
+         if item_lines then positions.block(item, item_lines[2], subject:sub(item_start, finish - 1):match("^%s*(.*)")) end
+         item.blocks = parse_content("\n" .. item.content, item_lines)
+
+
+         local seen = false
+         for _, block in ipairs(item.blocks) do
+            local source = positions.blocks[block]
+            if source then
+               local previous = source.line - (item_lines and item_lines[2] or 1)
+               if seen and lines[previous] == "" then list.loose = true end
+               seen = true
+            end
+         end
       end
       list.content[#list.content + 1] = item
 
@@ -4320,7 +4501,8 @@ local function scan_list(subject, line_start)
          local text, text_stop = line_from(subject, next_start)
          if not blank(text) then
             local sibling = not is_rule(text) and list_marker(text)
-            if sibling and sibling.kind == list.kind then
+            if sibling and sibling.kind == list.kind and sibling.delimiter == delimiter then
+               if pending > 0 or next_start > finish + 1 then list.loose = true end
                marker, stop, finish = sibling, text_stop, text_stop
                item_line = item_line and item_line + count_lines(subject:sub(item_start, next_start - 1))
                item_start = next_start
@@ -4384,7 +4566,8 @@ local function scan_quote(subject, line_start)
          lines[#lines + 1] = text:sub(content_start)
          keep_open(lazy, lines[#lines])
       elseif #lines > 0 and lazy_continuation(subject, next_start, lines, lazy) then
-         lines[#lines + 1] = (text:gsub("^[ \t]+", ""))
+         local indent, rest = indentation(text)
+         lines[#lines + 1] = indent > 3 and text or rest
       else
          break
       end
@@ -4656,6 +4839,7 @@ end
 local function read_blocks(rules, subject, lines)
    local blocks = {}
    local paragraph_start, paragraph_line
+   local open_paragraph = false
    local position = 1
    local line = 1
 
@@ -4686,7 +4870,17 @@ local function read_blocks(rules, subject, lines)
 
             visible_line = visible_line + count_lines(text:sub(line_cursor, visible - 1))
             line_cursor = visible
-            nodes.source_lines[block] = source_line(visible_line)
+            local first_visible = source_line(visible_line)
+            if block.type == "paragraph" then
+               positions.block(block, first_visible, block.content:match("^%s*(.*)"))
+            elseif block.type == "header" then
+               local ending = visible
+               for _ = 1, count_lines(block.content) + 2 do
+                  ending = (text:find("\n", ending, true) or #text + 1) + 1
+               end
+               positions.block(block, first_visible, text:sub(visible, ending - 2))
+               cursor = ending - 1
+            end
          end
       end
    end
@@ -4695,30 +4889,34 @@ local function read_blocks(rules, subject, lines)
       if subject:byte(position) == 10 then
          local saved_lines, saved_first = context.lines, context.first_line
          context.lines, context.first_line = lines, line + 1
+         local saved = context.interrupting
+         context.interrupting = open_paragraph
          node, finish = block_at(rules, subject, position)
+         context.interrupting = saved
          context.lines, context.first_line = saved_lines, saved_first
       end
       if node then
+         open_paragraph = false
          if paragraph_start then
             add_located_text(subject:sub(paragraph_start, position - 1), paragraph_line)
             paragraph_start = nil
          end
+         positions.block(node, source_line(line + 1), subject:sub(position + 1, finish - 1):match("^%s*(.*)"))
          if node.type == "div_fence" then
             node.line = lines and lines[line + 1] or line
             node.column = node.position - position
-         else
-            nodes.source_lines[node] = source_line(line + 1)
          end
          if node.type == "table" then
-            nodes.source_lines[node.headers] = source_line(line + 1)
+            positions.block(node.headers, source_line(line + 1), "")
             for index, row in ipairs(node.rows) do
-               nodes.source_lines[row] = source_line(line + 2 + index)
+               positions.block(row, source_line(line + 2 + index), "")
             end
          end
          blocks[#blocks + 1] = node
       else
          if not paragraph_start then paragraph_start, paragraph_line = position, line end
          finish = subject:find("\n", position + 1, true) or #subject + 1
+         open_paragraph = not blank(subject:sub(position, finish - 1))
       end
       line = line + count_lines(subject:sub(position, finish - 1))
       position = finish
@@ -4772,7 +4970,10 @@ end
 starts_block = function(subject, newline_position)
    local probing = context.probing
    context.probing = true
+   local saved = context.interrupting
+   context.interrupting = true
    local found = block_at(CLASSIC_RULES, subject, newline_position) ~= nil
+   context.interrupting = saved
    context.probing = probing
    return found
 end
@@ -4799,7 +5000,10 @@ return block_parser
 end
 
 package.preload["kladde.parse_inlines"] = function(...)
-	return assert(load([[
+	return assert(load([=[
+local inline_tokens = require("kladde.inline_tokens")
+local emphasis = require("kladde.emphasis")
+local positions = require("kladde.positions")
 local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local math_parser = require("kladde.math")
@@ -4934,64 +5138,8 @@ end
 
 
 
-
-
-
-local word = "[%w\128-\255]"
-
-local function opener(delimiter, intraword)
-   return Cmt(P(delimiter), function(subject, position)
-      local following = subject:sub(position, position)
-      if following == "" or following:match("%s") then return false end
-      return intraword or not subject:sub(position - #delimiter - 1, position - #delimiter - 1):match(word)
-   end)
-end
-
-local function closer(delimiter, intraword)
-   return Cmt(P(delimiter), function(subject, position)
-      local preceding = subject:sub(position - #delimiter - 1, position - #delimiter - 1)
-      if preceding == "" or preceding:match("%s") then return false end
-      return intraword or not subject:sub(position, position):match(word)
-   end)
-end
-
-grammar.italic_star = opener("*", true) *
-Ct((V("final_elements") + V("bold") + V("text")) ^ 1) *
-closer("*", true) /
-function(t)
-   return nodes.italic(t)
-end
-
-grammar.italic_underline = opener("_", false) *
-Ct((V("final_elements") + V("bold") + V("strikethrough") + V("text")) ^ 1) *
-closer("_", false) /
-function(t)
-   return nodes.italic(t)
-end
-
-grammar.italic = V("italic_star") + V("italic_underline")
-
-grammar.bold_star = opener("**", true) *
-Ct((V("final_elements") + V("italic") + V("strikethrough") + V("text")) ^ 1) *
-closer("**", true) /
-function(t)
-   return nodes.bold(t)
-end
-
-grammar.bold_underline = opener("__", false) *
-Ct((V("final_elements") + V("italic") + V("text")) ^ 1) *
-closer("__", false) /
-function(t)
-   return nodes.bold(t)
-end
-
-grammar.bold = V("bold_star") + V("bold_underline")
-
-grammar.strikethrough = P("~~") *
-Ct((V("final_elements") + V("italic") + V("bold") + V("text")) ^ 1) *
-P("~~") /
-function(t)
-   return nodes.strikethrough(t)
+grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~~")) / function(t)
+   return nodes.text(t)
 end
 
 
@@ -5007,12 +5155,20 @@ end
 
 
 grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd")
-grammar.elements = V("final_elements") + V("italic") + V("bold") + V("strikethrough")
+grammar.elements = V("final_elements") + V("run")
 
 
 
 grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~")) / function(t)
    return nodes.text(t)
+end
+
+
+for _, rule in ipairs({ "elements", "text", "stray" }) do
+   grammar[rule] = Cp() * grammar[rule] * Cp() / function(first, node, after)
+      positions.offsets[node] = { first = first, last = after - 1 }
+      return node
+   end
 end
 
 grammar[1] = Ct((V("elements") + V("text") + V("stray")) ^ 0)
@@ -5024,7 +5180,14 @@ local function merge_text(list)
    for _, node in ipairs(list) do
       local previous = merged[#merged]
       if node.type == "text" and previous and previous.type == "text" then
-         merged[#merged] = nodes.text(previous.content .. node.content)
+         local combined = nodes.text(previous.content .. node.content)
+         local left, right = positions.ranges[previous], positions.ranges[node]
+         if left and right then
+            positions.set(combined, { start = left.start, finish = right.finish })
+         else
+            positions.set(combined, left or right)
+         end
+         merged[#merged] = combined
       else
          merged[#merged + 1] = node
       end
@@ -5045,10 +5208,7 @@ local function parse_inlines(str, options)
       return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference,
 locate = offset_locator(position, options.locate), })
    end, options.disable_footnotes)
-   local function locate_after_footnotes(position)
-      if not options.locate then return nil, nil end
-      return options.locate(links.source_position(footnote_protected, footnote_tokens, position))
-   end
+   local locate_after_footnotes = inline_tokens.locator(footnote_protected, footnote_tokens, options.locate)
    local link_protected, link_tokens, link_warnings = links.protect(footnote_protected,
    function(label, position)
       return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true,
@@ -5056,33 +5216,333 @@ disable_footnotes = true, locate = offset_locator(position, locate_after_footnot
    end, { disable_links = options.disable_links, link_label = options.link_label,
    resolve_reference = options.resolve_reference,
    line_at = function(position)
-      local line = locate_after_footnotes(position)
+      local line = locate_after_footnotes and locate_after_footnotes(position)
       return line
    end, })
+   local locate_after_links = inline_tokens.locator(link_protected, link_tokens, locate_after_footnotes)
    local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
    local warnings = {}
    for _, warning in ipairs(math_warnings) do
-      warning.line, warning.column = locate_after_footnotes(
-      links.source_position(link_protected, link_tokens, warning.position))
+      if locate_after_links then warning.line, warning.column = locate_after_links(warning.position) end
       warnings[#warnings + 1] = warning
    end
    for _, warning in ipairs(link_warnings) do warnings[#warnings + 1] = warning end
    for _, warning in ipairs(footnote_warnings) do
       if not warning.line and warning.position and options.locate then
          warning.line, warning.column = options.locate(warning.position)
+         for _, token in ipairs(footnote_tokens) do
+            if token.source_start == warning.position then
+               positions.ranges[warning] = positions.ranges[token.node]
+               break
+            end
+         end
       end
       warnings[#warnings + 1] = warning
    end
    local parsed = inline_pattern:match(protected)
    if parsed == nil then
       parsed = { nodes.text(protected) }
+      positions.offsets[parsed[1]] = { first = 1, last = #protected }
    end
+   parsed = emphasis.resolve(protected, parsed)
    local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
+   if locate_after_links then
+      local widths = {}
+      for number, node in ipairs(tokens.nodes) do
+         local width = #(nodes.content(node))
+         if node.type == "display_math" then width = width + 4 end
+         widths[placeholders.make(tokens.prefix, number)] = width
+      end
+      local locate = positions.remap(protected, placeholders.pattern, widths, locate_after_links)
+
+      local first = protected:find("[^\n]") or 1
+      local last = #(protected:gsub("\n+$", ""))
+      nodes.walk(expanded, function(node)
+         local span = positions.offsets[node]
+         if not span then return false end
+         positions.offsets[node] = nil
+         local start = math.max(first, span.first)
+         local finish = math.min(last, span.last)
+         if start <= finish then positions.locate(node, start, finish, locate) end
+
+
+         if options.link_label and node.type == "text" and node.content:find(placeholders.pattern) then
+            span.locate = locate
+            positions.offsets[node] = span
+         end
+         return true
+      end)
+   end
    return merge_text(expanded), warnings
 end
 
 return parse_inlines
-]], "@src/kladde/parse_inlines.tl"))(...)
+]=], "@src/kladde/parse_inlines.tl"))(...)
+end
+
+package.preload["kladde.positions"] = function(...)
+	return assert(load([[
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local comment_pattern = "KLADDECOMMENTX*%d+END"
+
+local positions = {}
+
+
+
+
+
+
+
+
+positions.blocks = setmetatable({}, { __mode = "k" })
+positions.ranges = setmetatable({}, { __mode = "k" })
+positions.offsets = setmetatable({}, { __mode = "k" })
+
+
+local located = {
+   __index = function(node, key)
+      if key == "position" then return positions.ranges[node] end
+      return nil
+   end,
+}
+
+function positions.set(node, range)
+   if range then
+      positions.ranges[node] = range
+      setmetatable(node, located)
+   end
+end
+
+
+local function preceding(boundaries, index)
+   local low, high = 1, #boundaries
+   while low <= high do
+      local mid = (low + high) // 2
+      if boundaries[mid] <= index then low = mid + 1 else high = mid - 1 end
+   end
+   return high
+end
+
+
+
+function positions.remap(text, pattern, widths, locate)
+   if not next(widths) then return locate end
+   local ends, shifts = {}, {}
+   local shift = 0
+   for token, after in text:gmatch("(" .. pattern .. ")()") do
+      if widths[token] then
+         shift = shift + widths[token] - #token
+         ends[#ends + 1], shifts[#shifts + 1] = (after) - 1, shift
+      end
+   end
+   if #ends == 0 then return locate end
+   return function(index)
+      return locate(index + (shifts[preceding(ends, index)] or 0))
+   end
+end
+
+
+
+local function column_of(source, part, column)
+   if not column and #part > 0 and source:sub(-#part) == part then return #source - #part + 1 end
+   local start = source:find(part, column or 1, true)
+   if start then return start end
+   local indent = part:match("^[ \t]*")
+   local visible = source:find(part:sub(#indent + 1), column or 1, true)
+   return visible and visible - #indent or 1
+end
+
+
+
+function positions.locator(content, line, source, column)
+   if not line then return nil end
+   local expanded = content:gsub(comment_pattern, source.comments)
+   local starts, columns = {}, {}
+   local leading = expanded:match("^%s*")
+   local _, skips = leading:gsub("\n", "")
+   local first = line - skips
+   local cursor = 1
+   for part in (expanded .. "\n"):gmatch("([^\n]*)\n") do
+      local start = column_of(source.lines[first + #starts] or "", part, column)
+      starts[#starts + 1], columns[#columns + 1] = cursor, start
+      cursor = cursor + #part + 1
+      column = nil
+   end
+   local function locate(index)
+      local row = preceding(starts, index)
+      return first + row - 1, math.max(1, columns[row] + index - starts[row])
+   end
+   return positions.remap(content, comment_pattern, source.widths, locate)
+end
+
+function positions.locate(node, first, last, locate)
+   local line, column = locate(first)
+   local ending, final = locate(last)
+   if line and ending and line > 0 then
+      positions.set(node, { start = { line = line, column = column }, finish = { line = ending, column = final } })
+   end
+end
+
+
+function positions.slice(parent, child, first, last)
+   local span = positions.offsets[parent]
+   if span and span.locate then
+      positions.locate(child, span.first + first - 1, span.first + last - 1, span.locate)
+   elseif span then
+      positions.offsets[child] = { first = span.first + first - 1, last = span.first + last - 1 }
+   end
+end
+
+
+function positions.source(body, tokens)
+   local lines = {}
+   local originals = {}
+   local widths = {}
+   for text in (body .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = text end
+   for _, token in ipairs(tokens) do
+      originals[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
+      widths[token.token] = #originals[token.token]
+   end
+   return { lines = lines, comments = originals, widths = widths }
+end
+
+function positions.line(node)
+   local raw = positions.blocks[node]
+   return raw and raw.line
+end
+
+
+
+function positions.block(node, line, text)
+   if line then positions.blocks[node] = { line = line, text = text } end
+end
+
+function positions.block_range(raw, source)
+   local block = positions.blocks[raw]
+   if not block then return nil end
+   local text = block.text:gsub(comment_pattern, source.comments):gsub("%s+$", "")
+   local first = text:match("^[^\n]*")
+   local last = text:match("^.*\n(.*)$") or text
+   local _, breaks = text:gsub("\n", "")
+   local line = block.line
+   local ending = line + breaks
+   local start = column_of(source.lines[line] or "", first)
+
+
+   local finish = column_of(source.lines[ending] or "", last, breaks > 0 and 1 or nil) + #last - 1
+   return {
+      start = { line = line, column = start },
+      finish = { line = ending, column = finish },
+   }
+end
+
+function positions.resolve_block(node, raw, source)
+   positions.set(node, positions.block_range(raw, source))
+   positions.blocks[raw] = nil
+end
+
+return positions
+]], "@src/kladde/positions.tl"))(...)
+end
+
+package.preload["kladde.punctuation"] = function(...)
+	return assert(load([[
+
+local boundaries = {
+   33, 48, 58, 65, 91, 97, 123, 127, 161, 170, 171, 173,
+   174, 178, 180, 181, 182, 185, 187, 188, 191, 192, 215, 216,
+   247, 248, 706, 710, 722, 736, 741, 748, 749, 750, 751, 768,
+   885, 886, 894, 895, 900, 902, 903, 904, 1014, 1015, 1154, 1155,
+   1370, 1376, 1417, 1419, 1421, 1424, 1470, 1471, 1472, 1473, 1475, 1476,
+   1478, 1479, 1523, 1525, 1542, 1552, 1563, 1564, 1565, 1568, 1642, 1646,
+   1748, 1749, 1758, 1759, 1769, 1770, 1789, 1791, 1792, 1806, 2038, 2042,
+   2046, 2048, 2096, 2111, 2142, 2143, 2184, 2185, 2404, 2406, 2416, 2417,
+   2546, 2548, 2554, 2556, 2557, 2558, 2678, 2679, 2800, 2802, 2928, 2929,
+   3059, 3067, 3191, 3192, 3199, 3200, 3204, 3205, 3407, 3408, 3449, 3450,
+   3572, 3573, 3647, 3648, 3663, 3664, 3674, 3676, 3841, 3864, 3866, 3872,
+   3892, 3893, 3894, 3895, 3896, 3897, 3898, 3902, 3973, 3974, 4030, 4038,
+   4039, 4045, 4046, 4059, 4170, 4176, 4254, 4256, 4347, 4348, 4960, 4969,
+   5008, 5018, 5120, 5121, 5741, 5743, 5787, 5789, 5867, 5870, 5941, 5943,
+   6100, 6103, 6104, 6108, 6144, 6155, 6464, 6465, 6468, 6470, 6622, 6656,
+   6686, 6688, 6816, 6823, 6824, 6830, 6990, 6992, 7002, 7019, 7028, 7040,
+   7164, 7168, 7227, 7232, 7294, 7296, 7360, 7368, 7379, 7380, 8125, 8126,
+   8127, 8130, 8141, 8144, 8157, 8160, 8173, 8176, 8189, 8191, 8208, 8232,
+   8240, 8287, 8314, 8319, 8330, 8335, 8352, 8386, 8448, 8450, 8451, 8455,
+   8456, 8458, 8468, 8469, 8470, 8473, 8478, 8484, 8485, 8486, 8487, 8488,
+   8489, 8490, 8494, 8495, 8506, 8508, 8512, 8517, 8522, 8526, 8527, 8528,
+   8586, 8588, 8592, 9258, 9280, 9291, 9372, 9450, 9472, 10102, 10132, 11124,
+   11126, 11264, 11493, 11499, 11513, 11517, 11518, 11520, 11632, 11633, 11776, 11823,
+   11824, 11870, 11904, 11930, 11931, 12020, 12032, 12246, 12272, 12288, 12289, 12293,
+   12296, 12321, 12336, 12337, 12342, 12344, 12349, 12352, 12443, 12445, 12448, 12449,
+   12539, 12540, 12688, 12690, 12694, 12704, 12736, 12774, 12783, 12784, 12800, 12831,
+   12842, 12872, 12880, 12881, 12896, 12928, 12938, 12977, 12992, 13312, 19904, 19968,
+   42128, 42183, 42238, 42240, 42509, 42512, 42611, 42612, 42622, 42623, 42738, 42744,
+   42752, 42775, 42784, 42786, 42889, 42891, 43048, 43052, 43062, 43066, 43124, 43128,
+   43214, 43216, 43256, 43259, 43260, 43261, 43310, 43312, 43359, 43360, 43457, 43470,
+   43486, 43488, 43612, 43616, 43639, 43642, 43742, 43744, 43760, 43762, 43867, 43868,
+   43882, 43884, 44011, 44012, 64297, 64298, 64434, 64467, 64830, 64848, 64912, 64914,
+   64968, 64976, 65020, 65024, 65040, 65050, 65072, 65107, 65108, 65127, 65128, 65132,
+   65281, 65296, 65306, 65313, 65339, 65345, 65371, 65382, 65504, 65511, 65512, 65519,
+   65532, 65534, 65792, 65795, 65847, 65856, 65913, 65930, 65932, 65935, 65936, 65949,
+   65952, 65953, 66000, 66045, 66463, 66464, 66512, 66513, 66927, 66928, 67671, 67672,
+   67703, 67705, 67871, 67872, 67903, 67904, 68176, 68185, 68223, 68224, 68296, 68297,
+   68336, 68343, 68409, 68416, 68505, 68509, 68974, 68975, 69006, 69008, 69293, 69294,
+   69328, 69337, 69461, 69466, 69510, 69514, 69703, 69710, 69819, 69821, 69822, 69826,
+   69952, 69956, 70004, 70006, 70085, 70089, 70093, 70094, 70107, 70108, 70109, 70112,
+   70200, 70206, 70313, 70314, 70612, 70614, 70615, 70617, 70731, 70736, 70746, 70748,
+   70749, 70750, 70854, 70855, 71105, 71128, 71233, 71236, 71264, 71277, 71353, 71354,
+   71484, 71488, 71739, 71740, 72004, 72007, 72162, 72163, 72255, 72263, 72346, 72349,
+   72350, 72355, 72448, 72458, 72673, 72674, 72769, 72774, 72816, 72818, 73463, 73465,
+   73539, 73552, 73685, 73714, 73727, 73728, 74864, 74869, 77809, 77811, 92782, 92784,
+   92917, 92918, 92983, 92992, 92996, 92998, 93549, 93552, 93847, 93851, 94178, 94179,
+   113820, 113821, 113823, 113824, 117760, 118000, 118010, 118013, 118016, 118452, 118458, 118481,
+   118496, 118513, 118608, 118724, 118784, 119030, 119040, 119079, 119081, 119141, 119146, 119149,
+   119171, 119173, 119180, 119210, 119214, 119275, 119296, 119362, 119365, 119366, 119552, 119639,
+   120513, 120514, 120539, 120540, 120571, 120572, 120597, 120598, 120629, 120630, 120655, 120656,
+   120687, 120688, 120713, 120714, 120745, 120746, 120771, 120772, 120832, 121344, 121399, 121403,
+   121453, 121461, 121462, 121476, 121477, 121484, 123215, 123216, 123647, 123648, 124415, 124416,
+   125278, 125280, 126124, 126125, 126128, 126129, 126254, 126255, 126704, 126706, 126976, 127020,
+   127024, 127124, 127136, 127151, 127153, 127168, 127169, 127184, 127185, 127222, 127245, 127406,
+   127462, 127491, 127504, 127548, 127552, 127561, 127568, 127570, 127584, 127590, 127744, 128729,
+   128732, 128749, 128752, 128765, 128768, 128986, 128992, 129004, 129008, 129009, 129024, 129036,
+   129040, 129096, 129104, 129114, 129120, 129160, 129168, 129198, 129200, 129212, 129216, 129218,
+   129232, 129241, 129280, 129624, 129632, 129646, 129648, 129661, 129664, 129675, 129678, 129735,
+   129736, 129737, 129741, 129757, 129759, 129771, 129775, 129785, 129792, 129939, 129940, 130032,
+   130042, 130043,
+}
+return boundaries
+]], "@src/kladde/punctuation.tl"))(...)
 end
 
 package.preload["kladde.settings"] = function(...)
@@ -5378,9 +5838,11 @@ local tokens = {}
 
 
 
+
 tokens.PAREN = "P"
 
 tokens.markers = START .. FINISH
+tokens.pattern = START .. "%a+%d+" .. FINISH
 
 
 
@@ -5411,6 +5873,7 @@ end
 
 package.preload["kladde.write"] = function(...)
 	return assert(load([[
+local positions = require("kladde.positions")
 
 
 
@@ -5455,12 +5918,14 @@ end
 
 
 
-
-
-
-local marking = false
-
-
+local marking
+local function mark(out, node, kind)
+   local range = marking and positions.ranges[node]
+   if range then
+      marking[#marking + 1] = range
+      emit(out, "\1" .. tostring(#marking) .. kind .. "\2")
+   end
+end
 
 local MARKER = "\1(%d+)([pf]?)\2"
 local KINDS = { [""] = 0, p = 1, f = 2 }
@@ -5512,7 +5977,7 @@ end
 
 
 
-local function source_map(text)
+local function source_map(text, ranges)
    local parts = {}
    local map = {}
    local line, position = 1, 1
@@ -5533,7 +5998,9 @@ local function source_map(text)
          if not marker_end then break end
          cursor = marker_end + 1
       end
-      map[#map + 1] = { line + skipped, math.tointeger(tonumber(number)), KINDS[kind] }
+      local range = ranges[math.tointeger(tonumber(number))]
+      map[#map + 1] = { line + skipped, range.start.line, KINDS[kind],
+range.start.column, range.finish.line, range.finish.column, }
       position = finish + 1
    end
    parts[#parts + 1] = text:sub(position)
@@ -5543,7 +6010,7 @@ end
 
 local function unmarked(fn)
    local saved = marking
-   marking = false
+   marking = nil
    local result = fn()
    marking = saved
    return result
@@ -5735,8 +6202,7 @@ local function write_slide_frame(ast, out, config)
    emit(out, write_blocks(ast.content, config, true))
 
 
-   local line = marking and nodes.source_lines[ast]
-   if line then emit(out, "\1" .. tostring(line) .. "f\2") end
+   mark(out, ast, "f")
    emit(out, "\n\\end{frame}\n")
 end
 
@@ -5785,9 +6251,55 @@ local function write_lecture_annotations(ast, out, config)
 end
 
 
+
+
+local function size_keys(size)
+   local function tex(value, relative_to)
+      local percent = value:match("^(%d*%.?%d+)%%$")
+      if not percent then return value end
+      return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
+   end
+   local keys = ""
+   if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
+   if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+   if size.width and size.height then keys = keys .. "keepaspectratio," end
+   return keys
+end
+
+
 local function write_image(ast, out)
-   emit(out, ast.type == "image" and "\n" or "", "\\adjustbox{", attributes.size_keys({ width = ast.width, height = ast.height }),
+   emit(out, ast.type == "image" and "\n" or "", "\\adjustbox{", size_keys({ width = ast.width, height = ast.height }),
    "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+end
+
+
+local function write_div_marker(node, out, config)
+   local slides = config.profile == "slides"
+   if node.type == "environment_end" then
+      emit(out, "\n\\end{", node.name, "}")
+   elseif node.type == "columns_begin" then
+      emit(out, "\n\\begin{columns}", node.arguments ~= "" and node.arguments or "[T,onlytextwidth]")
+   elseif node.type == "columns_end" then
+      emit(out, "\n\\end{columns}")
+   elseif node.type == "column_begin" then
+      if slides and node.arguments ~= "" then
+         emit(out, "\n\\begin{column}", node.arguments)
+      elseif slides and node.count then
+         emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", node.count - 1, node.count))
+      else
+         emit(out, "\n\\par")
+      end
+   elseif node.type == "column_end" then
+      emit(out, slides and "\n\\end{column}" or "\n\\par")
+   elseif node.type == "figure_begin" then
+      emit(out, "\n\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{",
+      size_keys({ width = node.width, height = node.height }), "max width=\\linewidth}")
+   elseif node.type == "caption" then
+      emit(out, "\n\\end{adjustbox}\\par")
+   elseif node.type == "figure_end" then
+      if not node.caption then emit(out, "\n\\end{adjustbox}") end
+      emit(out, "\n\\par\\endgroup")
+   end
 end
 
 local function write_list(ast, out, config)
@@ -5946,11 +6458,7 @@ end
 
 
 write_block = function(node, out, config)
-
-   if marking and not (node.type == "blank") then
-      local line = nodes.source_lines[node]
-      if line then emit(out, "\1" .. tostring(line) .. (node.type == "paragraph" and "p" or "") .. "\2") end
-   end
+   mark(out, node, node.type == "paragraph" and "p" or "")
    if node.type == "paragraph" then walk_nodes(node.content, out, config)
    elseif node.type == "blank" then emit(out, node.content)
    elseif node.type == "header" then write_header(node, out, config)
@@ -5960,6 +6468,8 @@ write_block = function(node, out, config)
    elseif node.type == "latex" then emit(out, "\n", node.content)
    elseif node.type == "code" then write_code(node, out, config)
    elseif node.type == "environment_begin" then write_environment_begin(node, out, config)
+   elseif node.type == "environment_end" or node.type == "columns_begin" or node.type == "columns_end" or node.type == "column_begin" or node.type == "column_end" or node.type == "figure_begin" or node.type == "caption" or node.type == "figure_end" then
+      write_div_marker(node, out, config)
    elseif node.type == "display_math" then write_display_math(node, out)
    elseif node.type == "image" then write_image(node, out)
    elseif node.type == "horizontal_rule" then
@@ -5995,11 +6505,12 @@ end
 
 
 local function write(ast, config, nested)
-   marking = not nested
+   local ranges = {}
+   marking = not nested and ranges or nil
    local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
-   marking = false
+   marking = nil
    if not ok then error(result, 0) end
-   return source_map(result)
+   return source_map(result, ranges)
 end
 
 return write

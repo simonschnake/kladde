@@ -15,12 +15,6 @@ end
 local record Warning is ParserIssue
 	category: WarningCategory
 	kind: WarningKind
-	line: integer
-	column: integer
-	delimiter: string
-	environment: string
-	expected_end: string
-	actual_end: string
 end
 
 -- Types are exported as aliases: nested records would emit runtime tables.

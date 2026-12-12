@@ -1,3 +1,4 @@
+local inline_tokens = require("kladde.inline_tokens")
 local delimiters = require("kladde.delimiters")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
@@ -23,7 +24,6 @@ end
 local record Warning is diagnostics.Issue
 	category: WarningCategory
 	kind: WarningKind
-	delimiter: string
 end
 
 -- The math placeholders of one pass. The prefix comes from tokens.prefix, so
@@ -40,11 +40,7 @@ local record math_parser
 	type WarningCategory = WarningCategory
 	type WarningKind = WarningKind
 	type Warning = Warning
-	expand_tokens: function({Inline}, Tokens): {Inline}
 end
-
--- The character tokens.make closes a placeholder with.
-local TOKEN_END = string.char(31)
 
 local function add_token(tokens: Tokens, node: Inline): string
 	tokens.nodes[#tokens.nodes + 1] = node
@@ -142,54 +138,12 @@ function math_parser.protect_inlines(input: string, options?: Options): string, 
 	return table.concat(output), tokens, warnings
 end
 
-local function copy_with_content(node: Inline, content: string): Inline
-	-- Carry through node fields owned by other parser stages.
-	local copy: {string: any} = {}
-	for key, value in pairs(node as {string: any}) do
-		copy[key] = value
-	end
-	copy.content = content
-	return copy as Inline
-end
-
--- Split every node with string content at the math tokens and descend into
--- inline containers. Link and footnote nodes are only inserted afterwards.
-local function expand_node(node: Inline, tokens: Tokens): {Inline}
-	local content = nodes.content(node)
-	if content is string then
-		local result: {Inline} = {}
-		local position = 1
-		local pattern = tokens.prefix:gsub("%p", "%%%0") .. "(%d+)" .. TOKEN_END
-		while true do
-			local first, last, number = content:find(pattern, position)
-			if not first then
-				if position <= #content then
-					result[#result + 1] = copy_with_content(node, content:sub(position))
-				end
-				break
-			end
-			if first > position then
-				result[#result + 1] = copy_with_content(node, content:sub(position, first - 1))
-			end
-			result[#result + 1] = tokens.nodes[tonumber(number) as integer]
-			position = last + 1
-		end
-		return result
-	end
-	local inner = nodes.inline_content(node)
-	if inner then nodes.refill(inner, math_parser.expand_tokens(inner, tokens)) end
-	return { node }
-end
-
 function math_parser.expand_tokens(ast: {Inline}, tokens: Tokens): {Inline}
-	local expanded: {Inline} = {}
-	for _, node in ipairs(ast) do
-		local replacement = expand_node(node, tokens)
-		for _, value in ipairs(replacement) do
-			expanded[#expanded + 1] = value
-		end
+	local replacements: {string: Inline} = {}
+	for index, node in ipairs(tokens.nodes) do
+		replacements[placeholders.make(tokens.prefix, index)] = node
 	end
-	return expanded
+	return inline_tokens.expand(ast, replacements, true)
 end
 
 return math_parser

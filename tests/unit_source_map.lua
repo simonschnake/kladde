@@ -59,7 +59,7 @@ return function(luaunit)
 			if entry[3] == 2 then ends[#ends + 1] = { tex_lines[entry[1]], entry[2] } end
 		end
 		luaunit.assertEquals(ends, { { "\\end{frame}", 1 }, { "\\end{frame}", 9 } })
-		luaunit.assertEquals(map[1], { 1, 1, 0 })
+		luaunit.assertEquals(map[1], { 1, 1, 0, 1, 7, 3 })
 		luaunit.assertEquals(tex:find("[\1\2]"), nil)
 	end
 
@@ -75,7 +75,7 @@ return function(luaunit)
 		-- The cache line moves the TeX down by one.
 		local key = fileutils.getFirstLine(output):match("^%% cache:([0-9a-f]+)$")
 		luaunit.assertNotNil(key)
-		luaunit.assertEquals(text, "% kladde source map 2 " .. key .. "\nsource " .. input .. "\n2 1\n4 3 p\n")
+		luaunit.assertEquals(text, "% kladde source map 3 " .. key .. "\nsource " .. input .. "\n2 1 1 1 6\n4 3 p 1 3 4\n")
 		-- Without its map, a cached fragment is converted again.
 		os.remove(map_path)
 		assert(core.convert(input, { save_dir = save_dir }))
@@ -94,7 +94,7 @@ return function(luaunit)
 		local map_path = core.map_path(output)
 		local old_tex = helpers.read_file(output)
 		local old_map = helpers.read_file(map_path)
-		luaunit.assertStrContains(old_map, "\n2 1\n")
+		luaunit.assertStrContains(old_map, "\n2 1 1 1 5\n")
 		helpers.write_file(input, "---\ntitle: T\n---\n# New\n")
 		local save = fileutils.save_file
 		fileutils.save_file = function(path, content)
@@ -112,14 +112,14 @@ return function(luaunit)
 		luaunit.assertEquals(assert(core.convert(input, config)), output)
 		luaunit.assertStrContains(helpers.read_file(output), "\\section{New}")
 		local key = fileutils.getFirstLine(output):match("^%% cache:([0-9a-f]+)$")
-		luaunit.assertEquals(fileutils.getFirstLine(map_path), "% kladde source map 2 " .. key)
-		luaunit.assertStrContains(helpers.read_file(map_path), "\n5 4\n")
+		luaunit.assertEquals(fileutils.getFirstLine(map_path), "% kladde source map 3 " .. key)
+		luaunit.assertStrContains(helpers.read_file(map_path), "\n5 4 1 4 5\n")
 
 		-- A fragment beside a mismatched map must also be repaired when
 		-- the fragment already has the requested fingerprint.
 		helpers.write_file(map_path, old_map)
 		luaunit.assertEquals(assert(core.convert(input, config)), output)
-		luaunit.assertStrContains(helpers.read_file(map_path), "\n5 4\n")
+		luaunit.assertStrContains(helpers.read_file(map_path), "\n5 4 1 4 5\n")
 
 		fileutils.save_file = function() error("a valid pair should be a cache hit") end
 		local cached, path = pcall(core.convert, input, config)
@@ -133,6 +133,7 @@ return function(luaunit)
 	function test_display_math_drops_the_indentation_before_it()
 		local tex, map = map_of("Text\n  $$x$$\nmore\n\nNext\n\t$$y$$\n")
 		luaunit.assertEquals(tex, "Text\n\\[x\\]\nmore\n\nNext\n\\[y\\]\n")
-		luaunit.assertEquals(map, { { 1, 1, 1 }, { 2, 2, 0 }, { 3, 3, 1 }, { 5, 5, 1 } })
+		luaunit.assertEquals(map, { { 1, 1, 1, 1, 1, 4 }, { 2, 2, 0, 3, 2, 7 },
+			{ 3, 3, 1, 1, 3, 4 }, { 5, 5, 1, 1, 6, 6 } })
 	end
 end

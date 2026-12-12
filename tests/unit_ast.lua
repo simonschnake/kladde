@@ -4,7 +4,149 @@ local parse_inlines = require("kladde.parse_inlines")
 local default_config = require("kladde.default_config")
 local helpers = require("tests.helpers")
 
+-- The blocks of a parsed document without blank lines, and their types.
+local function visible(ast)
+	local result = {}
+	for _, block in ipairs(ast) do
+		if block.type ~= "blank" then result[#result + 1] = block end
+	end
+	return result
+end
+
+local function block_types(ast)
+	local result = {}
+	for index, block in ipairs(visible(ast)) do result[index] = block.type end
+	return table.concat(result, " ")
+end
+
 return function(luaunit)
+	function test_inline_containers_and_deferred_footnotes()
+		local nodes = require("kladde.nodes")
+		local content = { { type = "text", content = "x" } }
+		for _, kind in ipairs({ "bold", "italic", "strikethrough", "link", "other", "span" }) do
+			local node = { type = kind, content = content }
+			luaunit.assertEquals(nodes.inline_content(node), content)
+			luaunit.assertEquals(nodes.children(node), { content })
+		end
+		local note = nodes.footnote(content)
+		luaunit.assertEquals(nodes.inline_content(note), nil)
+		luaunit.assertEquals(nodes.children(note), { content })
+	end
+
+	local function check_range(node, line, column, end_line, end_column)
+		luaunit.assertEquals(node.position, {
+			start = { line = line, column = column },
+			finish = { line = end_line, column = end_column },
+		})
+		luaunit.assertEquals(require("kladde.core").position(node), node.position)
+	end
+
+	function test_positions_of_split_emphasis_runs()
+		local core = require("kladde.core")
+		local ast = core.parse("***x****")
+		local children = ast[1].content
+		local outer = children[#children - 1]
+		check_range(outer, 1, 1, 1, 7)
+		check_range(outer.content[1], 1, 2, 1, 6)
+		check_range(outer.content[1].content[1], 1, 4, 1, 4)
+		check_range(children[#children], 1, 8, 1, 8)
+	end
+
+	function test_positions_survive_nested_inline_passes()
+		local core = require("kladde.core")
+		local source = "ä [**x**](a) [**x**](a) $y$ ^[z] `a`"
+		local ast = core.parse(source)
+		local found = {}
+		core.walk(ast, function(node)
+			local list = found[node.type] or {}
+			list[#list + 1] = node
+			found[node.type] = list
+		end)
+		check_range(ast[1], 1, 1, 1, #source)
+		check_range(found.text[1], 1, 1, 1, 3)
+		check_range(found.link[1], 1, 4, 1, 13)
+		check_range(found.link[2], 1, 15, 1, 24)
+		check_range(found.bold[2], 1, 16, 1, 20)
+		check_range(found.bold[2].content[1], 1, 18, 1, 18)
+		check_range(found.inline_math[1], 1, 26, 1, 28)
+		check_range(found.footnote[1], 1, 30, 1, 33)
+		check_range(found.footnote[1].content[1], 1, 32, 1, 32)
+		check_range(found.verbatim[1], 1, 35, 1, 37)
+	end
+
+	function test_ranges_in_containers_and_after_comments()
+		local core = require("kladde.core")
+		local doc = core.parse("---\r\ntitle: T\r\n---\r\n> - **X**\r\n> - A *B*\r\n\r\nT <!--a\nb--> $x$")
+		local quote, paragraph = table.unpack(visible(doc))
+		check_range(quote, 4, 1, 5, 9)
+		check_range(quote.content[1].content[2], 5, 3, 5, 9)
+		check_range(helpers.find_node(quote.content[1].content[2].content[1].content, "italic"), 5, 7, 5, 9)
+		check_range(paragraph, 7, 1, 8, 8)
+		check_range(helpers.find_node(paragraph.content, "inline_math"), 8, 6, 8, 8)
+	end
+
+	function test_positions_in_table_and_footnote_definition()
+		local doc = parse("| x | x |\n|---|---|\n| $x$ | $x$ |\n\nSee[^n]\n\n[^n]: n")
+		local grid = doc[1]
+		check_range(grid, 1, 1, 3, 13)
+		check_range(grid.rows[1][2][1], 3, 9, 3, 11)
+		local note = helpers.find_node(visible(doc)[2].content, "footnote")
+		check_range(note, 5, 4, 5, 7)
+		check_range(note.blocks[1].content[1], 7, 7, 7, 7)
+	end
+
+	function test_positions_at_shared_delimiters_and_in_reference_labels()
+		local doc = parse("$$\na+b\n$$$")
+		check_range(doc[1], 1, 1, 3, 2)
+		check_range(doc[2], 3, 3, 3, 3)
+		luaunit.assertEquals(doc.warnings[1].column, 3)
+		local paragraph = parse("[Beta\n^[a]][ref]\n\n[ref]: url")[1]
+		local link = helpers.find_node(paragraph.content, "link")
+		check_range(link.content[1], 1, 2, 1, 6)
+		check_range(link.content[2], 2, 1, 2, 4)
+	end
+
+	function test_document_walk_before_writing()
+		local core = require("kladde.core")
+		local document = core.parse("start **bold** and *italic*")
+		local events = {}
+		core.walk(document, function(node)
+			events[#events + 1] = node.type
+			if node.type == "bold" then return false end
+			if node.type == "text" then node.content = node.content:upper() end
+		end, function(node)
+			events[#events + 1] = "/" .. node.type
+		end)
+		luaunit.assertEquals(table.concat(events, " "),
+			"paragraph text /text bold /bold text /text italic text /text /italic /paragraph")
+		local tex, map = core.write(document)
+		luaunit.assertStrContains(tex, "bold")
+		luaunit.assertStrContains(tex, "ITALIC")
+		luaunit.assertEquals(map[1][2], 1)
+	end
+
+	-- Rendered divs are typed markers in the tree, without LaTeX: the
+	-- selection decides what is there, the writer how it looks.
+	function test_div_markers_carry_values_not_latex()
+		local core = require("kladde.core")
+		local source = "::: columns\n:::: column\nA\n::::\n:::: {.column}\nB\n::::\n:::: column {0.3\\textwidth}\nC\n::::\n:::\n"
+		local slides_ast = parse(source, assert(core.resolve_config({ profile = "slides" })))
+		local slides = visible(slides_ast)
+		luaunit.assertEquals(block_types(slides_ast), "columns_begin column_begin paragraph column_end column_begin paragraph"
+			.. " column_end column_begin paragraph column_end columns_end")
+		-- Columns without a width share the line: three visible columns.
+		luaunit.assertEquals({ slides[2].count, slides[2].arguments }, { 3, "" })
+		luaunit.assertEquals(slides[8].arguments, "{0.3\\textwidth}")
+		-- Text has no column group, only the columns one below the other.
+		luaunit.assertEquals(block_types(parse(source, default_config)),
+			"column_begin paragraph column_end column_begin paragraph column_end column_begin paragraph column_end")
+		local figure_ast = parse("::: {.figure width=60%}\n![x](a.png)\n:::: caption\nCap\n::::\n:::\n", default_config)
+		local figure = visible(figure_ast)
+		luaunit.assertEquals(block_types(figure_ast), "figure_begin image caption paragraph figure_end")
+		luaunit.assertEquals({ figure[1].width, figure[#figure].caption }, { "60%", true })
+		luaunit.assertEquals(block_types(parse("::: theorem\nT\n:::\n", default_config)), "environment_begin paragraph environment_end")
+	end
+
 	function test_ast_diagnostics_ignore_html_comments()
 		local ast = parse("<!-- $$\n\\begin{hidden}\n-->\n\\end{visible}", default_config)
 		luaunit.assertEquals(#ast.warnings, 1)

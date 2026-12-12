@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 --[[
 elements:
 - header
@@ -40,15 +41,17 @@ local function emit(out: Buffer, ...: string)
 	end
 end
 
--- Source line markers: while the top-level document is written, every block
--- with a source line starts with "\1<line>\2". write takes them out again and
--- returns where they were (see source_map), so the map survives everything
--- that changes the text afterwards, such as restoring comments. Notes and
--- footnotes, whose text is trimmed, get none.
-local marking = false
+-- Mark the start of each mapped block until whitespace and comments
+-- have been restored. Index the source ranges in emission order.
+local marking: {positions.Range}
+local function mark(out: Buffer, node: Block, kind: string)
+	local range = marking and positions.ranges[node]
+	if range then
+		marking[#marking + 1] = range
+		emit(out, "\1" .. tostring(#marking) .. kind .. "\2")
+	end
+end
 
--- After the number, "p" marks a paragraph, whose TeX keeps its source lines,
--- and "f" the end of a slide frame.
 local MARKER = "\1(%d+)([pf]?)\2"
 local KINDS: {string: integer} = { [""] = 0, p = 1, f = 2 }
 local find_marker = string.find as function(string, string, integer): integer, integer, string, string
@@ -96,10 +99,10 @@ local function drop_first_newline(text: string): string
 end
 
 -- The text without its markers, and the map from its lines to source
--- lines: { tex line, source line, kind } in order, where kind is 1 for a
+-- ranges: { tex line, source line, kind, column, end line, end column } in order, where kind is 1 for a
 -- paragraph and 2 for the end of a slide frame (see MARKER). A block
 -- starts on the line of its first visible character.
-local function source_map(text: string): string, {{integer}}
+local function source_map(text: string, ranges: {positions.Range}): string, {{integer}}
 	local parts: {string} = {}
 	local map: {{integer}} = {}
 	local line, position = 1, 1
@@ -120,7 +123,9 @@ local function source_map(text: string): string, {{integer}}
 			if not marker_end then break end
 			cursor = marker_end + 1
 		end
-		map[#map + 1] = { line + skipped, math.tointeger(tonumber(number)), KINDS[kind] }
+		local range = ranges[math.tointeger(tonumber(number))]
+		map[#map + 1] = { line + skipped, range.start.line, KINDS[kind],
+			range.start.column, range.finish.line, range.finish.column }
 		position = finish + 1
 	end
 	parts[#parts + 1] = text:sub(position)
@@ -130,7 +135,7 @@ end
 -- Write without markers (notes and footnotes).
 local function unmarked<T>(fn: function(): T): T
 	local saved = marking
-	marking = false
+	marking = nil
 	local result = fn()
 	marking = saved
 	return result
@@ -322,8 +327,7 @@ local function write_slide_frame(ast: nodes.SlideFrame, out: Buffer, config: Con
 	emit(out, write_blocks(ast.content, config, true))
 	-- beamer reads a frame's body as an argument: an error in it shows at
 	-- \end{frame}, which the map gives the slide's line.
-	local line = marking and nodes.source_lines[ast]
-	if line then emit(out, "\1" .. tostring(line) .. "f\2") end
+	mark(out, ast, "f")
 	emit(out, "\n\\end{frame}\n")
 end
 
@@ -371,10 +375,56 @@ local function write_lecture_annotations(ast: nodes.LectureAnnotations, out: Buf
 	end
 end
 
+-- A size as adjustbox keys, each ending in a comma: percentages are of
+-- \linewidth for a width and \textheight for a height; with both, the
+-- image keeps its aspect ratio and fits inside them.
+local function size_keys(size: attributes.Size): string
+	local function tex(value: string, relative_to: string): string
+		local percent = value:match("^(%d*%.?%d+)%%$")
+		if not percent then return value end
+		return (string.format("%.4f", tonumber(percent) / 100):gsub("0+$", ""):gsub("%.$", "")) .. relative_to
+	end
+	local keys = ""
+	if size.width then keys = keys .. "width=" .. tex(size.width, "\\linewidth") .. "," end
+	if size.height then keys = keys .. "height=" .. tex(size.height, "\\textheight") .. "," end
+	if size.width and size.height then keys = keys .. "keepaspectratio," end
+	return keys
+end
+
 -- An image block starts on a line of its own; an inline image does not.
 local function write_image(ast: nodes.Image | nodes.InlineImage, out: Buffer)
-	emit(out, ast is nodes.Image and "\n" or "", "\\adjustbox{", attributes.size_keys({ width = ast.width, height = ast.height }),
+	emit(out, ast is nodes.Image and "\n" or "", "\\adjustbox{", size_keys({ width = ast.width, height = ast.height }),
 		"max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+end
+
+-- The LaTeX of the div markers that divs.select puts into the tree.
+local function write_div_marker(node: Block, out: Buffer, config: Config)
+	local slides = config.profile == "slides"
+	if node is nodes.EnvironmentEnd then
+		emit(out, "\n\\end{", node.name, "}")
+	elseif node is nodes.ColumnsBegin then
+		emit(out, "\n\\begin{columns}", node.arguments ~= "" and node.arguments or "[T,onlytextwidth]")
+	elseif node is nodes.ColumnsEnd then
+		emit(out, "\n\\end{columns}")
+	elseif node is nodes.ColumnBegin then
+		if slides and node.arguments ~= "" then
+			emit(out, "\n\\begin{column}", node.arguments)
+		elseif slides and node.count then
+			emit(out, string.format("\n\\begin{column}{\\dimexpr(\\linewidth-%d\\columnsep)/%d\\relax}", node.count - 1, node.count))
+		else
+			emit(out, "\n\\par")
+		end
+	elseif node is nodes.ColumnEnd then
+		emit(out, slides and "\n\\end{column}" or "\n\\par")
+	elseif node is nodes.FigureBegin then
+		emit(out, "\n\\par\\begingroup\\centering\\noindent\\begin{adjustbox}{",
+			size_keys({ width = node.width, height = node.height }), "max width=\\linewidth}")
+	elseif node is nodes.Caption then
+		emit(out, "\n\\end{adjustbox}\\par")
+	elseif node is nodes.FigureEnd then
+		if not node.caption then emit(out, "\n\\end{adjustbox}") end
+		emit(out, "\n\\par\\endgroup")
+	end
 end
 
 local function write_list(ast: nodes.List, out: Buffer, config: Config)
@@ -533,11 +583,7 @@ end
 -- slide_break, slide_note and slide_footer are consumed by lecture.structure,
 -- and list items are written by their list.
 write_block = function(node: Block, out: Buffer, config: Config)
-	-- Blank lines are trimmed in places (list items) and need no line.
-	if marking and not (node is nodes.Blank) then
-		local line = nodes.source_lines[node]
-		if line then emit(out, "\1" .. tostring(line) .. (node is nodes.Paragraph and "p" or "") .. "\2") end
-	end
+	mark(out, node, node is nodes.Paragraph and "p" or "")
 	if node is nodes.Paragraph then walk_nodes(node.content, out, config)
 	elseif node is nodes.Blank then emit(out, node.content)
 	elseif node is nodes.Header then write_header(node, out, config)
@@ -547,6 +593,8 @@ write_block = function(node: Block, out: Buffer, config: Config)
 	elseif node is nodes.Latex then emit(out, "\n", node.content)
 	elseif node is nodes.Code then write_code(node, out, config)
 	elseif node is nodes.EnvironmentBegin then write_environment_begin(node, out, config)
+	elseif node is nodes.EnvironmentEnd | nodes.ColumnsBegin | nodes.ColumnsEnd | nodes.ColumnBegin | nodes.ColumnEnd
+		| nodes.FigureBegin | nodes.Caption | nodes.FigureEnd then write_div_marker(node, out, config)
 	elseif node is nodes.DisplayMath then write_display_math(node, out)
 	elseif node is nodes.Image then write_image(node, out)
 	elseif node is nodes.HorizontalRule then
@@ -582,11 +630,12 @@ end
 -- The TeX for a document and, for the top level, its source map (see
 -- source_map): which TeX line starts the block from which source line.
 local function write(ast: Document, config: Config, nested?: boolean): string, {{integer}}
-	marking = not nested
+	local ranges: {positions.Range} = {}
+	marking = not nested and ranges or nil
 	local ok, result = pcall(write_blocks, ast, config, nested, ast.comments)
-	marking = false
+	marking = nil
 	if not ok then error(result, 0) end
-	return source_map(result)
+	return source_map(result, ranges)
 end
 
 return write

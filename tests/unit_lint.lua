@@ -11,6 +11,15 @@ local function lines(markdown)
 end
 
 return function(luaunit)
+	function test_diagnostics_use_inclusive_source_ranges()
+		local found = lint.check("> ä [^bad] and $x\n\n> [label]: url\n", "notes.md")
+		local ranges = {}
+		for _, issue in ipairs(found) do
+			ranges[#ranges + 1] = { issue.line, issue.column, issue.end_line, issue.end_column }
+		end
+		luaunit.assertEquals(ranges, { { 1, 6, 1, 11 }, { 1, 17, 1, 17 }, { 3, 3, 3, 14 } })
+	end
+
 	function test_lint_reports_nothing_for_a_clean_source()
 		luaunit.assertEquals(lines("# Title\n\nText with $x$.\n\n::: instructor\nHint\n:::\n"), {})
 	end

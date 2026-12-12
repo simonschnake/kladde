@@ -5,6 +5,41 @@ Kladde lets me write scientific material in Markdown and use LaTeX wherever I ne
 1. **Markdown chapters inside a LaTeX project.** The main document controls the class, bibliography, layout, and chapter order. Each chapter can live in a Markdown file, with TeX equations, citations, commands, and environments alongside the prose.
 2. **A PDF from a standalone Markdown file.** The command-line tool supplies a consistent layout or uses a template of my choice. From one lecture source, I can build a handout and presentation slides. Both can have an instructor edition with teaching notes or solutions.
 
+## Quick start
+
+For an existing LaTeX project, [install the package](#install-the-latex-package),
+load `\usepackage{kladde}` and include a chapter with `\mdinput{chapter.md}`.
+Compile the main document with [LuaLaTeX](#latex-usage).
+
+To try the CLI from a checkout, use the bundled [heat capacity example](examples/cli/beispiel.md).
+The first two commands use only `texlua`. The PDF builds need the
+[LaTeX tools and fonts](#compile-markdown-to-pdf). Run these commands from
+the repository root on macOS or Linux.
+
+```sh
+texlua kladde-cli.lua --check examples/cli/beispiel.md
+texlua kladde-cli.lua --outline examples/cli/beispiel.md
+texlua kladde-cli.lua examples/cli/beispiel.md
+texlua kladde-cli.lua examples/cli/beispiel.md --format handout,slides --audience student,instructor
+```
+
+The first build writes `examples/cli/beispiel.pdf`. The second writes four
+PDFs beside it. Compare `beispiel-handout.pdf` with
+`beispiel-handout-instructor.pdf` to see how the `::: instructor` block
+adds the worked solution. The same block controls the solution on slides.
+
+The examples below use `kladde` for the [installed command](#compile-markdown-to-pdf).
+You can keep using `texlua kladde-cli.lua` from the checkout instead.
+
+## Usage and reference
+
+- [Include Markdown in a LaTeX project](#latex-usage)
+- [Compile a standalone PDF or use a custom template](#compile-markdown-to-pdf)
+- [Build several formats and editions at once](#several-variants-at-once)
+- [Check Markdown](#check-a-source-without-building-it), [inspect the outline](#outline) or [locate LaTeX errors](#latex-errors-at-their-markdown-line)
+- [Prepare lecture scripts and slides](#lectures-as-handouts-and-slides)
+- [Look up supported Markdown syntax](#supported-markdown-subset)
+
 ## How it got here
 
 I wrote the first version for my PhD thesis. It was a large LaTeX project, and I wanted to write each chapter as a Markdown file while keeping all the possibilities of TeX. Embedding Markdown in the existing document let me keep the preamble and the typesetting decisions I had already made. The first parser handled just the syntax my thesis needed. The LaTeX package `markdown` was an inspiration, though its design choices did not fit the way I wanted to write.
@@ -20,13 +55,6 @@ Until December 2026 the project was called Mark2TeX. A *Kladde* is the notebook 
 My day-to-day work shapes what gets built, and the NAK lecture boilerplate uses Kladde for slides in Markdown, so colleagues use it there too. There is no fixed roadmap. Other people's use cases could change the direction. Until 1.0, versions may still drop or rename options and template macros. I want to keep writing new LaTeX projects with Markdown chapters, so direct integration remains a core use case. My thesis is a concrete compatibility benchmark for the package. Lecture profiles and slide layout options are opt-in.
 
 I use Kladde daily and maintain automated parser, LaTeX, and CLI tests. Security has received less attention. Source files can contain executable TeX, and custom templates are complete LaTeX documents compiled with LuaLaTeX. I use this workflow for trusted inputs. Compiling a stranger's document calls for an isolated environment with restricted file access.
-
-## Usage and reference
-
-- [Include Markdown in a LaTeX project](#latex-usage)
-- [Compile a standalone PDF or use a custom template](#compile-markdown-to-pdf)
-- [Prepare lecture scripts and slides](#lectures-as-handouts-and-slides)
-- [Look up supported Markdown syntax](#supported-markdown-subset)
 
 ## LaTeX usage
 
@@ -171,6 +199,13 @@ Configure Kladde directly when loading the package:
 | `paren-citation` | `parencite` | Command used for `[@key]` and citation groups |
 | `save-dir` | `kladde` | Directory for generated LaTeX files |
 | `header` | `{section,subsection,subsubsection,paragraph,subparagraph}` | Heading commands, from level 1 upward |
+| `profile` | unset | Use `handout` or `slides` for [lecture layouts](#lectures-as-handouts-and-slides). Omit for ordinary text. |
+| `slide-level` | `2` | Heading level that starts a slide in the handout and slides profiles (1–6) |
+| `audience` | `student` | Select `student` or `instructor` [content](#content-visibility-and-top-level-headings) |
+| `h1` | `section` | Handle top-level headings on slides with `section`, `frame`, `hide` or `outline` |
+| `code` | `verbatim` | Use `listings` to emit `lstlisting` environments |
+| `subtitles` | `false` | Enable frame subtitles with `subtitles=true` in the slides profile |
+| `layout-warnings` | off | Report [overfull boxes](#overfull-boxes) at their Markdown lines |
 | `verbose` | `false` | Log files when they are converted; use `verbose` or `verbose=true` to enable |
 
 Command names are written without a leading backslash. Load any package that
@@ -191,8 +226,11 @@ From the repository checkout, link it into `~/.local/bin`:
 
 ```sh
 make install-cli          # PREFIX=/usr/local or BINDIR=... to link elsewhere
-make uninstall-cli
 ```
+
+Make sure the chosen directory is on your `PATH`. Run `kladde --help` to
+see the available options. To remove the link later, run `make uninstall-cli`
+with the same `PREFIX` or `BINDIR` setting.
 
 The link points at `kladde-cli.lua` in the checkout, which finds
 `kladde.sty`, `kladde.lua` and `templates/` beside it, so `git pull` also
@@ -474,12 +512,13 @@ notes.md:6:1: error: [latex] Undefined control sequence.
 ```
 
 Next to each generated fragment, Kladde writes a source map
-(`kladde/NAME_HASH.map`). The map records which TeX line starts the block
-that came from which Markdown line. In a paragraph the line is exact, since
-its TeX keeps the source lines. Elsewhere it is the line where the block
-starts. beamer reads a whole frame before it typesets it and reports an
-error in a slide at the frame's end, so such errors point to the slide's
-heading. Errors in the template or preamble keep their LaTeX location only.
+(`kladde/NAME_HASH.map`). Version 3 records each block's first TeX line
+and its Markdown range. Within paragraphs Kladde advances the source
+line with the TeX line, up to the paragraph's end. For a beamer error
+reported at the end of a frame, the range covers the slide. A TeX line
+alone can identify a block containing several inline expressions.
+Errors in the template or preamble keep their LaTeX location.
+The CLI also reads version 1 and 2 maps, which only provide lines.
 
 ### Errors of a LaTeX project at their Markdown lines
 
@@ -549,14 +588,17 @@ appears:
 of the text format. It works with a build, `--check` and `--outline`:
 
 ```text
-{"type":"diagnostic","file":"notes.md","line":6,"column":1,"severity":"error","category":"latex","message":"Undefined control sequence.","variant":"text:student"}
+{"type":"diagnostic","file":"notes.md","line":6,"column":1,"severity":"error","category":"latex","message":"Undefined control sequence.","variant":"text:student","end_line":6,"end_column":12}
 {"type":"result","ok":false,"log":"/…/document.log","variant":"text:student"}
 {"type":"image","page":2,"path":"/…/png/page-2.png","variant":"slides:student"}
 ```
 
 Builds of several variants write one `result` line per variant. `--check`
 ends with `{"type":"result","ok":…,"errors":…,"warnings":…}`. `--outline`
-writes `heading`, `div` (with `end_line`) and `slide_break` entries.
+writes `heading`, `div` and `slide_break` entries. Diagnostics and outline
+entries use one-based lines and UTF-8 byte columns. When known,
+`end_line` and `end_column` include the last byte of the range. An open
+div has no end position. The text format shows the start of the range.
 
 ### Check a source without building it
 
@@ -707,30 +749,6 @@ The test uses LuaLaTeX, Beamer, STIX Two, and Poppler's `pdfinfo` and `pdftotext
 
 ### Content visibility and top-level headings
 
-### Columns and figures
-
-Wrap two or more `column` divs in a `columns` div to set them side by
-side on slides. The script prints the columns in source order. A figure
-div such as `::: {.figure width=12em}` accepts a raw `tikzpicture`,
-`\input{diagram.tikz}`, or a standalone Markdown image. Add a nested
-`caption` div at the end for an unnumbered script-only caption. The
-[heat conduction example](examples/cli/waermeleitung.md) shows all fences.
-
-Use `![Description](diagram.pdf){width=12em}` for a standalone image
-with an explicit width, or `{height=60%}` for a tall diagram on a slide.
-A size is a length in `em`, `ex`, `cm`, `mm`, `pt`, or `in`, or a
-percentage: `width=60%` is `0.6\linewidth`, `height=60%` is
-`0.6\textheight`. Widths in em scale with the surrounding type. Given
-both, the image keeps its aspect ratio and fits inside them. An omitted
-size preserves the natural size. Every image is capped at the available
-line width. A figure div takes the same `width=` and `height=`.
-
-Anything else in an image's braces, such as `{scale=0.5}`,
-`{height=0.62\textheight}`, or a class, stops the build with the name
-of the Markdown file and the line of the image. Braces that hold no
-attributes, such as `{x}`, stay text. The kladde package loads TikZ and
-adjustbox; load any drawing-specific TikZ libraries in your template.
-
 Use `::: script` for standard and handout output, `::: slides` for slides,
 `::: instructor` for the instructor edition, and `::: student` for the
 regular edition. Close each block with a line containing only colons.
@@ -793,6 +811,30 @@ Review the sign convention here.
 
 For a closed system, $\Delta U = Q + W$.
 ```
+
+### Columns and figures
+
+Wrap two or more `column` divs in a `columns` div to set them side by
+side on slides. The script prints the columns in source order. A figure
+div such as `::: {.figure width=12em}` accepts a raw `tikzpicture`,
+`\input{diagram.tikz}`, or a standalone Markdown image. Add a nested
+`caption` div at the end for an unnumbered script-only caption. The
+[heat conduction example](examples/cli/waermeleitung.md) shows all fences.
+
+Use `![Description](diagram.pdf){width=12em}` for a standalone image
+with an explicit width, or `{height=60%}` for a tall diagram on a slide.
+A size is a length in `em`, `ex`, `cm`, `mm`, `pt`, or `in`, or a
+percentage: `width=60%` is `0.6\linewidth`, `height=60%` is
+`0.6\textheight`. Widths in em scale with the surrounding type. Given
+both, the image keeps its aspect ratio and fits inside them. An omitted
+size preserves the natural size. Every image is capped at the available
+line width. A figure div takes the same `width=` and `height=`.
+
+Anything else in an image's braces, such as `{scale=0.5}`,
+`{height=0.62\textheight}`, or a class, stops the build with the name
+of the Markdown file and the line of the image. Braces that hold no
+attributes, such as `{x}`, stay text. The kladde package loads TikZ and
+adjustbox; load any drawing-specific TikZ libraries in your template.
 
 ### Frame options, environments and commands
 
@@ -929,8 +971,8 @@ The current parser intentionally supports only a small, tested subset:
 - hard line breaks with a backslash at the end of a line
 - HTML comments (`<!-- ... -->`), preserved as LaTeX `%` comments
 - italics with `*text*` or `_text_`
-- bold with `**text**` or `__text__`; delimiters next to whitespace do not
-  count, and underscores inside a word (`snake_case_name`) stay literal
+- bold with `**text**` or `__text__`; italics and bold can nest, as in
+  `***both***`. Underscores inside a word (`snake_case_name`) stay literal
 - strikethrough with `~~text~~`
 - inline code with backticks, e.g. `` `code` ``; LaTeX special characters stay literal
 - inline links (`[label](target)`), reference links (`[label][ref]`,
@@ -946,20 +988,20 @@ The current parser intentionally supports only a small, tested subset:
 - display math with `$$...$$` or `\\[...\\]`
 - pipe tables, including inline formatting and math inside cells
 - LaTeX commands such as `\alpha`, `\cref{...}`, or `\textit{...}`
-- unordered lists with `-`, `*`, or `+`; blank lines between items keep
-  one list
-- ordered lists with `1.`, `1)`, or lowercase letters followed by a closing
-  parenthesis and whitespace, as in `a) First item`. The first marker sets
-  the starting number or letter (for example, `4.` or `c)`). Subsequent
-  items count consecutively. Switching between alphabetic and numeric
-  markers at the same indentation starts a new list.
-- nested lists and block content in list items: lines indented further than
-  the item's marker belong to the item and may hold further paragraphs,
-  fenced code, blockquotes, tables, display math, and nested lists. The
-  indentation up to the item's content column is removed. A marker indented
-  further than its parent's marker always nests (`1. a` followed by
-  `  - b`). A line without indentation ends the list, unless it is a lazy
-  continuation line (see below)
+- unordered lists with `-`, `*`, or `+`. Changing the bullet starts a new list.
+- ordered lists with one to nine digits followed by `.` or `)`, or a lowercase
+  letter followed by `)`. The first marker sets the starting number or letter.
+  Changing the delimiter or switching between letters and numbers starts a
+  new list. Only a numeric start of 1 can interrupt a paragraph without a
+  blank line. Alphabetic lists retain their Kladde behavior.
+- nested blocks in list items start at the item's content column or further
+  to the right. For example, a child of `1. Parent` needs at least three
+  spaces before its marker. A child of `- Parent` needs two. This also applies
+  to additional paragraphs, fenced code, quotes, tables, and display math.
+  Paragraphs can have lazy continuation lines (see below).
+- blank lines between items or between direct blocks of an item make the list
+  loose (`loose = true` in the AST). Blank lines inside fenced code or nested
+  lists do not affect the outer list. LaTeX controls the spacing between items.
 - single citations such as `@key`
 - Pandoc-style citation groups such as `[@key1; @key2]`, including locators such as `[@key, p. 433]`
 - referenced footnotes (`[^name]` with `[^name]: ...`) and inline footnotes (`^[...]`)
@@ -1175,8 +1217,7 @@ they do in CommonMark, Pandoc, or GitHub Markdown:
 - HTML entities such as `&copy;` (use the Unicode character)
 - hard line breaks with two trailing spaces
 - task lists
-- fully specified edge cases for nested inline elements (the emphasis rules
-  are a simplified version of CommonMark's)
+- nested links and emphasis inside raw HTML
 
 If you need such constructs, the preferred approach at the moment is usually
 direct LaTeX, for example as a `tex` code block or a raw LaTeX environment.
@@ -1285,6 +1326,34 @@ Project layout:
 - `kladde.sty` integrates Kladde into LuaLaTeX by loading that bundle.
 - `tests/` contains fixture tests, unit tests, golden snapshots, and LaTeX tests.
 - `scripts/` contains the bundler and development helpers.
+
+To inspect or edit the parsed tree before writing LaTeX, use the bundle
+directly. Pass the same resolved configuration to both stages.
+
+```lua
+local kladde = dofile("kladde.lua")
+local config = assert(kladde.resolve_config({ profile = "slides" }))
+local document = kladde.parse("## Title\n\nSome **text**.", config)
+kladde.walk(document, function(node)
+    if node.type == "text" then node.content = node.content:upper() end
+end)
+local tex, source_map = kladde.write(document, config)
+```
+
+`walk(document, enter, leave)` visits blocks and inlines depth first.
+Returning `false` from `enter` skips the children. The optional `leave`
+callback runs once per entered node, including skipped subtrees. Edit node
+fields in place and keep the list structure stable during traversal.
+The writer groups slides or handout annotations after the walk.
+
+Read `node.position` or `kladde.position(node)` for the node's original
+Markdown range. Both `start` and `finish` have a one-based `line` and a
+one-based UTF-8 byte `column`. The last byte is included. In `**Hi**`,
+the bold node spans columns 1–6 and its text spans 3–4. A footnote
+reference points to the reference itself and its resolved blocks point
+to the definition. Blank separators and generated nodes can have no
+position. Positions follow node identity, survive edits to the node's
+content, and are omitted by `pairs` when serializing the tree.
 
 How a Markdown file becomes TeX:
 

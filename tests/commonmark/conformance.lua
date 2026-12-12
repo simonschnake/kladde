@@ -77,7 +77,6 @@ end
 function conformance.html_canonical(html)
 	local out = {}
 	local index = 1
-	local in_item = 0
 	while index <= #html do
 		local first, last, closing, name, attributes = html:find("^<(/?)(%a[%w]*)([^>]*)>", index)
 		if first then
@@ -92,13 +91,10 @@ function conformance.html_canonical(html)
 				out[#out + 1] = "<code>" .. escape(decode_entities(html:sub(last + 1, finish - 1))) .. "</code>"
 				index = finish + #"</code>"
 			else
-				if name == "li" then in_item = in_item + (closing == "" and 1 or -1) end
 				if name == "a" and closing == "" then
 					out[#out + 1] = "<a " .. href(attributes:match('href="([^"]*)"') or "") .. ">"
 				elseif name == "img" then
 					out[#out + 1] = "<img " .. href(attributes:match('src="([^"]*)"') or "") .. ">"
-				elseif name == "p" and in_item > 0 then
-					out[#out + 1] = " "
 				elseif BLOCK_TAGS[name] or name == "em" or name == "strong" or name == "a" or name == "del" then
 					out[#out + 1] = "<" .. closing .. name .. ">"
 				else
@@ -163,7 +159,7 @@ local function paragraphs(text)
 	return table.concat(out)
 end
 
-blocks_canonical = function(blocks, in_item)
+blocks_canonical = function(blocks, tight_item)
 	local out = {}
 	for _, node in ipairs(blocks) do
 		local kind = node.type
@@ -171,7 +167,7 @@ blocks_canonical = function(blocks, in_item)
 			local tag = node.kind == "bullet" and "ul" or "ol"
 			out[#out + 1] = "<" .. tag .. ">"
 			for _, item in ipairs(node.content) do
-				out[#out + 1] = "<li>" .. blocks_canonical(item.content, true) .. "</li>"
+				out[#out + 1] = "<li>" .. blocks_canonical(item.content, not node.loose) .. "</li>"
 			end
 			out[#out + 1] = "</" .. tag .. ">"
 		elseif kind == "header" then
@@ -179,9 +175,9 @@ blocks_canonical = function(blocks, in_item)
 		elseif kind == "blank" then
 			-- Blank lines between blocks have no HTML.
 		elseif kind == "paragraph" then
-			-- The expected HTML turns paragraphs inside items into spaces.
+			-- Only tight lists omit the paragraph tags of direct children.
 			local text = paragraphs(inline_canonical(node.content))
-			out[#out + 1] = in_item and text:gsub("</?p>", " ") or text
+			out[#out + 1] = tight_item and text:gsub("</?p>", " ") or text
 		elseif kind == "horizontal_rule" then
 			out[#out + 1] = "<hr>"
 		elseif kind == "code" then

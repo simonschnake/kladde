@@ -7,9 +7,7 @@
 -- front matter names (text without one) and, where it matters, both
 -- audiences.
 
-local parse = require("kladde.parse")
-local write = require("kladde.write")
-local lecture = require("kladde.lecture")
+local positions = require("kladde.positions")
 local core = require("kladde.core")
 local diagnostics = require("kladde.diagnostics")
 local front_matter = require("kladde.front_matter")
@@ -21,6 +19,8 @@ local enum Severity
 end
 
 local record Diagnostic
+	end_line: integer
+	end_column: integer
 	line: integer
 	column: integer
 	severity: Severity
@@ -75,46 +75,23 @@ local function from_error(text: string, source_id: string): Diagnostic
 		category = category, message = message }
 end
 
--- The line and column of the nth occurrence of text in source, if any.
-local function locate(source: string, text: string, nth: integer): integer, integer
-	local position = 0
-	for _ = 1, nth do
-		position = source:find(text, position + 1, true)
-		if not position then return nil end
-	end
-	local prefix = source:sub(1, position - 1)
-	local _, newlines = prefix:gsub("\n", "")
-	return newlines + 1, position - ((prefix:match(".*()\n") as integer) or 0)
-end
-
--- Footnote and link warnings carry no position: find what they name.
-local function position_of(source: string, warning: diagnostics.Issue): integer, integer
-	if warning.line then return warning.line, warning.column or 1 end
-	if warning.category == "footnote" and warning.identifier and warning.identifier ~= "inline" then
-		local reference = "[^" .. warning.identifier .. "]"
-		if warning.kind == "duplicate" then
-			local line = locate(source, "\n" .. reference .. ":", 2)
-			if line then return line + 1, 1 end
-		end
-		local line, column = locate(source, reference, 1)
-		if line then return line, column end
-	elseif warning.category == "link" and warning.message then
-		local label = warning.message:match("%[(.-)%]")
-		local line = label and locate(source, "[" .. label .. "]:", 1)
-		if line then return line, 1 end
-	end
-	return 1, 1
-end
-
 -- defaults: settings for a file without them in its front matter, such as
 -- those of the project's .kladde file (kladde --check).
 function lint.check(source: string, source_id?: string, defaults?: {string: front_matter.Value}): {Diagnostic}
 	source_id = source_id or "Markdown"
-	local own, _, _, _, key_lines = front_matter.split((source:gsub("\r\n", "\n")))
+	local normalized = source:gsub("\r\n", "\n")
+	local own, _, _, _, key_lines = front_matter.split(normalized)
+	local lines: {string} = {}
+	for text in (normalized .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = text end
 	local metadata: {string: front_matter.Value} = {}
 	local result: {Diagnostic} = {}
 	local seen: {string: boolean} = {}
 	local function add(diagnostic: Diagnostic)
+		-- Line-only diagnostics (e.g. configuration errors) cover the line.
+		if not diagnostic.end_line then
+			diagnostic.end_line = diagnostic.line
+			diagnostic.end_column = math.max(diagnostic.column, #(lines[diagnostic.line] or ""))
+		end
 		local key = table.concat({ tostring(diagnostic.line), tostring(diagnostic.column),
 			diagnostic.severity, diagnostic.category, diagnostic.message }, "\0")
 		if seen[key] then return end
@@ -142,25 +119,34 @@ function lint.check(source: string, source_id?: string, defaults?: {string: fron
 			add({ line = 1, column = 1, severity = "error", category = "front-matter", message = config_error })
 			config = core.resolve_config({ audience = overrides.audience, collect_errors = true })
 		end
-		local ok, document = pcall(parse, source, config, source_id)
+		local ok, document = pcall(core.parse, source, config, source_id)
 		if not ok then
 			add(from_error(tostring(document), source_id))
 		else
 			local failed = false
 			for _, warning in ipairs(document.warnings or {}) do
-				local line, column = position_of(source, warning)
+				local range = positions.ranges[warning]
+				local line = range and range.start.line or warning.line or 1
+				local column = range and range.start.column or warning.column or 1
+				local ending, final: integer, integer
+				if range then
+					ending, final = range.finish.line, range.finish.column
+				elseif warning.delimiter then
+					ending, final = line, column + #warning.delimiter - 1
+				elseif warning.environment then
+					local command = warning.kind == "unexpected-end" and "end" or "begin"
+					local _, last = (lines[line] or ""):find("\\" .. command .. "%s*{[^}]+}", column)
+					if last then ending, final = line, last end
+				end
 				failed = failed or warning.kind == "error"
-				add({ line = line, column = column,
+				add({ line = line, column = column, end_line = ending, end_column = final,
 					severity = warning.kind == "error" and "error" or "warning",
 					category = warning.category, message = diagnostics.describe(warning) })
 			end
 			-- After a collected error the tree is incomplete; writing it would
 			-- only report that again.
 			if not failed then
-				local written, failure = pcall(function(): string
-					if config.profile then document = lecture.structure(document, config) end
-					return (write(document, config))
-				end)
+				local written, failure = pcall(core.write, document, config)
 				if not written then add(from_error(tostring(failure), source_id)) end
 			end
 		end

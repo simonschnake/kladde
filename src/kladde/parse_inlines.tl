@@ -1,3 +1,6 @@
+local inline_tokens = require("kladde.inline_tokens")
+local emphasis = require("kladde.emphasis")
+local positions = require("kladde.positions")
 local lpeg = require("lpeg")
 local nodes = require("kladde.nodes")
 local math_parser = require("kladde.math")
@@ -10,7 +13,7 @@ local type diagnostics = require("kladde.diagnostics")
 local type Issue = diagnostics.Issue
 local type Inline = nodes.Inline
 
-local type Locate = function(integer): (integer, integer)
+local type Locate = positions.Locate
 
 local record Options
 	locate: Locate
@@ -132,65 +135,9 @@ end
 -- Formatting
 --------------------
 
--- Simplified CommonMark flanking rules: an opening delimiter is not followed
--- by whitespace and a closing one not preceded by it. Underscores also may
--- not open or close inside a word, so snake_case_names stay literal.
-local word = "[%w\128-\255]"
-
-local function opener(delimiter: string, intraword: boolean): lpeg.Pattern
-	return Cmt(P(delimiter), function(subject: string, position: integer): boolean
-		local following = subject:sub(position, position)
-		if following == "" or following:match("%s") then return false end
-		return intraword or not subject:sub(position - #delimiter - 1, position - #delimiter - 1):match(word)
-	end)
+grammar.run = C(P("*") ^ 1 + P("_") ^ 1 + P("~~")) / function(t: string): Inline
+	return nodes.text(t)
 end
-
-local function closer(delimiter: string, intraword: boolean): lpeg.Pattern
-	return Cmt(P(delimiter), function(subject: string, position: integer): boolean
-		local preceding = subject:sub(position - #delimiter - 1, position - #delimiter - 1)
-		if preceding == "" or preceding:match("%s") then return false end
-		return intraword or not subject:sub(position, position):match(word)
-	end)
-end
-
-grammar.italic_star = opener("*", true)
-	* Ct((V("final_elements") + V("bold") + V("text")) ^ 1)
-	* closer("*", true)
-	/ function(t: {Inline}): Inline
-		return nodes.italic(t)
-	end
-
-grammar.italic_underline = opener("_", false)
-	* Ct((V("final_elements") + V("bold") + V("strikethrough") + V("text")) ^ 1)
-	* closer("_", false)
-	/ function(t: {Inline}): Inline
-		return nodes.italic(t)
-	end
-
-grammar.italic = V("italic_star") + V("italic_underline")
-
-grammar.bold_star = opener("**", true)
-	* Ct((V("final_elements") + V("italic") + V("strikethrough") + V("text")) ^ 1)
-	* closer("**", true)
-	/ function(t: {Inline}): Inline
-		return nodes.bold(t)
-	end
-
-grammar.bold_underline = opener("__", false)
-	* Ct((V("final_elements") + V("italic") + V("text")) ^ 1)
-	* closer("__", false)
-	/ function(t: {Inline}): Inline
-		return nodes.bold(t)
-	end
-
-grammar.bold = V("bold_star") + V("bold_underline")
-
-grammar.strikethrough = P("~~")
-	* Ct((V("final_elements") + V("italic") + V("bold") + V("text")) ^ 1)
-	* P("~~")
-	/ function(t: {Inline}): Inline
-		return nodes.strikethrough(t)
-	end
 
 --------------------
 -- Text
@@ -205,12 +152,20 @@ end
 --------------------
 
 grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd")
-grammar.elements = V("final_elements") + V("italic") + V("bold") + V("strikethrough")
+grammar.elements = V("final_elements") + V("run")
 
 -- A special character that starts no construct (an unclosed `*`, a trailing
 -- backslash) stays literal instead of failing the whole paragraph.
 grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~")) / function(t: string): Inline
 	return nodes.text(t)
+end
+
+-- Capture delimiters too, including nested emphasis and opaque code spans.
+for _, rule in ipairs({ "elements", "text", "stray" }) do
+	grammar[rule] = Cp() * grammar[rule] * Cp() / function(first: integer, node: Inline, after: integer): Inline
+		positions.offsets[node] = { first = first, last = after - 1 }
+		return node
+	end
 end
 
 grammar[1] = Ct((V("elements") + V("text") + V("stray")) ^ 0)
@@ -222,7 +177,14 @@ local function merge_text(list: {Inline}): {Inline}
 	for _, node in ipairs(list) do
 		local previous = merged[#merged]
 		if node is nodes.Text and previous and previous is nodes.Text then
-			merged[#merged] = nodes.text(previous.content .. node.content)
+			local combined = nodes.text(previous.content .. node.content)
+			local left, right = positions.ranges[previous], positions.ranges[node]
+			if left and right then
+				positions.set(combined, { start = left.start, finish = right.finish })
+			else
+				positions.set(combined, left or right)
+			end
+			merged[#merged] = combined
 		else
 			merged[#merged + 1] = node
 		end
@@ -243,10 +205,7 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 			return parse_inlines(content, { disable_footnotes = true, resolve_reference = options.resolve_reference,
 				locate = offset_locator(position, options.locate) })
 		end, options.disable_footnotes)
-	local function locate_after_footnotes(position: integer): integer, integer
-		if not options.locate then return nil, nil end
-		return options.locate(links.source_position(footnote_protected, footnote_tokens, position))
-	end
+	local locate_after_footnotes = inline_tokens.locator(footnote_protected, footnote_tokens, options.locate)
 	local link_protected, link_tokens, link_warnings = links.protect(footnote_protected,
 		function(label: string, position: integer): {Inline}, {Issue}
 			return parse_inlines(label, { allow_display = false, disable_links = true, link_label = true,
@@ -254,28 +213,63 @@ local function parse_inlines(str: string, options?: Options): {Inline}, {Issue}
 		end, { disable_links = options.disable_links, link_label = options.link_label,
 			resolve_reference = options.resolve_reference,
 			line_at = function(position: integer): integer
-				local line = locate_after_footnotes(position)
+				local line = locate_after_footnotes and locate_after_footnotes(position)
 				return line
 			end })
+	local locate_after_links = inline_tokens.locator(link_protected, link_tokens, locate_after_footnotes)
 	local protected, tokens, math_warnings = math_parser.protect_inlines(link_protected, { allow_display = options.allow_display })
 	local warnings: {Issue} = {}
 	for _, warning in ipairs(math_warnings) do
-		warning.line, warning.column = locate_after_footnotes(
-			links.source_position(link_protected, link_tokens, warning.position))
+		if locate_after_links then warning.line, warning.column = locate_after_links(warning.position) end
 		warnings[#warnings + 1] = warning
 	end
 	for _, warning in ipairs(link_warnings) do warnings[#warnings + 1] = warning end
 	for _, warning in ipairs(footnote_warnings) do
 		if not warning.line and warning.position and options.locate then
 			warning.line, warning.column = options.locate(warning.position)
+			for _, token in ipairs(footnote_tokens) do
+				if token.source_start == warning.position then
+					positions.ranges[warning] = positions.ranges[token.node]
+					break
+				end
+			end
 		end
 		warnings[#warnings + 1] = warning
 	end
 	local parsed = inline_pattern:match(protected) as {Inline}
 	if parsed == nil then
 		parsed = { nodes.text(protected) }
+		positions.offsets[parsed[1]] = { first = 1, last = #protected }
 	end
+	parsed = emphasis.resolve(protected, parsed)
 	local expanded = links.expand(links.expand(math_parser.expand_tokens(parsed, tokens), link_tokens), footnote_tokens)
+	if locate_after_links then
+		local widths: {string: integer} = {}
+		for number, node in ipairs(tokens.nodes) do
+			local width = #(nodes.content(node) as string)
+			if node is nodes.DisplayMath then width = width + 4 end
+			widths[placeholders.make(tokens.prefix, number)] = width
+		end
+		local locate = positions.remap(protected, placeholders.pattern, widths, locate_after_links)
+		-- Paragraphs keep synthetic leading newlines for the writer.
+		local first = protected:find("[^\n]") or 1
+		local last = #(protected:gsub("\n+$", ""))
+		nodes.walk(expanded, function(node: nodes.Any): boolean
+			local span = positions.offsets[node]
+			if not span then return false end
+			positions.offsets[node] = nil
+			local start = math.max(first, span.first)
+			local finish = math.min(last, span.last)
+			if start <= finish then positions.locate(node, start, finish, locate) end
+			-- A recursively parsed label may still contain an outer
+			-- footnote token. Its later slices need this label's locator.
+			if options.link_label and node is nodes.Text and node.content:find(placeholders.pattern) then
+				span.locate = locate
+				positions.offsets[node] = span
+			end
+			return true
+		end)
+	end
 	return merge_text(expanded), warnings
 end
 

@@ -105,9 +105,9 @@ local record InlineImage is NodeBase where self.type == "inline_image"
 	height: string
 end
 
-local type Inline = Text | Bold | Italic | Strikethrough | Verbatim | LatexCmd
-	| Citation | ParenCitation | InlineMath | DisplayMath | Link | Footnote
-	| Literal | Other | LineBreak | InlineImage | Span
+local type InlineContainer = Bold | Italic | Strikethrough | Link | Other | Span
+local type Inline = InlineContainer | Text | Verbatim | LatexCmd | Citation | ParenCitation
+	| InlineMath | DisplayMath | Footnote | Literal | LineBreak | InlineImage
 
 --------------------
 -- Blocks shared by both stages
@@ -179,6 +179,8 @@ end
 local record RawList is NodeBase where self.type == "list"
 	kind: string
 	start: integer
+	delimiter: string
+	loose: boolean
 	content: {RawListItem}
 end
 
@@ -237,9 +239,49 @@ local record EnvironmentBegin is NodeBase where self.type == "environment_begin"
 	heading: {Inline}
 end
 
+-- Div markers: divs.select puts them where a rendered div opens and closes,
+-- and only the writer turns them into LaTeX. (Until divs are containers,
+-- the content between two markers is the div's.)
+local record EnvironmentEnd is NodeBase where self.type == "environment_end"
+	name: string
+end
+
+-- ::: columns, on slides only; arguments are raw LaTeX, as written.
+local record ColumnsBegin is NodeBase where self.type == "columns_begin"
+	arguments: string
+end
+
+local record ColumnsEnd is NodeBase where self.type == "columns_end"
+end
+
+-- ::: column: its width as written (arguments, raw LaTeX) or, on slides, the
+-- number of visible columns sharing the line (count, set when they close).
+local record ColumnBegin is NodeBase where self.type == "column_begin"
+	arguments: string
+	count: integer
+end
+
+local record ColumnEnd is NodeBase where self.type == "column_end"
+end
+
+local record FigureBegin is NodeBase where self.type == "figure_begin"
+	-- As for Image; nil when the size could not be read.
+	width: string
+	height: string
+end
+
+-- The ::: caption of a figure: the figure's content ends before it.
+local record Caption is NodeBase where self.type == "caption"
+end
+
+local record FigureEnd is NodeBase where self.type == "figure_end"
+	caption: boolean
+end
+
 local type RawBlock = RawHeader | RawList | RawParagraph | Blank | RawBlockquote
 	| RawTable | FootnoteDefinition | LinkDefinition | DivFence | HorizontalRule | Latex | Code
 	| DisplayMath | Image | SlideBreak | SlidePause | SlideNote | SlideFooter | EnvironmentBegin
+	| EnvironmentEnd | ColumnsBegin | ColumnsEnd | ColumnBegin | ColumnEnd | FigureBegin | Caption | FigureEnd
 
 --------------------
 -- Parsed blocks
@@ -263,6 +305,7 @@ end
 local record List is NodeBase where self.type == "list"
 	kind: string
 	start: integer
+	loose: boolean
 	content: {ListItem}
 end
 
@@ -305,6 +348,7 @@ local type Block = Header | List | ListItem | Paragraph | Blank | Blockquote | T
 	| HorizontalRule | Latex | Code | DisplayMath | Image | SlideBreak
 	| SlidePause | SlideNote | SlideFooter | SlideFrame | LectureAnnotations
 	| SlideParagraph | SlideSubheading | EnvironmentBegin
+	| EnvironmentEnd | ColumnsBegin | ColumnsEnd | ColumnBegin | ColumnEnd | FigureBegin | Caption | FigureEnd
 
 -- Any parsed node, for traversals that treat inlines and blocks alike.
 local type Any = Inline | Block
@@ -323,10 +367,7 @@ end
 
 -- Types are exported as aliases: nested records would emit runtime tables.
 local record nodes
-	-- The source line a block starts on, beside the AST so node tables (and
-	-- tests comparing them) stay as they are. Weak keys: it never keeps a
-	-- node alive.
-	source_lines: {any: integer}
+	type Visitor = function(Any): boolean
 	type Inline = Inline
 	type RawBlock = RawBlock
 	type Block = Block
@@ -371,6 +412,14 @@ local record nodes
 	type LinkDefinition = LinkDefinition
 	type DivFence = DivFence
 	type EnvironmentBegin = EnvironmentBegin
+	type EnvironmentEnd = EnvironmentEnd
+	type ColumnsBegin = ColumnsBegin
+	type ColumnsEnd = ColumnsEnd
+	type ColumnBegin = ColumnBegin
+	type ColumnEnd = ColumnEnd
+	type FigureBegin = FigureBegin
+	type Caption = Caption
+	type FigureEnd = FigureEnd
 
 	type Paragraph = Paragraph
 	type Header = Header
@@ -405,8 +454,7 @@ local NO_CHILDREN: {{Any}} = {}
 -- leaf). This is the one place that knows which nodes have children; every
 -- traversal goes through it, so a new container is seen everywhere at once.
 function nodes.children(node: Any): {{Any}}
-	if node is Bold or node is Italic or node is Strikethrough or node is Link or node is Other
-		or node is Span or node is Paragraph or node is Header or node is SlideSubheading then
+	if node is InlineContainer or node is Paragraph or node is Header or node is SlideSubheading then
 		return { node.content as {Any} }
 	elseif node is Blockquote or node is ListItem or node is SlideNote then
 		return { node.content as {Any} }
@@ -442,12 +490,14 @@ function nodes.children(node: Any): {{Any}}
 end
 
 -- Visit every node of list and below it, in source order. When visit
--- returns false, the node's children are left out.
-function nodes.walk(list: {Any}, visit: function(Any): boolean)
+-- returns false, skip its children. Each visit still has a matching leave,
+-- including leaves and skipped subtrees. Edit fields in place, not list indices.
+function nodes.walk(list: {Any}, visit: nodes.Visitor, leave?: function(Any))
 	for _, node in ipairs(list) do
 		if visit(node) ~= false then
-			for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit) end
+			for _, children in ipairs(nodes.children(node)) do nodes.walk(children, visit, leave) end
 		end
+		if leave then leave(node) end
 	end
 end
 
@@ -466,7 +516,7 @@ end
 -- the like), or nil. Footnotes are left out: the passes that use this put
 -- them into the tree last.
 function nodes.inline_content(node: Inline): {Inline}
-	if node is Bold or node is Italic or node is Strikethrough or node is Link or node is Other or node is Span then
+	if node is InlineContainer then
 		return node.content
 	end
 	return nil
@@ -521,8 +571,8 @@ function nodes.latex(content: string): Latex
 	return { type = "latex", content = content }
 end
 
-function nodes.raw_list(kind: string, start: integer): RawList
-	return { type = "list", kind = kind, start = start, content = {} }
+function nodes.raw_list(kind: string, start: integer, delimiter: string): RawList
+	return { type = "list", kind = kind, start = start, delimiter = delimiter, loose = false, content = {} }
 end
 
 function nodes.raw_list_item(content: string): RawListItem
@@ -540,8 +590,6 @@ end
 function nodes.table(headers: {string}, alignments: {string}, rows: {{string}}): RawTable
 	return { type = "table", headers = headers, alignments = alignments, rows = rows }
 end
-
-nodes.source_lines = setmetatable({} as {any: integer}, { __mode = "k" } as metatable<{any: integer}>)
 
 function nodes.raw_paragraph(content: string): RawParagraph
 	return { type = "paragraph", content = content }

@@ -1,3 +1,4 @@
+local positions = require("kladde.positions")
 local default_config = require "kladde.default_config"
 
 local type Config = default_config
@@ -12,9 +13,9 @@ end
 
 global kpse: Kpse
 
-local parse = require("kladde.parse")
+local nodes = require("kladde.nodes")
 local diagnostics = require("kladde.diagnostics")
-local write = require("kladde.write")
+local write_latex = require("kladde.write")
 local lecture = require "kladde.lecture"
 local fu = require "kladde.fileutils"
 local layout = require "kladde.layout"
@@ -25,7 +26,7 @@ local record core
 end
 -- Increase this whenever parser or writer behavior changes so existing output
 -- files are regenerated instead of serving stale LaTeX from the cache.
-local CACHE_VERSION = "v33"
+local CACHE_VERSION = "v34"
 
 local function copy_table(value: any): any
     if type(value) ~= "table" then
@@ -89,6 +90,27 @@ local function resolve_config(cfg?: ConfigOverrides): Config, string
 end
 
 core.resolve_config = resolve_config
+
+-- In-memory pipeline. Pass the same resolved config to parse and write.
+-- Walk the parsed document before arranging its blocks into lecture frames.
+local parse = require("kladde.parse")
+function core.parse(source: string, config?: Config, source_id?: string): nodes.Document
+    return parse(source, config or default_config, source_id)
+end
+
+function core.position(node: nodes.Any): positions.Range
+    return positions.ranges[node]
+end
+
+function core.walk(document: nodes.Document, visit: nodes.Visitor, leave?: function(nodes.Any))
+    nodes.walk(document, visit, leave)
+end
+
+function core.write(document: nodes.Document, config?: Config): string, {{integer}}
+    config = config or default_config
+    if config.profile then document = lecture.structure(document, config) end
+    return write_latex(document, config)
+end
 
 function core.get_output_path(input_path: string, cfg?: ConfigOverrides): string, string
     local config, err = resolve_config(cfg)
@@ -163,11 +185,11 @@ end
 -- Beside each fragment, which TeX line starts the block from which source
 -- line, so a LaTeX error can be reported at its Markdown line (kladde CLI):
 --
---   % kladde source map 2 <cache key>
+--   % kladde source map 3 <cache key>
 --   source notes.md
---   12 4 p
+--   12 4 p 3 6 18
 --
--- One "TEXLINE SOURCELINE" entry per block, in order; a line between two
+-- One "TEXLINE SOURCELINE [KIND] COLUMN ENDLINE ENDCOLUMN" entry per block, in order; a line between two
 -- entries belongs to the earlier one. "p" marks a paragraph, whose TeX lines
 -- follow its source lines one to one; "f" the end of a slide frame, where
 -- beamer reports the errors of the whole frame, with the slide's line.
@@ -175,14 +197,15 @@ function core.map_path(output_path: string): string
     return (output_path:gsub("%.tex$", "")) .. ".map"
 end
 
-local MAP_HEADER = "% kladde source map 2 "
+local MAP_HEADER = "% kladde source map 3 "
 
 function core.format_map(source: string, map: {{integer}}, offset: integer, cache_key?: string): string
     local header = cache_key and (MAP_HEADER .. cache_key) or "% kladde source map 1"
     local lines = { header, "source " .. source }
     for _, pair in ipairs(map) do
         local kind = pair[3] == 1 and " p" or pair[3] == 2 and " f" or ""
-        lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind
+        local range = pair[4] and (" %d %d %d"):format(pair[4], pair[5], pair[6]) or ""
+        lines[#lines + 1] = (pair[1] + offset) .. " " .. pair[2] .. kind .. range
     end
     return table.concat(lines, "\n") .. "\n"
 end
@@ -225,14 +248,16 @@ function core.convert(input_path: string, cfg?: ConfigOverrides): string, string
         return output_path
     end
 
-	local ok, ast = pcall(parse, content, config, input_path)
+	local ok, ast = pcall(core.parse, content, config, input_path)
 	if not ok then return nil, ast as string end
 	for _, warning in ipairs(ast.warnings or {}) do
-		local location = warning.line and (input_path .. ":" .. warning.line .. ":" .. warning.column .. ": ") or ""
+		local range = positions.ranges[warning]
+		local line = range and range.start.line or warning.line
+		local column = range and range.start.column or warning.column or 1
+		local location = line and (input_path .. ":" .. line .. ":" .. column .. ": ") or ""
 		io.stderr:write("kladde warning [" .. warning.category .. "] " .. location .. diagnostics.describe(warning) .. "\n")
 	end
-	if config.profile then ast = lecture.structure(ast, config) end
-	local tex, map = write(ast, config)
+	local tex, map = core.write(ast, config)
 	if config.final_par then tex = tex .. "\n\\par\n" end
 
     -- Add a cache fingerprint to the first line of the output file.

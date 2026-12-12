@@ -8,13 +8,13 @@ return function(luaunit)
 			.. "---\n\n<!-- # not a heading -->\n- item\n\n  ::: instructor\n  Hint\n  :::\n\n> ::: tip\n> open\n"
 		local entries = outline.read(source)
 		luaunit.assertEquals(entries, {
-			{ type = "heading", line = 4, level = 1, text = "Part" },
-			{ type = "heading", line = 6, level = 2, text = "Slide" },
-			{ type = "div", line = 8, end_line = 12, level = 1, text = "columns" },
-			{ type = "div", line = 9, end_line = 11, level = 2, text = "column" },
-			{ type = "slide_break", line = 14 },
-			{ type = "div", line = 19, end_line = 21, level = 1, text = "instructor" },
-			{ type = "div", line = 23, level = 1, text = "tip" },
+			{ type = "heading", line = 4, column = 1, end_line = 4, end_column = 6, level = 1, text = "Part" },
+			{ type = "heading", line = 6, column = 1, end_line = 6, end_column = 20, level = 2, text = "Slide" },
+			{ type = "div", line = 8, column = 1, end_line = 12, end_column = 3, level = 1, text = "columns" },
+			{ type = "div", line = 9, column = 1, end_line = 11, end_column = 4, level = 2, text = "column" },
+			{ type = "slide_break", line = 14, column = 1, end_line = 14, end_column = 3 },
+			{ type = "div", line = 19, column = 3, end_line = 21, end_column = 5, level = 1, text = "instructor" },
+			{ type = "div", line = 23, column = 3, level = 1, text = "tip" },
 		})
 		luaunit.assertEquals(outline.format(entries),
 			"    4  # Part\n"
@@ -33,23 +33,23 @@ return function(luaunit)
 	function test_outline_binds_divs_to_their_container()
 		local source = "> ::: tip\n> open\n\n::: note\nText\n:::\n\n::: outer\n- item\n\n  ::: inner\n  x\n  :::\n:::\n"
 		luaunit.assertEquals(outline.read(source), {
-			{ type = "div", line = 1, level = 1, text = "tip" },
-			{ type = "div", line = 4, end_line = 6, level = 1, text = "note" },
-			{ type = "div", line = 8, end_line = 14, level = 1, text = "outer" },
-			{ type = "div", line = 11, end_line = 13, level = 2, text = "inner" },
+			{ type = "div", line = 1, column = 3, level = 1, text = "tip" },
+			{ type = "div", line = 4, column = 1, end_line = 6, end_column = 3, level = 1, text = "note" },
+			{ type = "div", line = 8, column = 1, end_line = 14, end_column = 3, level = 1, text = "outer" },
+			{ type = "div", line = 11, column = 3, end_line = 13, end_column = 5, level = 2, text = "inner" },
 		})
 		-- A closing fence in a quote does not close the document's div.
 		luaunit.assertEquals(outline.read("::: a\n> :::\n:::\n"), {
-			{ type = "div", line = 1, end_line = 3, level = 1, text = "a" },
+			{ type = "div", line = 1, column = 1, end_line = 3, end_column = 3, level = 1, text = "a" },
 		})
 		-- Fences in code are text.
 		luaunit.assertEquals(outline.read("```\n::: hidden\n```\n::: shown\n:::\n"), {
-			{ type = "div", line = 4, end_line = 5, level = 1, text = "shown" },
+			{ type = "div", line = 4, column = 1, end_line = 5, end_column = 3, level = 1, text = "shown" },
 		})
 	end
 
 	function test_outline_keeps_attributes_without_classes()
 		local entries = outline.read("::: {#id key=value}\nText\n:::\n:::\n")
-		luaunit.assertEquals(entries, { { type = "div", line = 1, end_line = 3, level = 1, text = "{#id key=value}" } })
+		luaunit.assertEquals(entries, { { type = "div", line = 1, column = 1, end_line = 3, end_column = 3, level = 1, text = "{#id key=value}" } })
 	end
 end
