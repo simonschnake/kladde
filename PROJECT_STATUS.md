@@ -1,8 +1,8 @@
 # Kladde Projektstatus
 
 Stand: 13. Dezember 2026, Version 0.6.0; Änderungen danach stehen in
-CHANGELOG.md unter „Unreleased“. Die genaue Syntax und Installation stehen in
-README.md, die Abbildung auf LaTeX in LATEX-MAPPING.md.
+CHANGELOG.md unter „Unreleased“. Die Installation steht in README.md, die genaue
+Syntax und Bedienung in manual/, die Abbildung auf LaTeX in LATEX-MAPPING.md.
 
 ## Aktueller Stand
 
@@ -139,7 +139,7 @@ HTML der Spezifikation verglichen. `tests/commonmark/report.md` zeigt den
 Stand je Abschnitt: Jedes nicht bestandene Beispiel ist eine begründete,
 bewusste Abweichung, offen ist keines. Die Gründe (HTML, eingerückte
 Codeblöcke, Setext mit `---`, TeX-Escapes, `@` nach Satzzeichen) nennt auch
-die README unter „Deliberately unsupported“. `make test` schlägt fehl, wenn
+manual/markdown.md unter „Differences from CommonMark“. `make test` schlägt fehl, wenn
 ein bestandenes Beispiel zurückfällt oder eine Abweichung plötzlich besteht.
 Nach Änderungen: `lua tests/commonmark/conformance.lua --update`.
 

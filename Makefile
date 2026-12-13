@@ -12,11 +12,19 @@ DIST_ARCHIVE := $(DIST_DIR)/$(PACKAGE).tar.xz
 OVERLEAF_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)-overleaf
 OVERLEAF_ARCHIVE := $(DIST_DIR)/$(PACKAGE)-overleaf.zip
 TLMGR_USER_TREE ?= $(abspath $(DIST_DIR)/tlmgr-usertree)
+# The documentation and every file it links to, shipped with their paths in
+# the repository so that the links work in both archives.
+DOC_MARKDOWN := README.md CHANGELOG.md CONTRIBUTING.md LATEX-MAPPING.md $(wildcard manual/*.md)
+DOC_FILES := $(DOC_MARKDOWN) LICENSE $(wildcard examples/cli/*.md examples/cli/*.tex) \
+	tests/lecture/lecture.md tests/lecture/handout.tex tests/lecture/slides.tex \
+	tests/lecture/style.tex tests/commonmark/report.md
+DOC_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)-doc
 
-.PHONY: test coverage coverage-cli parser-diff realdocs-diff pdf-diff compile-fuzz golden-update fuzz latex-smoke latex-lecture lecture-handout lecture-slides lecture-blocks cli-texlua install-cli uninstall-cli cli-dist-check dist overleaf-zip clean-dist tlmgr-install-dry-run
+.PHONY: test doc-tree coverage coverage-cli parser-diff realdocs-diff pdf-diff compile-fuzz golden-update fuzz latex-smoke latex-lecture lecture-handout lecture-slides lecture-blocks cli-texlua install-cli uninstall-cli cli-dist-check dist overleaf-zip clean-dist tlmgr-install-dry-run
 
 test:
 	$(LUA) tests/run.lua
+	$(LUA) tests/doc_links.lua . $(DOC_MARKDOWN)
 	$(LUA) tests/golden.lua
 	@$(MAKE) --no-print-directory fuzz FUZZ_SAMPLES=$(TEST_FUZZ_SAMPLES)
 
@@ -208,7 +216,7 @@ latex-lecture: lecture-handout lecture-slides lecture-blocks
 	cd tests/lecture && sh check-pdfs.sh
 
 lecture-handout: LECTURE_JOB = handout
-lecture-slides: LECTURE_JOB = folien
+lecture-slides: LECTURE_JOB = slides
 lecture-blocks: LECTURE_JOB = blocks
 lecture-handout lecture-slides lecture-blocks:
 	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -recorder -interaction=nonstopmode -halt-on-error $(LECTURE_JOB).tex
@@ -251,15 +259,26 @@ dist: teal-check
 overleaf-zip: $(OVERLEAF_ARCHIVE)
 
 
-$(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex) README.md CHANGELOG.md LICENSE
+# The documentation folder of both archives; it fails when a shipped page
+# links to a file that is not shipped.
+doc-tree: $(DOC_FILES) tests/doc_links.lua
+	@rm -rf "$(DOC_BUILD_DIR)"
+	@for file in $(DOC_FILES); do \
+		mkdir -p "$(DOC_BUILD_DIR)/$$(dirname "$$file")" && cp "$$file" "$(DOC_BUILD_DIR)/$$file" || exit 1; \
+	done
+	@$(LUA) tests/doc_links.lua "$(DOC_BUILD_DIR)" $(DOC_MARKDOWN)
+
+$(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex) $(DOC_FILES) tests/doc_links.lua
+	@$(MAKE) --no-print-directory doc-tree
 	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde"
 	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde"
-	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde"
+	@rm -rf "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde"
+	@mkdir -p "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex"
 	@mkdir -p "$(DIST_BUILD_DIR)/tlpkg/tlpobj"
 	@cp kladde.sty "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
 	@cp kladde.lua kladde-cli.lua "$(DIST_BUILD_DIR)/texmf-dist/scripts/kladde/"
 	@cp templates/*.tex "$(DIST_BUILD_DIR)/texmf-dist/tex/latex/kladde/"
-	@cp README.md CHANGELOG.md LICENSE "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde/"
+	@cp -R "$(DOC_BUILD_DIR)" "$(DIST_BUILD_DIR)/texmf-dist/doc/lualatex/kladde"
 	@{ \
 		echo "name $(PACKAGE)"; \
 		echo "category Package"; \
@@ -287,10 +306,15 @@ $(DIST_ARCHIVE): kladde.sty kladde.lua kladde-cli.lua $(wildcard templates/*.tex
 	@COPYFILE_DISABLE=1 tar -C "$(DIST_BUILD_DIR)" -cf - texmf-dist tlpkg | xz -9e > "$(DIST_ARCHIVE)"
 	@echo "Built $(DIST_ARCHIVE)"
 
-$(OVERLEAF_ARCHIVE): kladde.sty kladde.lua README.md LICENSE
+# kladde.sty and kladde.lua belong at the top of the Overleaf project; the
+# documentation stays together in kladde-doc/, so its links work there too.
+$(OVERLEAF_ARCHIVE): kladde.sty kladde.lua $(DOC_FILES) tests/doc_links.lua
+	@$(MAKE) --no-print-directory doc-tree
+	@rm -rf "$(OVERLEAF_BUILD_DIR)" "$(OVERLEAF_ARCHIVE)"
 	@mkdir -p "$(OVERLEAF_BUILD_DIR)"
-	@cp kladde.sty kladde.lua README.md LICENSE "$(OVERLEAF_BUILD_DIR)/"
-	@cd "$(OVERLEAF_BUILD_DIR)" && zip -qr "$(abspath $(OVERLEAF_ARCHIVE))" kladde.sty kladde.lua README.md LICENSE
+	@cp kladde.sty kladde.lua LICENSE "$(OVERLEAF_BUILD_DIR)/"
+	@cp -R "$(DOC_BUILD_DIR)" "$(OVERLEAF_BUILD_DIR)/kladde-doc"
+	@cd "$(OVERLEAF_BUILD_DIR)" && zip -qr "$(abspath $(OVERLEAF_ARCHIVE))" kladde.sty kladde.lua LICENSE kladde-doc
 	@echo "Built $(OVERLEAF_ARCHIVE)"
 
 tlmgr-install-dry-run: dist

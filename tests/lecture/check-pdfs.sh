@@ -2,15 +2,15 @@
 set -eu
 
 test "$(pdfinfo handout.pdf | awk '/^Pages:/ {print $2}')" = 1
-test "$(pdfinfo folien.pdf | awk '/^Pages:/ {print $2}')" = 4
-pdfinfo folien.pdf | awk '/^Page size:/ {
+test "$(pdfinfo slides.pdf | awk '/^Pages:/ {print $2}')" = 4
+pdfinfo slides.pdf | awk '/^Page size:/ {
     found = ($3 > 496.05 && $3 < 496.08 && $5 > 279.02 && $5 < 279.05)
 } END { exit !found }'
-pdftotext handout.pdf - | grep -Fq 'Der Schwarzschild-Radius'
-if pdftotext handout.pdf - | grep -Fq 'Die Geometrie außerhalb des Horizonts'; then exit 1; fi
-if pdftotext -f 1 -l 1 folien.pdf - | grep -Fq '2𝐺𝑀'; then exit 1; fi
-pdftotext -f 2 -l 2 folien.pdf - | grep -Fq '2𝐺𝑀'
-pdftotext -f 3 -l 3 folien.pdf - | tr '\n' ' ' | grep -Fq 'Die Geometrie außerhalb des Horizonts'
+pdftotext handout.pdf - | grep -Fq 'The Schwarzschild radius'
+if pdftotext handout.pdf - | grep -Fq 'The geometry outside the horizon'; then exit 1; fi
+if pdftotext -f 1 -l 1 slides.pdf - | grep -Fq '2𝐺𝑀'; then exit 1; fi
+pdftotext -f 2 -l 2 slides.pdf - | grep -Fq '2𝐺𝑀'
+pdftotext -f 3 -l 3 slides.pdf - | tr '\n' ' ' | grep -Fq 'The geometry outside the horizon'
 pdftotext blocks.pdf - | grep -Fq 'Beispielcode'
 pdftotext blocks.pdf - | grep -Fq 'Eine Fußnote'
 grep -Eq '^INPUT (\./)?blocks\.md$' blocks.fls

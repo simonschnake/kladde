@@ -1,21 +1,21 @@
-% Im Repository ausführen:
-% kladde examples/cli/beispiel.md --template examples/cli/text.tex --title "Ein kurzer Text"
-% Für ein Vorlesungshandout: --format handout --slide-level 2 --writing-margin
-% Mit -o DATEI.pdf lässt sich der Ausgabepfad festlegen.
+% Run from the repository root:
+% kladde examples/cli/heat-capacity.md --template examples/cli/text.tex --title "A short text"
+% For a lecture handout: --format handout --slide-level 2 --writing-margin
+% -o FILE.pdf sets the output path.
 
-% Die CLI erzeugt diese Datei. Klassenoptionen brauchen sie vor \documentclass.
+% The CLI writes this file. Class options need it before \documentclass.
 \input{kladde-template.tex}
 \ifx\KladdeFontSize\empty
-  \PassOptionsToClass{11pt}{article}% Standard, wenn --font-size fehlt
+  \PassOptionsToClass{11pt}{article}% default without --font-size
 \else
   \PassOptionsToClass{\KladdeFontSize pt}{article}% --font-size 10|11|12
 \fi
 \PassOptionsToClass{\KladdePaper paper}{article}% --paper a4|letter
 \documentclass{article}
 
-\usepackage[\KladdeLanguage]{babel}% --language, z. B. ngerman oder english
-% --bibliography DATEI.bib oder $KLADDE_BIBLIOGRAPHY: lädt csquotes und biblatex
-% mit --citation-style.
+\usepackage[\KladdeLanguage]{babel}% --language, such as english or ngerman
+% --bibliography FILE.bib or $KLADDE_BIBLIOGRAPHY: loads csquotes and biblatex
+% with --citation-style.
 \ifKladdeHasBibliography
   \KladdeBibliographySetup
 \fi
@@ -34,12 +34,12 @@
 \else
   \setcounter{secnumdepth}{0}
 \fi
-\ifKladdeNoFooter % --no-footer, auch auf der Titelseite
+\ifKladdeNoFooter % --no-footer, also on the title page
   \pagestyle{empty}
 \fi
 \title{\KladdeTitle}% --title
 \author{\KladdeAuthor}% --author
-\date{\KladdeDate}% --date, standardmäßig leer
+\date{\KladdeDate}% --date, empty by default
 
 \begin{document}
 \ifKladdeHasTitle
@@ -49,12 +49,12 @@
 \ifKladdeTOC % --toc
   \tableofcontents
 \fi
-% Mit --format handout ändern sich Überschriften und Vorlesungsblöcke.
-% --instructor aktiviert Blöcke mit ::: instructor.
-% Ihre Lösung erscheint im Text und im Handout.
-% Hier fügt die CLI das bereits umgewandelte Markdown ein.
+% --format handout changes headings and lecture blocks.
+% --instructor turns on ::: instructor blocks, so their solution
+% appears in the text and in the handout.
+% Here the CLI inserts the converted Markdown.
 \KladdeContent
-\ifdefined\KladdeHasCitations% nur, wenn das Dokument zitiert
+\ifdefined\KladdeHasCitations% only when the document cites something
   \printbibliography
 \fi
 \end{document}

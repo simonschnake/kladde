@@ -17,7 +17,7 @@ local conformance = {}
 local DIR = "tests/commonmark/"
 
 -- Spec sections that Kladde deliberately does not follow as a whole, with
--- the reason (see "Deliberately unsupported" in README.md). Their failing
+-- the reason (see "Differences from CommonMark" in manual/markdown.md). Their failing
 -- examples are listed in EXAMPLE_DEVIATIONS like all others.
 conformance.DEVIATIONS = {
 	["Indented code blocks"] = "indentation is ordinary text; LaTeX bodies are often indented",
@@ -37,8 +37,8 @@ local function join(...)
 	return numbers
 end
 
--- Every failing example, with the deliberate deviation (README.md,
--- "Deliberately unsupported") it fails for. A failing example not listed is
+-- Every failing example, with the deliberate deviation (manual/markdown.md,
+-- "Differences from CommonMark") it fails for. A failing example not listed is
 -- open: a difference to CommonMark that is not intended. The check reports
 -- a listed example that passes, so the lists stay true.
 conformance.EXAMPLE_DEVIATIONS = {

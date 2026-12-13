@@ -1,0 +1,56 @@
+% Run from the repository root:
+% kladde examples/cli/heat-capacity.md --format slides --template examples/cli/slides.tex --title "Heat capacity"
+% The same Markdown file with --format handout and text.tex gives a handout.
+%
+% --slide-level 2     ## starts a slide (default; 1 to 6 allowed).
+% --h1 section       # opens a section with its own title slide (default).
+% --h1 frame         # makes a regular slide.
+% --h1 hide          # is hidden.
+% These options control the Markdown conversion in the CLI.
+
+\documentclass[aspectratio=169,t]{beamer}% aspect ratio and alignment
+\input{kladde-template.tex}% written by the CLI
+\usepackage[\KladdeLanguage]{babel}% --language
+\ifKladdeHasBibliography% --bibliography or $KLADDE_BIBLIOGRAPHY
+  \KladdeBibliographySetup
+\fi
+\usepackage{amsmath,tabularx,booktabs}
+\usepackage{kladde}
+\usetheme{default}% another Beamer theme can go here
+
+\ifKladdeSpeakerNotes % --speaker-notes, for Markdown blocks ::: notes
+  \setbeameroption{show notes on second screen=right}
+\fi
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\ifKladdeNoFooter % --no-footer
+  \setbeamertemplate{footline}{}
+\fi
+\ifx\KladdeFontSize\empty % without --font-size, the theme's size applies
+\else
+  \newlength{\SlideBaselineSkip}
+  \setlength{\SlideBaselineSkip}{\dimexpr\KladdeFontSize pt*5/4\relax}
+  \setbeamerfont{normal text}{size=\fontsize{\KladdeFontSize pt}{\SlideBaselineSkip}\selectfont}
+  \AtBeginDocument{\usebeamerfont{normal text}}
+\fi
+% Commands for raw TeX blocks in the Markdown can be defined here.
+\providecommand{\SlideFooter}[1]{}% optional: show ::: footer in your own footline
+
+\title{\KladdeTitle}% --title
+\author{\KladdeAuthor}% --author
+\date{\KladdeDate}% --date
+\ifKladdeHasTitleImage % --title-image PATH (PNG, JPEG or PDF)
+  \titlegraphic{\includegraphics[height=1.5cm]{\KladdeTitleImage}}
+\fi
+
+\begin{document}
+\ifKladdeHasTitle
+  \begin{frame}\titlepage\end{frame}
+\fi
+\KladdeContent% the CLI has already made the slides
+\ifdefined\KladdeHasCitations% only when the document cites something
+  \setbeamertemplate{frametitle continuation}{}% no "I" for a single slide
+  \begin{frame}[t,allowframebreaks]{\refname}\printbibliography[heading=none]\end{frame}
+\fi
+\end{document}

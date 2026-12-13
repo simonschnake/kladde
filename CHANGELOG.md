@@ -11,6 +11,27 @@ Such changes are listed under "Removed" or "Renamed".
   inside the folds of headings, and completes div classes after `:::`
   (options `textobjects`, `fold` and `complete`).
 
+### Changed
+
+- The README is a short introduction. The reference moved to `manual/`
+  (Markdown syntax, LaTeX projects, the `kladde` command, lectures, editors)
+  and the development notes to `CONTRIBUTING.md`. Outdated statements are
+  corrected: an unclosed code fence is code, link reference definitions may
+  span several lines, and `kladde.sty` no longer loads `array`.
+- The examples are in English: `examples/cli/heat-capacity.md`,
+  `heat-conduction.md` and the Beamer template `slides.tex` replace
+  `beispiel.md`, `waermeleitung.md` and `vorlesung.tex`; the lecture example
+  in `tests/lecture/` uses `slides.tex` and `style.tex`.
+- The TeX Live archive and the Overleaf bundle ship the manual with the
+  files it links to; the Overleaf bundle keeps it in `kladde-doc/`.
+  `make test` checks every relative link and anchor of the documentation.
+
+### Fixed
+
+- The 0.6.0 entry below says that a `.kladde` file sets the language of a
+  build. Builds do not read `.kladde`; only `kladde --check`, `--only-kladde`
+  and the Neovim plugin do (see `manual/cli.md`).
+
 ## 0.6.0 (2026-12-13)
 
 ### Removed

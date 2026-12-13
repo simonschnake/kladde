@@ -66,4 +66,16 @@ return function(luaunit)
 		table.sort(expected)
 		luaunit.assertEquals(keys, expected)
 	end
+
+	-- Its completion offers the classes Kladde reads itself.
+	function test_editor_classes_match_the_reserved_divs()
+		local plugin = helpers.read_file("editors/nvim/lua/kladde/init.lua")
+		local list = assert(plugin:match("local RESERVED = (%b{})"))
+		local classes, expected = {}, {}
+		for class in list:gmatch("\n%s*([%w_-]+) = ") do classes[#classes + 1] = class end
+		for class in pairs(require("kladde.attributes").reserved_divs) do expected[#expected + 1] = class end
+		table.sort(classes)
+		table.sort(expected)
+		luaunit.assertEquals(classes, expected)
+	end
 end

@@ -59,13 +59,13 @@ Hidden body.
 	end
 
 	function test_columns_and_tikz_script_caption()
-		local markdown = assert(files.read_file("examples/cli/waermeleitung.md"))
+		local markdown = assert(files.read_file("examples/cli/heat-conduction.md"))
 		local slides = render(markdown, "slides")
 		local handout = render(markdown, "handout")
 		assert(slides:find("\\begin{KladdeColumns}", 1, true))
 		assert(not handout:find("\\begin{column", 1, true))
-		assert(not slides:find("Temperaturverlauf", 1, true))
-		assert(handout:find("Temperaturverlauf", 1, true))
+		assert(not slides:find("Temperature profile", 1, true))
+		assert(handout:find("Temperature profile", 1, true))
 		for _, output in ipairs({ slides, handout }) do
 			assert(output:find("width=12em,max width=\\linewidth", 1, true))
 			assert(output:find("\\begin{tikzpicture}", 1, true))
@@ -258,9 +258,9 @@ Continuation.
 		local handout = render(markdown, "handout")
 		assertions.assertEquals(count(slides, "\\begin{frame}"), 3)
 		assertions.assertEquals(count(slides, "\\pause"), 1)
-		assertions.assertEquals(count(slides, "\\frametitle{Die Geometrie"), 1)
+		assertions.assertEquals(count(slides, "\\frametitle{The geometry"), 1)
 		assertions.assertEquals(count(handout, "\\subsection{"), 2)
-		assertions.assertEquals(count(handout, "Die Geometrie"), 0)
+		assertions.assertEquals(count(handout, "The geometry"), 0)
 		assertions.assertEquals(count(handout, "\\pause"), 0)
 	end
 

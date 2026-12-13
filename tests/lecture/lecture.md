@@ -1,6 +1,6 @@
-## Der Schwarzschild-Radius
+## The Schwarzschild radius
 
-Die Masse $M$ bestimmt den Schwarzschild-Radius.
+The mass $M$ sets the Schwarzschild radius.
 
 . . .
 
@@ -9,11 +9,11 @@ r_\mathrm{s} = \frac{2GM}{c^2}.
 $$
 
 ::: slides
-## Die Geometrie außerhalb des Horizonts
+## The geometry outside the horizon
 :::
 
-Außerhalb des Horizonts beschreibt die Schwarzschild-Metrik die Raumzeit.
+Outside the horizon, the Schwarzschild metric describes spacetime.
 
-## Weit vom Horizont
+## Far from the horizon
 
-Mit zunehmender Entfernung nähert sich die Raumzeit der flachen Geometrie.
+With growing distance, spacetime approaches flat geometry.

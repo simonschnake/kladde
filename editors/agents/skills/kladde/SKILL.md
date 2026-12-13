@@ -82,6 +82,6 @@ PATH; a project may name another one (for example a checkout's
   `[^name]: text`, and `^[inline]`.
 - **Comments:** `<!-- ... -->` become `%` comments and are not parsed.
 
-The project's README and `LATEX-MAPPING.md` in the Kladde repository have
-the full rules. A project may document its own templates and classes (for
+The manual (`manual/markdown.md`, `manual/lectures.md`) and
+`LATEX-MAPPING.md` in the Kladde repository have the full rules. A project may document its own templates and classes (for
 example in `AGENTS.md` or `doc/`); follow them.
