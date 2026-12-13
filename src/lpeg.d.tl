@@ -27,6 +27,7 @@ local record lpeg
 	Ct: function(Pattern): Pattern
 	Cp: function(): Pattern
 	Carg: function(integer): Pattern
+	Cc: function(...: any): Pattern
 	-- A predicate: true keeps the match, false fails it.
 	Cmt: function(Pattern, function(string, integer): boolean): Pattern
 	Cmt: function<A, B, R>(Pattern, function(string, integer, A, B): (integer, R)): Pattern

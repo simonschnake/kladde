@@ -2527,9 +2527,36 @@ local function suffix(source, start)
 end
 
 
-function links.normalize_label(label)
-   return (label:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):lower())
+
+
+local function fold(code)
+   if code < 128 then return string.char(code):lower() end
+   if code == 0xDF or code == 0x1E9E then return "ss" end
+   if (code >= 0xC0 and code <= 0xDE and code ~= 0xD7) or
+      (code >= 0x391 and code <= 0x3AB and code ~= 0x3A2) or
+      (code >= 0x410 and code <= 0x42F) then
+      return utf8.char(code + 0x20)
+   end
+   if code >= 0x400 and code <= 0x40F then return utf8.char(code + 0x50) end
+   if code == 0x178 then return utf8.char(0xFF) end
+   if code >= 0x100 and code <= 0x17F and code ~= 0x130 and code ~= 0x131 and code ~= 0x138 and code ~= 0x149 then
+
+      local odd_capital = (code >= 0x139 and code <= 0x148) or (code >= 0x179 and code <= 0x17E)
+      if (code % 2 == 1) == odd_capital then return utf8.char(code + 1) end
+   end
+   if code == 0x3C2 then return utf8.char(0x3C3) end
+   return utf8.char(code)
 end
+
+
+function links.normalize_label(label)
+   local collapsed = label:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+   if not utf8.len(collapsed) then return collapsed:lower() end
+   local folded = {}
+   for _, code in utf8.codes(collapsed) do folded[#folded + 1] = fold(math.tointeger(code)) end
+   return table.concat(folded)
+end
+
 
 
 
@@ -2605,12 +2632,33 @@ end
 
 
 
-local function image_path(destination)
+function links.image_path(destination)
    return destination ~= "" and not destination:match("^[%a][%w+.-]*:") and
    not destination:find("[%%#{}\\%^~]")
 end
 
 
+
+
+
+
+local function holds_link(label, resolve)
+   local index = 1
+   while index <= #label do
+      local last = protected_end(label, index)
+      if last then
+         index = last + 1
+      else
+         if label:sub(index, index) == "[" and not spans.is_escaped(label, index) and
+            label:sub(index - 1, index - 1) ~= "!" then
+            local match = links.match(label, index, resolve)
+            if match and match.kind ~= "span" then return true end
+         end
+         index = index + 1
+      end
+   end
+   return false
+end
 
 
 function links.protect(source, parse_label, options)
@@ -2650,7 +2698,7 @@ function links.protect(source, parse_label, options)
       elseif match then
          local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not spans.is_escaped(source, index - 1) and
          output[#output] == "!" and match.kind == "inline"
-         if image and image_path(match.destination) then
+         if image and links.image_path(match.destination) then
 
             output[#output] = nil
             local braces = source:match("^{([^}\n]*)}", match.finish + 1)
@@ -2665,6 +2713,10 @@ message = problem, }
             local finish = match.finish + (size and #braces + 2 or 0)
             add(nodes.inline_image(match.destination, size), index - 1, finish)
             index = finish + 1
+         elseif not image and not options.disable_links and holds_link(match.label, options.resolve_reference) then
+
+            output[#output + 1] = source:sub(index, index)
+            index = index + 1
          elseif image or options.disable_links then
 
             output[#output + 1] = source:sub(index, index)
@@ -4168,9 +4220,10 @@ local function atx_content(content)
    return (content:gsub("[ \t]+#+$", ""))
 end
 
+
 grammar.header = newline *
 space ^ 0 *
-Ct(C(hash ^ 1) * space * C((P(1) - newline) ^ 1)) /
+Ct(C(hash * hash ^ (-5)) * (space * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc(""))) /
 function(t)
    return nodes.header(#t[1], atx_content(t[2]))
 end
@@ -4710,17 +4763,28 @@ end
 
 
 
-grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ (-3) * P("[") * -P("^")) * C(rest_of_line),
-function(subject, finish, start, line)
-   local label, target = links.definition(line)
-   if not label then return false end
-   local previous_start = start - 1
-   while previous_start > 0 and subject:sub(previous_start, previous_start) ~= "\n" do
-      previous_start = previous_start - 1
+
+
+local DEFINITION_LINES = 32
+grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ (-3) * P("[") * -P("^")) * Carg(1),
+function(subject, _, start, scan)
+   if scan.interrupting then return false end
+   local line_ends = {}
+   local line_start = start + 1
+   repeat
+      local newline_at = subject:find("\n", line_start, true)
+      line_ends[#line_ends + 1] = (newline_at or #subject + 1) - 1
+      line_start = newline_at and newline_at + 1
+
+   until not line_start or #line_ends == DEFINITION_LINES or subject:find("^[ \t]*\n", line_start) or
+      subject:find("^[ \t]*$", line_start); for count = #line_ends, 1, -1 do
+      local label, target = links.definition(subject:sub(start + 1, line_ends[count]))
+      if label then
+         return line_ends[count] + 1, { type = "link_definition", label = label,
+destination = target.destination, title = target.title, }
+      end
    end
-   local previous = subject:sub(previous_start + 1, start - 1)
-   if previous:find("%S") and not links.definition(previous) then return false end
-   return finish, { type = "link_definition", label = label, destination = target.destination, title = target.title }
+   return false
 end)
 
 
@@ -4737,18 +4801,25 @@ end
 
 
 
-local image_path = C((P(1) - S("(){}%#\\\n")) ^ 1)
 
-local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
-grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0 *
-P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
-function(_, position, path, braces)
+
+grammar.image = Cmt(newline * horizontal_space * Cp() * P("!["),
+function(subject, _, start)
+   local match = links.match(subject, start + 1)
+   if not match or match.kind ~= "inline" or not links.image_path(match.destination) or
+      subject:sub(start, match.finish):find("\n") then
+      return nil
+   end
+   local braces = subject:match("^{([^}\n]*)}", match.finish + 1)
+   local finish = match.finish + (braces and #braces + 2 or 0)
+   local after = lpeg.match(horizontal_space * line_end * Cp(), subject, finish + 1)
+   if not after then return nil end
    local size = {}
-   if type(braces) == "string" then
+   if braces then
       size = attribute_lists.image_size(braces)
       if not size then return nil end
    end
-   return position, { type = "image", path = path, width = size.width, height = size.height }
+   return after, { type = "image", path = match.destination, width = size.width, height = size.height }
 end)
 
 local lecture = {}
@@ -5098,7 +5169,14 @@ function(citations, locator)
    return nodes.paren_citation(citations, locator)
 end
 
-grammar.citation = P("@") * V("cite2") / function(t)
+
+
+grammar.citation_at = Cmt(P("@"), function(subject, after)
+   local previous = subject:byte(after - 2)
+   return not previous or not (previous >= 128 or string.char(previous):match("%w") ~= nil)
+end)
+
+grammar.citation = V("citation_at") * V("cite2") / function(t)
    return nodes.citation(t)
 end
 
@@ -6674,7 +6752,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "347c98caca680876" }
+	return { version = "0.5.0", fingerprint = "9e0a62f6e3d76483" }
 end
 
 return require("kladde.core")

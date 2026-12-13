@@ -55,7 +55,14 @@ grammar.paren_citation = V("citation_start")
 		return nodes.paren_citation(citations, locator)
 	end
 
-grammar.citation = P("@") * V("cite2") / function(t: string): Inline
+-- As in Pandoc, an @ right after a letter or digit is no citation, so an
+-- e-mail address such as name@example.com stays text.
+grammar.citation_at = Cmt(P("@"), function(subject: string, after: integer): boolean
+	local previous = subject:byte(after - 2)
+	return not previous or not (previous >= 128 or string.char(previous):match("%w") ~= nil)
+end)
+
+grammar.citation = V("citation_at") * V("cite2") / function(t: string): Inline
 	return nodes.citation(t)
 end
 

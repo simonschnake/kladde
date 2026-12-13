@@ -28,6 +28,19 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Fixed
 
+- Closer to CommonMark (487 of 652 spec examples, before 468):
+  - An `@` right after a letter or digit starts no citation, so e-mail
+    addresses such as `name@example.com` stay text.
+  - An image alone on its line reads its destination like any link: a title
+    (`![a](p.png "title")`) is dropped and `<p.png>` loses its brackets,
+    instead of both ending up in `\includegraphics`.
+  - ATX headings take one to six `#`; `#######` starts a paragraph, and a
+    `#` alone is an empty heading.
+  - Link text holds no link: in `[a [b](u)](v)` the inner link wins and the
+    outer brackets stay text.
+  - Link reference definitions may spread their label, destination and
+    title over several lines, may follow a heading directly, and match
+    labels with Unicode case folding (`[ΑΓΩ]` and `[αγω]`, `ẞ` and `SS`).
 - `\mdinput`, `\mdinclude` and `\mdincludeonly` pass the path to Lua as a
   quoted string, so a path with `"` or `\` no longer breaks the Lua code.
   Macros in the path are expanded as before.

@@ -59,9 +59,10 @@ local function atx_content(content: string): string
 	return (content:gsub("[ \t]+#+$", ""))
 end
 
+-- One to six #s, then a space or the end of the line (an empty heading).
 grammar.header = newline
 	* space ^ 0
-	* Ct(C(hash ^ 1) * space * C((P(1) - newline) ^ 1))
+	* Ct(C(hash * hash ^ -5) * (space * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc("")))
 	/ function(t: {string}): RawBlock
 		return nodes.header(#t[1], atx_content(t[2]))
 	end
@@ -599,19 +600,30 @@ grammar.table = newline
 -- Link reference definition
 --------------------
 
--- A definition cannot interrupt a paragraph: the line before it is blank or
--- another definition. Definitions take a single line.
-grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ -3 * P("[") * -P("^")) * C(rest_of_line),
-	function(subject: string, finish: integer, start: integer, line: string): integer | boolean, RawBlock
-		local label, target = links.definition(line)
-		if not label then return false end
-		local previous_start = start - 1
-		while previous_start > 0 and subject:sub(previous_start, previous_start) ~= "\n" do
-			previous_start = previous_start - 1
+-- A definition cannot interrupt a paragraph. Its label, destination and
+-- title may each start on a new line, up to the next blank line: the longest
+-- run of lines that is one definition counts, so a title followed by other
+-- text on its line leaves that line to a paragraph.
+local DEFINITION_LINES = 32
+grammar.link_definition = Cmt(Cp() * newline * #(P(" ") ^ -3 * P("[") * -P("^")) * Carg(1),
+	function(subject: string, _: integer, start: integer, scan: Scan): integer | boolean, RawBlock
+		if scan.interrupting then return false end
+		local line_ends: {integer} = {}
+		local line_start = start + 1
+		repeat
+			local newline_at = subject:find("\n", line_start, true)
+			line_ends[#line_ends + 1] = (newline_at or #subject + 1) - 1
+			line_start = newline_at and newline_at + 1
+		until not line_start or #line_ends == DEFINITION_LINES or subject:find("^[ \t]*\n", line_start)
+			or subject:find("^[ \t]*$", line_start)
+		for count = #line_ends, 1, -1 do
+			local label, target = links.definition(subject:sub(start + 1, line_ends[count]))
+			if label then
+				return line_ends[count] + 1, { type = "link_definition", label = label,
+					destination = target.destination, title = target.title }
+			end
 		end
-		local previous = subject:sub(previous_start + 1, start - 1)
-		if previous:find("%S") and not links.definition(previous) then return false end
-		return finish, { type = "link_definition", label = label, destination = target.destination, title = target.title }
+		return false
 	end)
 
 --------------------
@@ -628,18 +640,25 @@ end
 -- A standalone image can carry a size, {width=... height=...}, or inherit
 -- its figure's. Braces that hold no valid size leave the line to the
 -- paragraph: the inline parser keeps {x} literal and reports bad attributes.
-local image_path = C((P(1) - S("(){}%#\\\n")) ^ 1)
--- Without braces, the position stands in for them.
-local image_braces = P("{") * C((P(1) - S("}\n")) ^ 0) * P("}") + Cp()
-grammar.image = Cmt(newline * horizontal_space * P("![") * (P(1) - S("]\n")) ^ 0
-	* P("](") * image_path * P(")") * image_braces * horizontal_space * line_end,
-	function(_: string, position: integer, path: string, braces: string | integer): integer, RawBlock
+-- An image alone on its line: ![alt](path "title"){size}. The destination
+-- reads as in an inline image (links.match); the title has no place in TeX.
+grammar.image = Cmt(newline * horizontal_space * Cp() * P("!["),
+	function(subject: string, _: integer, start: integer): integer, RawBlock
+		local match = links.match(subject, start + 1)
+		if not match or match.kind ~= "inline" or not links.image_path(match.destination)
+			or subject:sub(start, match.finish):find("\n") then
+			return nil
+		end
+		local braces = subject:match("^{([^}\n]*)}", match.finish + 1)
+		local finish = match.finish + (braces and #braces + 2 or 0)
+		local after = lpeg.match(horizontal_space * line_end * Cp(), subject, finish + 1) as integer
+		if not after then return nil end
 		local size: attribute_lists.Size = {}
-		if braces is string then
+		if braces then
 			size = attribute_lists.image_size(braces)
 			if not size then return nil end
 		end
-		return position, { type = "image", path = path, width = size.width, height = size.height }
+		return after, { type = "image", path = match.destination, width = size.width, height = size.height }
 	end)
 
 local lecture: Grammar = {}

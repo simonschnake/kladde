@@ -52,6 +52,12 @@ return function(unit)
 
 	function test_commonmark_reference_label_normalization()
 		unit.assertEquals(links.normalize_label("  Foo\n\tBAR  "), "foo bar")
+		-- Unicode case folding: Latin-1, Latin Extended-A (in both pairings),
+		-- Greek with final sigma, Cyrillic, and ß/ẞ as "ss".
+		unit.assertEquals(links.normalize_label("ÄÖÜ ẞ Straße"), "äöü ss strasse")
+		unit.assertEquals(links.normalize_label("ŁĽŽŸ ĀČ"), "łľžÿ āč")
+		unit.assertEquals(links.normalize_label("ΑΓΩ ς Ѐ Я"), "αγω σ ѐ я")
+		unit.assertEquals(links.normalize_label("Ab\255"), "ab\255")
 		unit.assertEquals(helpers.transform("[FOO   bar]\n\n[Foo Bar]: /u"), guard .. "\\href{\\detokenize{/u}}{FOO   bar}\n")
 	end
 

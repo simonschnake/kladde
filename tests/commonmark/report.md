@@ -13,12 +13,12 @@ TeX escapes that print the same character, such as `\#`, count as that character
 | Entity and numeric character references | 5 / 17 | deliberate deviation: write the Unicode character instead |
 | Precedence | 1 / 1 | supported |
 | Thematic breaks | 16 / 19 | partly supported |
-| ATX headings | 14 / 18 | partly supported |
+| ATX headings | 16 / 18 | partly supported |
 | Setext headings | 11 / 27 | partly supported |
 | Indented code blocks | 3 / 12 | deliberate deviation: indentation is ordinary text; LaTeX bodies are often indented |
 | Fenced code blocks | 27 / 29 | partly supported |
 | HTML blocks | 0 / 44 | deliberate deviation: HTML has no meaning in LaTeX output |
-| Link reference definitions | 17 / 27 | partly supported |
+| Link reference definitions | 25 / 27 | partly supported |
 | Paragraphs | 6 / 8 | partly supported |
 | Blank lines | 1 / 1 | supported |
 | Block quotes | 22 / 25 | partly supported |
@@ -27,14 +27,14 @@ TeX escapes that print the same character, such as `\#`, count as that character
 | Inlines | 1 / 1 | supported |
 | Code spans | 21 / 22 | partly supported |
 | Emphasis and strong emphasis | 129 / 132 | partly supported |
-| Links | 73 / 90 | partly supported |
-| Images | 18 / 22 | partly supported |
-| Autolinks | 17 / 19 | partly supported |
+| Links | 79 / 90 | partly supported |
+| Images | 20 / 22 | partly supported |
+| Autolinks | 18 / 19 | partly supported |
 | Raw HTML | 6 / 20 | deliberate deviation: HTML has no meaning in LaTeX output |
 | Hard line breaks | 9 / 15 | partly supported |
 | Soft line breaks | 2 / 2 | supported |
 | Textual content | 3 / 3 | supported |
-| **All** | **468 / 652** | |
+| **All** | **487 / 652** | |
 
 Failures outside the deliberate deviations are listed in
 `tests/commonmark/passing.txt` by omission; inspect one with

@@ -265,8 +265,11 @@ return function(luaunit)
 		local text = helpers.transform("\\f{}[`][]()`\n")
 		luaunit.assertEquals(text:find("[\30\31]"), nil)
 		luaunit.assertStrContains(text, "\\f{}[`]\\href{}{}")
-		-- Kept "(destination)" text still ends the argument, as "(" would.
-		luaunit.assertStrContains(helpers.transform("[\\ref{a}[x](u)](v)\n"), "\\href{\\detokenize{v}}{\\ref{a}[x](u)}")
+		-- Link text holds no link: the inner one wins (CommonMark), and the
+		-- outer brackets and "(v)" stay text without a placeholder.
+		local nested = helpers.transform("[\\ref{a}[x](u)](v)\n")
+		luaunit.assertEquals(nested:find("[\30\31]"), nil)
+		luaunit.assertStrContains(nested, "[\\ref{a}\\href{\\detokenize{u}}{x}](v)")
 	end
 
 	-- Every traversal goes through nodes.children: a link only in an

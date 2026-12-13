@@ -200,13 +200,40 @@ local function suffix(source: string, start: integer): Match
 	return { destination = destination, title = title, finish = index }
 end
 
--- Reference labels match case-insensitively, with whitespace runs collapsed.
-function links.normalize_label(label: string): string
-	return (label:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):lower())
+-- Unicode case folding for the scripts documents use: Latin-1, Latin
+-- Extended-A, Greek and Cyrillic capitals fold to small letters, and ß and ẞ
+-- to "ss", as CommonMark's label matching asks.
+local function fold(code: integer): string
+	if code < 128 then return string.char(code):lower() end
+	if code == 0xDF or code == 0x1E9E then return "ss" end
+	if (code >= 0xC0 and code <= 0xDE and code ~= 0xD7)
+		or (code >= 0x391 and code <= 0x3AB and code ~= 0x3A2)
+		or (code >= 0x410 and code <= 0x42F) then
+		return utf8.char(code + 0x20)
+	end
+	if code >= 0x400 and code <= 0x40F then return utf8.char(code + 0x50) end
+	if code == 0x178 then return utf8.char(0xFF) end
+	if code >= 0x100 and code <= 0x17F and code ~= 0x130 and code ~= 0x131 and code ~= 0x138 and code ~= 0x149 then
+		-- Pairs of capital and small letter; from Ĺ to Ň the capital is odd.
+		local odd_capital = (code >= 0x139 and code <= 0x148) or (code >= 0x179 and code <= 0x17E)
+		if (code % 2 == 1) == odd_capital then return utf8.char(code + 1) end
+	end
+	if code == 0x3C2 then return utf8.char(0x3C3) end
+	return utf8.char(code)
 end
 
--- A link reference definition on one line, [label]: destination "title".
--- Returns the normalized label and its target, or nil for any other line.
+-- Reference labels match case-insensitively, with whitespace runs collapsed.
+function links.normalize_label(label: string): string
+	local collapsed = label:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	if not utf8.len(collapsed) then return collapsed:lower() end
+	local folded: {string} = {}
+	for _, code in utf8.codes(collapsed) do folded[#folded + 1] = fold(math.tointeger(code)) end
+	return table.concat(folded)
+end
+
+-- A link reference definition, [label]: destination "title", in text that
+-- holds nothing else; label, destination and title may each start on a new
+-- line. Returns the normalized label and its target, or nil.
 function links.definition(line: string): string, Reference
 	local indent, rest = line:match("^( *)(%[.*)$")
 	if not rest or #indent > 3 or rest:sub(2, 2) == "^" then return nil end
@@ -279,12 +306,33 @@ end
 
 -- Image paths go to \includegraphics, which takes local files only; TeX
 -- metacharacters would break its argument.
-local function image_path(destination: string): boolean
+function links.image_path(destination: string): boolean
 	return destination ~= "" and not destination:match("^[%a][%w+.-]*:")
 		and not destination:find("[%%#{}\\%^~]")
 end
 
 
+
+-- Whether a link label holds a link (not an image or a span): link text
+-- cannot, so the inner link wins and the outer brackets stay text.
+-- Code, math and TeX arguments are skipped as in links.protect.
+local function holds_link(label: string, resolve: function(string): Reference): boolean
+	local index = 1
+	while index <= #label do
+		local last = protected_end(label, index)
+		if last then
+			index = last + 1
+		else
+			if label:sub(index, index) == "[" and not spans.is_escaped(label, index)
+				and label:sub(index - 1, index - 1) ~= "!" then
+				local match = links.match(label, index, resolve)
+				if match and match.kind ~= "span" then return true end
+			end
+			index = index + 1
+		end
+	end
+	return false
+end
 
 -- Label warnings come from the inline parser and are passed through unchanged.
 function links.protect<W>(source: string, parse_label: function(string, integer): ({Inline}, {W}), options?: Options): string, {Token}, {W}
@@ -324,7 +372,7 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 		elseif match then
 			local image = index > 1 and source:sub(index - 1, index - 1) == "!" and not spans.is_escaped(source, index - 1)
 				and output[#output] == "!" and match.kind == "inline"
-			if image and image_path(match.destination) then
+			if image and links.image_path(match.destination) then
 				-- The "!" was copied as a character of its own.
 				output[#output] = nil
 				local braces = source:match("^{([^}\n]*)}", match.finish + 1)
@@ -339,6 +387,10 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 				local finish = match.finish + (size and #braces + 2 or 0)
 				add(nodes.inline_image(match.destination, size), index - 1, finish)
 				index = finish + 1
+			elseif not image and not options.disable_links and holds_link(match.label, options.resolve_reference) then
+				-- [text [inner](a)](b): the outer brackets and "(b)" are text.
+				output[#output + 1] = source:sub(index, index)
+				index = index + 1
 			elseif image or options.disable_links then
 				-- Not a link here (an image, or a link inside a link label).
 				output[#output + 1] = source:sub(index, index)
