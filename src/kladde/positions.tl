@@ -147,7 +147,7 @@ function positions.source(body: string, tokens: {Comments.Token}): Source
 	local widths: {string: integer} = {}
 	for text in (body .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = text end
 	for _, token in ipairs(tokens) do
-		originals[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
+		originals[token.token] = token.original
 		widths[token.token] = #originals[token.token]
 	end
 	return { lines = lines, comments = originals, widths = widths }

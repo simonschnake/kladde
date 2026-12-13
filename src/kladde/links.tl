@@ -332,6 +332,13 @@ end
 
 -- Image paths go to \includegraphics, which takes local files only; TeX
 -- metacharacters would break its argument.
+-- The description of an image, ![description](path), as plain text for
+-- \includegraphics[alt=...]: without placeholders, emphasis and code marks.
+function links.image_alt(label: string): string
+	local text = label:gsub(placeholders.pattern, ""):gsub("[*`]", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	return text ~= "" and text or nil
+end
+
 function links.image_path(destination: string): boolean
 	return destination ~= "" and not destination:match("^[%a][%w+.-]*:")
 		and not destination:find("[%%#{}\\%^~]")
@@ -411,7 +418,7 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 					error(image_error, 0)
 				end
 				local finish = match.finish + (size and #braces + 2 or 0)
-				add(nodes.inline_image(match.destination, size), index - 1, finish)
+				add(nodes.inline_image(match.destination, size, links.image_alt(match.label)), index - 1, finish)
 				index = finish + 1
 			elseif not image and not options.disable_links and match.kind == "inline"
 				and holds_link(match.label, options.resolve_reference) then

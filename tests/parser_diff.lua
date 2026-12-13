@@ -1,7 +1,7 @@
 -- Differential test for parser changes: record what one bundle makes of a
 -- corpus, then compare two such records.
 --
---   texlua tests/parser_diff.lua record BUNDLE OUTPUT [EXTRA_DIR]
+--   texlua tests/parser_diff.lua record BUNDLE OUTPUT [EXTRA_DIR...]
 --   texlua tests/parser_diff.lua compare BASE NEW [tex | loose]
 --
 -- record loads BUNDLE (any kladde.lua, e.g. one from git) and writes, for
@@ -9,7 +9,8 @@
 -- and the TeX output in the six golden profiles. The corpus: the golden
 -- inputs (examples/ and tests/), the CommonMark spec examples, the fuzz
 -- corpus in tests/tmp/parser-diff-corpus (tests/fuzz.lua --corpus) and the
--- Markdown files in EXTRA_DIR, such as a thesis kept outside the repository.
+-- Markdown files in each EXTRA_DIR, such as a thesis kept outside the
+-- repository (hidden folders such as .git or .venv and node_modules left out).
 -- compare lists the inputs whose records differ, with the first difference;
 -- with tex, it compares only the TeX output and warnings, for a change that
 -- reshapes the raw blocks on purpose; loose also ignores blank lines, which
@@ -54,11 +55,14 @@ if mode == "compare" then
 			end
 		end
 	end
-	local differing = 0
+	-- The first differences in detail, the names of the rest, so that the
+	-- extra documents at the end are never hidden behind fuzz inputs.
+	local differing, more = 0, {}
 	for _, name in ipairs(base_order) do
 		local before, after = base[name], new[name]
 		if before ~= after then
 			differing = differing + 1
+			if differing > 20 then more[#more + 1] = name end
 			if differing <= 20 then
 				local position = 1
 				after = after or "(missing)"
@@ -72,6 +76,11 @@ if mode == "compare" then
 			end
 		end
 	end
+	local fuzz_more = 0
+	for _, name in ipairs(more) do
+		if name:find("parser-diff-corpus/", 1, true) then fuzz_more = fuzz_more + 1 else print("DIFF " .. name) end
+	end
+	if fuzz_more > 0 then print(("DIFF %d more inputs of the fuzz corpus"):format(fuzz_more)) end
 	print(("%d of %d inputs differ"):format(differing, #base_order))
 	os.exit(differing == 0 and 0 or 1)
 end
@@ -173,17 +182,19 @@ end
 local inputs = {}
 local function add(name, source) inputs[#inputs + 1] = { name = name, source = source } end
 
-local function collect(directory, skip, pattern)
+local function collect(directory, skip, pattern, hidden)
 	local entries = {}
 	for entry in lfs.dir(directory) do
-		if entry ~= "." and entry ~= ".." then entries[#entries + 1] = entry end
+		if entry ~= "." and entry ~= ".." and not (hidden and (entry:sub(1, 1) == "." or entry == "node_modules")) then
+			entries[#entries + 1] = entry
+		end
 	end
 	table.sort(entries)
 	for _, entry in ipairs(entries) do
 		local path = directory .. "/" .. entry
 		local kind = lfs.attributes(path, "mode")
 		if kind == "directory" and not skip[path] then
-			collect(path, skip, pattern)
+			collect(path, skip, pattern, hidden)
 		elseif kind == "file" and (entry:match(pattern) or entry:match("%.test$")) then
 			local text = read(path)
 			if entry:match("%.test$") then text = text:match("^(.-)\n%.%.%.+\n") or text end
@@ -201,8 +212,9 @@ end
 if lfs.attributes("tests/tmp/parser-diff-corpus", "mode") == "directory" then
 	collect("tests/tmp/parser-diff-corpus", {}, "%.md$")
 end
-if arg[4] and lfs.attributes(arg[4], "mode") == "directory" then
-	collect(arg[4], {}, "%.md$")
+for index = 4, #arg do
+	assert(lfs.attributes(arg[index], "mode") == "directory", "not a directory: " .. arg[index])
+	collect(arg[index], {}, "%.md$", true)
 end
 
 local out = assert(io.open(arg[3], "wb"))

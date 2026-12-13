@@ -26,6 +26,9 @@
 /tests/lecture/fonts/
 /tests/lecture/tex-cache/
 
+# Local settings (see the Makefile)
+/local.mk
+
 # Build output
 /build/
 /dist/

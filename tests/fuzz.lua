@@ -8,11 +8,16 @@
 --   lua tests/fuzz.lua --corpus DIR [SAMPLES] [SEED]
 --
 -- writes the generated documents to DIR instead (for tests/parser_diff.lua).
+--
+--   lua tests/fuzz.lua --tex-corpus DIR [SAMPLES] [SEED]
+--
+-- writes clean, undamaged documents whose raw TeX is valid LaTeX, for
+-- tests/compile_fuzz.lua: whatever then stops LaTeX is Kladde's doing.
 
 package.path = "./?.lua;" .. package.path
-local CORPUS
-if arg and arg[1] == "--corpus" then
-	CORPUS = arg[2]
+local CORPUS, VALID_TEX
+if arg and (arg[1] == "--corpus" or arg[1] == "--tex-corpus") then
+	CORPUS, VALID_TEX = arg[2], arg[1] == "--tex-corpus"
 	arg = { table.unpack(arg, 3) }
 end
 -- Test the shipped bundle: loading it registers every kladde.* module.
@@ -88,6 +93,9 @@ local DESTINATIONS = {
 	"<a b.pdf>", "mailto:a@b.de", "https://e.org/(paren)", "x\\)y",
 }
 local CODE = { "x", "{", "}", "%", "#", "\\cmd", "a_b", "$x$", "[l](u)", "^[n]", "<!-- -->", "**", "&", "~" }
+-- With VALID_TEX, raw TeX must be valid LaTeX: a code span holding just a
+-- TeX command is raw TeX, so no unknown command goes in.
+if VALID_TEX then table.remove(CODE, 6) end
 local CLASSES = { ".notes", ".footer", ".slides", ".script", ".instructor", ".student", ".columns",
 	".column", ".figure", ".caption", "{.figure width=12em}", "{.figure width=3cm}" }
 
@@ -111,6 +119,19 @@ end
 local function words(count)
 	local parts = {}
 	for _ = 1, count do parts[#parts + 1] = pick(noisy and WORDS or CLEAN_WORDS) end
+	parts[#parts + 1] = marker()
+	return table.concat(parts, " ")
+end
+
+-- Words for the argument of a raw TeX command: no character TeX treats
+-- specially there (Kladde escapes them only in Markdown text).
+local function tex_words(count)
+	local parts = {}
+	for _ = 1, count do
+		local word
+		repeat word = pick(CLEAN_WORDS) until not word:find("[&#%%^]")
+		parts[#parts + 1] = word
+	end
 	parts[#parts + 1] = marker()
 	return table.concat(parts, " ")
 end
@@ -154,12 +175,28 @@ local INLINE_ATOMS = {
 	function(depth) return "^[" .. inline(depth + 1) .. "]" end,
 	function() return "@" .. pick({ "key", "Turing1950" }) end,
 	function() return "[@a; @b" .. (chance(50) and ", p. 3" or "") .. "]" end,
+	-- Pandoc citations: keys before punctuation, prefixes, locators, -@.
+	function() return pick({ "(see @key)", "@key.", "@key's", "@doi:10.1/x.y,", "name@example.org" }) end,
+	function()
+		local items = {}
+		for index = 1, random(1, 3) do
+			items[index] = (chance(30) and pick({ "see ", "cf. ", "vgl. " }) or "") .. (chance(20) and "-" or "") .. "@"
+				.. pick({ "a", "b", "doi:10.1/x" }) .. (chance(40) and pick({ ", p. 3", " p. 3--5", ", 50 % & #1" }) or "")
+		end
+		return "[" .. table.concat(items, pick({ "; ", ";", ", " })) .. "]"
+	end,
+	-- Character references, known, unknown and out of range.
+	function() return pick({ "&ouml;", "&#246;", "&#xF6;", "&amp;", "&nbsp;", "&bogus;", "&#0;", "&#10;", "&#x110000;", "&#42;" }) end,
+	-- Two trailing spaces break the line.
+	function() return words(1) .. "  \n" .. words(1) end,
 	function() return "<!-- " .. words(2) .. " -->" end,
 	-- TeX command arguments are raw TeX by design, so only TeX-safe text goes in.
-	function() return "\\textbf{" .. words(2) .. (chance(50) and " $" .. math_content() .. "$" or "") .. "}" end,
+	function() return "\\textbf{" .. tex_words(2) .. (chance(50) and " $" .. math_content() .. "$" or "") .. "}" end,
 	function() return "\\ref{" .. pick({ "a", "fig:x" }) .. "}" end,
 	-- \[ and \] are display math delimiters, not escapes.
-	function() return pick({ "\\*", "\\_", "\\$", "\\`", "\\\\", "\\+", "\\|", "\\<", "\\>", "\\?", "\\`{e}" }) end,
+	-- \\ is TeX's own line break, which needs a line before it.
+	function() return pick(VALID_TEX and { "\\*", "\\_", "\\$", "\\+", "\\`{e}" }
+		or { "\\*", "\\_", "\\$", "\\`", "\\\\", "\\+", "\\|", "\\<", "\\>", "\\?", "\\`{e}" }) end,
 }
 
 inline = function(depth)
@@ -186,6 +223,10 @@ local BLOCKS = {
 	function() return inline() end,
 	function() return ("#"):rep(random(1, 7)) .. " " .. inline() end,
 	function() return (" "):rep(random(0, 2) * 2) .. pick({ "- ", "* ", "1. ", "3) ", "a) " }) .. inline() end,
+	-- Task list items, and items that only look like them.
+	function() return pick({ "- ", "1. " }) .. pick({ "[ ] ", "[x] ", "[X] ", "[y] ", "[ ]", "[x]" }) .. (chance(80) and inline() or "") end,
+	function() return "#\t" .. inline() end,
+	function() return pick({ "<!-->", "<!--->" }) .. " " .. words(1) end,
 	function() return "> " .. inline() .. "\n> " .. inline() end,
 	function(depth) return "> " .. block(depth + 1):gsub("\n", "\n> ") end,
 	function()
@@ -201,8 +242,14 @@ local BLOCKS = {
 	function() return (" "):rep(random(1, 4)) .. "```\n" .. (" "):rep(random(0, 4)) .. code_content() .. "\n" .. (" "):rep(random(0, 3)) .. "```" end,
 	function() return (" "):rep(random(1, 4)) .. "> " .. inline() end,
 	-- A tex fence is raw TeX, so its content has balanced braces.
-	function() return "```tex\n" .. math_content() .. "\n```" end,
-	function() return "\\begin{" .. pick({ "center", "align", "quote" }) .. "}\n" .. math_content() .. "\n\\end{center}" end,
+	function() return "```tex\n" .. (VALID_TEX and "$" .. math_content() .. "$" or math_content()) .. "\n```" end,
+	function()
+		if VALID_TEX then
+			local environment = pick({ "equation*", "align*" })
+			return "\\begin{" .. environment .. "}\n" .. math_content() .. "\n\\end{" .. environment .. "}"
+		end
+		return "\\begin{" .. pick({ "center", "align", "quote" }) .. "}\n" .. math_content() .. "\n\\end{center}"
+	end,
 	function() return "$$\n" .. math_content() .. "\n$$" end,
 	function() return "[^" .. pick({ "a", "b" }) .. "]: " .. inline() .. (chance(30) and "\n    " .. inline() or "") end,
 	function() return pick({ "---", "***", "___", "- - -", " * * *" }) end,
@@ -481,6 +528,39 @@ local function markers_problem(source, tex, complete)
 	end
 end
 
+-- Output LaTeX reads wrongly or not at all, though Lua is happy with it.
+-- An \item followed by [ takes it as its label; only task boxes may be one.
+-- \\ with no line before it ends no line. TeX reads control characters as
+-- invalid input. A citation key holds no character outside Pandoc's rule.
+local function tex_problem(source, tex)
+	local label = tex:match("\\item%s*(%[[^\n]*)")
+	if label and not label:match("^%[\\KladdeTask%a+%]") then return "item label from text: \\item " .. label end
+	if not source:find("\\\\", 1, true) and (tex:find("^%s*\\\\") or tex:find("\n[ \t]*\n[ \t]*\\\\")
+		or tex:find("\\item[^\n%S]*\\\\")) then
+		return "line break without a line before it"
+	end
+	local control = tex:find("[%z\1-\8\11\12\14-\31\127]")
+	if control then return ("control character %d in the TeX at byte %d"):format(tex:byte(control), control) end
+	local position = 1
+	while true do
+		local command_start, command_end = tex:find("\\%a*cite%a*%*?", position)
+		if not command_end then break end
+		position = command_end + 1
+		-- Optional notes in brackets, then the keys in braces; a multicite
+		-- command (\parencites) repeats both.
+		local several = tex:sub(command_start, command_end):match("cites%*?$") ~= nil
+		while true do
+			local group = tex:match("^%b[]", position) or tex:match("^%b{}", position)
+			if not group then break end
+			if group:sub(1, 1) == "{" and not group:match("^{[%w_:%.%-+?<>/, \128-\255]*}$") then
+				return "citation key outside Pandoc's rule: " .. group
+			end
+			position = position + #group
+			if group:sub(1, 1) == "{" and not several then break end
+		end
+	end
+end
+
 -- Returns nil when every property holds, otherwise a description. Brace
 -- balance is only checked for undamaged documents: there every raw brace pair
 -- sits inside one generated construct.
@@ -517,6 +597,8 @@ local function check(source, variant, damaged)
 	end
 	local braces = not damaged and input_balanced(source) and brace_balance(tex)
 	if braces then return "unbalanced braces in output: " .. braces end
+	local unreadable = tex_problem(source, tex)
+	if unreadable then return unreadable end
 end
 
 -- A generated document takes well under a million Lua instructions per
@@ -567,8 +649,11 @@ end
 if CORPUS then
 	lfs.mkdir(CORPUS)
 	for sample = 1, SAMPLES do
+		local source, judged_out = document()
+		-- Valid TeX: only clean, undamaged documents with balanced braces.
+		while VALID_TEX and (judged_out or not input_balanced(source)) do source, judged_out = document() end
 		local file = assert(io.open(("%s/%05d.md"):format(CORPUS, sample), "wb"))
-		file:write((document()))
+		file:write(source)
 		file:close()
 	end
 	print(("Fuzz corpus: %d documents in %s (seed %d)"):format(SAMPLES, CORPUS, SEED))

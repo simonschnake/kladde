@@ -44,10 +44,19 @@ local record Citation is NodeBase where self.type == "citation"
 	content: string
 end
 
+-- One citation of a bracketed group, as in Pandoc: [see -@key, p. 3] has
+-- the prefix "see", suppresses the author and has the locator "p. 3".
+local record CitationItem
+	key: string
+	prefix: string
+	locator: string
+	suppress_author: boolean
+end
+
 local record ParenCitation is NodeBase where self.type == "paren_citation"
 	-- Citation keys.
 	content: {string}
-	locator: string
+	items: {CitationItem}
 end
 
 local record InlineMath is NodeBase where self.type == "inline_math"
@@ -100,6 +109,8 @@ end
 -- An image inside text; standalone image lines are Image blocks.
 local record InlineImage is NodeBase where self.type == "inline_image"
 	path: string
+	-- The image description ![...] as plain text, or nil when empty.
+	alt: string
 	-- The size from {width=... height=...} as written (60%, 3cm), or nil.
 	width: string
 	height: string
@@ -127,6 +138,7 @@ end
 
 local record Image is NodeBase where self.type == "image"
 	path: string
+	alt: string
 	-- As for InlineImage.
 	width: string
 	height: string
@@ -305,6 +317,8 @@ end
 
 local record ListItem is NodeBase where self.type == "list_item"
 	content: {Block}
+	-- A task list item ("[ ] " or "[x] " before its text): "open" or "done".
+	task: string
 end
 
 local record List is NodeBase where self.type == "list"
@@ -386,6 +400,7 @@ local record nodes
 	type LatexCmd = LatexCmd
 	type Citation = Citation
 	type ParenCitation = ParenCitation
+	type CitationItem = CitationItem
 	type InlineMath = InlineMath
 	type DisplayMath = DisplayMath
 	type Link = Link
@@ -603,8 +618,10 @@ function nodes.other(content: {Inline}): Other
 	return { type = "other", content = content }
 end
 
-function nodes.paren_citation(content: {string}, locator?: string): ParenCitation
-	return { type = "paren_citation", content = content, locator = locator }
+function nodes.paren_citation(items: {CitationItem}): ParenCitation
+	local keys: {string} = {}
+	for index, item in ipairs(items) do keys[index] = item.key end
+	return { type = "paren_citation", content = keys, items = items }
 end
 
 function nodes.citation(content: string): Citation
@@ -647,8 +664,8 @@ function nodes.line_break(): LineBreak
 	return { type = "line_break" }
 end
 
-function nodes.inline_image(path: string, size?: attributes.Size): InlineImage
-	return { type = "inline_image", path = path, width = size and size.width, height = size and size.height }
+function nodes.inline_image(path: string, size?: attributes.Size, alt?: string): InlineImage
+	return { type = "inline_image", path = path, width = size and size.width, height = size and size.height, alt = alt }
 end
 
 function nodes.literal(content: string): Literal

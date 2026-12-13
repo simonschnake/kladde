@@ -64,6 +64,19 @@ local function append_warning(warnings: {Issue}, candidate: Issue)
 	warnings[#warnings + 1] = candidate
 end
 
+-- A task list item starts its first paragraph with "[ ] " or "[x] " (as in
+-- GitHub Markdown); the marker is removed and its state returned.
+local function task_marker(content: {Block}): string
+	local paragraph = content[1]
+	if not paragraph or not (paragraph is nodes.Paragraph) then return nil end
+	local first = paragraph.content[1]
+	if not (first is nodes.Text) then return nil end
+	local space, state, rest = first.content:match("^(%s*)%[([ xX])%][ \t]+(.*)$")
+	if not state or (rest == "" and #paragraph.content == 1) then return nil end
+	first.content = space .. rest
+	return state == " " and "open" or "done"
+end
+
 local add_inline_nodes: function(ast: {RawBlock}, warnings: {Issue}, context: InlineContext, disabled?: boolean): {Block}
 
 -- Parse the inline content of raw blocks, building the parsed block nodes.
@@ -139,6 +152,7 @@ add_inline_nodes = function(ast: {RawBlock}, warnings: {Issue}, context: InlineC
 			local items: {nodes.ListItem} = {}
 			for index, item in ipairs(element.content) do
 				items[index] = { type = "list_item", content = add_inline_nodes(item.blocks, warnings, context, disabled) }
+				items[index].task = task_marker(items[index].content)
 				positions.resolve_block(items[index], item, context.source)
 			end
 			local parsed: nodes.List = { type = "list", kind = element.kind, start = element.start, loose = element.loose, content = items }

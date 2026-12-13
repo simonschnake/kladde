@@ -330,8 +330,23 @@ return function(unit)
 		unit.assertEquals(helpers.transform("a  \n\nb"), "a  \n\nb")
 		unit.assertEquals(helpers.transform("# a  "), "\\section{a}")
 		unit.assertEquals(helpers.transform("`a  \nb`"), "\\texttt{a   b}")
+		-- A backslash with no text before it on its line ends no line either:
+		-- \\ there stops LaTeX. It stays a TeX control space.
+		unit.assertEquals(helpers.transform("\\\nt"), "\\\nt")
+		unit.assertEquals(helpers.transform("- \\\nc"), "\\begin{itemize}\n\\item \\\nc\n\\end{itemize}")
 		-- Spaces alone on a line, as after a closing ::: fence, end no line.
 		unit.assertEquals(find(parse_inlines("   \nb"), "line_break"), nil)
+	end
+
+	function test_task_lists()
+		unit.assertEquals(helpers.transform("- [ ] offen\n- [x] erledigt\n- [X] *fett*"),
+			"\\begin{itemize}\n\\item[\\KladdeTaskOpen] offen\n\\item[\\KladdeTaskDone] erledigt\n"
+			.. "\\item[\\KladdeTaskDone] \\emph{fett}\n\\end{itemize}")
+		unit.assertEquals(helpers.transform("1. [ ] eins"), "\\begin{enumerate}\n\\item[\\KladdeTaskOpen] eins\n\\end{enumerate}")
+		-- Not a task: no text after the box, another letter, no space. A
+		-- leading bracket is then text, not the optional label of \item.
+		unit.assertEquals(helpers.transform("- [ ]\n- [y] nein\n- [x]nein\n- normal"),
+			"\\begin{itemize}\n\\item\\relax [ ]\n\\item\\relax [y] nein\n\\item\\relax [x]nein\n\\item normal\n\\end{itemize}")
 	end
 
 	function test_commonmark_heading_after_tab_and_empty_comments()
@@ -341,5 +356,8 @@ return function(unit)
 		-- <!--> and <!---> end where they start.
 		unit.assertEquals(helpers.transform("a <!--> b -->"), "a  %\nb -->")
 		unit.assertEquals(helpers.transform("a <!---> b -->"), "a  %\nb -->")
+		-- Warnings after such a comment point at the right column.
+		local ast = parse("<!-->$", assert(kladde.resolve_config({})))
+		unit.assertEquals(ast.warnings[1].column, 6)
 	end
 end

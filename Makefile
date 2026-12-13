@@ -13,7 +13,7 @@ OVERLEAF_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)-overleaf
 OVERLEAF_ARCHIVE := $(DIST_DIR)/$(PACKAGE)-overleaf.zip
 TLMGR_USER_TREE ?= $(abspath $(DIST_DIR)/tlmgr-usertree)
 
-.PHONY: test coverage coverage-cli parser-diff golden-update fuzz latex-smoke latex-lecture lecture-handout lecture-slides lecture-blocks cli-texlua install-cli uninstall-cli cli-dist-check dist overleaf-zip clean-dist tlmgr-install-dry-run
+.PHONY: test coverage coverage-cli parser-diff realdocs-diff pdf-diff compile-fuzz golden-update fuzz latex-smoke latex-lecture lecture-handout lecture-slides lecture-blocks cli-texlua install-cli uninstall-cli cli-dist-check dist overleaf-zip clean-dist tlmgr-install-dry-run
 
 test:
 	$(LUA) tests/run.lua
@@ -52,7 +52,7 @@ coverage-cli: teal-check
 
 # Compare what the parser at PARSER_BASE (a git revision) and the current
 # bundle make of every golden input, the CommonMark examples, a fuzz corpus
-# and the Markdown files in PARSER_DIFF_EXTRA (a directory, e.g. a thesis).
+# and the Markdown files in PARSER_DIFF_EXTRA (directories, e.g. a thesis).
 PARSER_BASE ?= main
 PARSER_DIFF_EXTRA ?=
 # tex compares only TeX and warnings, loose also ignores blank lines.
@@ -65,9 +65,41 @@ parser-diff: teal-check
 	@$(TEXLUA) tests/parser_diff.lua record kladde.lua tests/tmp/parser-new.record $(PARSER_DIFF_EXTRA)
 	@$(TEXLUA) tests/parser_diff.lua compare tests/tmp/parser-base.record tests/tmp/parser-new.record $(PARSER_DIFF_MODE)
 
+# Your own documents, which stay outside the repository, are set in local.mk
+# (ignored by git):
+#   REALDOCS = ../thesis ../lectures  folders of Markdown documents
+#   PDF_PROJECT = ../lectures         a project that builds PDFs with the
+#                                     Kladde in KLADDE_DIR (make KLADDE_DIR=...)
+#   PDF_TARGETS = pdf/a.pdf pdf/b.pdf its PDFs, relative to the project
+#   PDF_MAKEFLAGS = TEXINPUTS=...     further make arguments for it
+#   PDF_CLEAN = rm -rf aux pdf        removes old build output from its copy
+# Before a release, compare with the last one: make realdocs-diff pdf-diff
+# PARSER_BASE=v0.5.0.
+-include local.mk
+
+# parser-diff over REALDOCS, comparing the TeX and warnings.
+realdocs-diff:
+	@test -n "$(REALDOCS)" || { echo "Set REALDOCS in local.mk (see the Makefile)" >&2; exit 1; }
+	@$(MAKE) --no-print-directory parser-diff PARSER_DIFF_EXTRA="$(REALDOCS)" PARSER_DIFF_MODE=tex
+
+# PDF_PROJECT built with the Kladde at PARSER_BASE and with this checkout,
+# every page compared as an image.
+pdf-diff: teal-check
+	@test -n "$(PDF_PROJECT)" || { echo "Set PDF_PROJECT and PDF_TARGETS in local.mk (see the Makefile)" >&2; exit 1; }
+	@PDF_MAKEFLAGS='$(PDF_MAKEFLAGS)' PDF_CLEAN='$(PDF_CLEAN)' sh tests/pdf_diff.sh "$(PARSER_BASE)" "$(PDF_PROJECT)" "$(PDF_TARGETS)"
+
 # Accept intended output changes into tests/golden/ (review the diff first).
 golden-update:
 	$(LUA) tests/golden.lua --update
+
+# Compile fuzzing: COMPILE_FUZZ_SAMPLES clean generated documents, whose raw
+# TeX is valid, through LuaLaTeX as article and as beamer slides; what stops
+# LaTeX is written to tests/tmp/compile-fuzz-failure-N.md.
+COMPILE_FUZZ_SAMPLES ?= 200
+compile-fuzz:
+	@rm -rf tests/tmp/tex-corpus tests/tmp/compile-fuzz tests/tmp/compile-fuzz-failure-*
+	@$(LUA) tests/fuzz.lua --tex-corpus tests/tmp/tex-corpus $(COMPILE_FUZZ_SAMPLES) $(FUZZ_SEED)
+	@$(TEXLUA) tests/compile_fuzz.lua tests/tmp/tex-corpus
 
 # Property-based fuzzing; failures are shrunk and written to tests/tmp/.
 # FUZZ_JOBS processes run in parallel, each with its own seed (FUZZ_SEED,
@@ -163,6 +195,11 @@ latex-smoke:
 	grep -Fq '\textit{group}' tests/latex-smoke/kladde-output/content_*.tex
 	$(LUA) tests/check_links_pdf.lua
 	$(LUA) tests/check_footnotes.lua
+	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error pandoc.tex
+	cd tests/latex-smoke && biber --quiet pandoc
+	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error pandoc.tex
+	cd tests/latex-smoke && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error pandoc.tex
+	$(LUA) tests/check_pandoc.lua
 
 latex-lecture: lecture-handout lecture-slides lecture-blocks
 	cd tests/lecture && TEXINPUTS=.:$(CURDIR): LUAINPUTS=$(CURDIR): lualatex -interaction=nonstopmode -halt-on-error annotations.tex

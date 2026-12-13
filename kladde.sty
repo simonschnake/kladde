@@ -70,6 +70,10 @@
   \expandafter\edef\csname the\csname @enumctr\endcsname\endcsname{%
     \expandafter\noexpand\csname int_to_alph:n\endcsname{\noexpand\value{\csname @enumctr\endcsname}}}%
   \expandafter\def\csname @itemlabel\endcsname{\csname the\csname @enumctr\endcsname\endcsname)}}
+% Task list items (- [ ] and - [x]): an empty and a crossed box.
+\providecommand{\KladdeTaskBox}[1]{{\setlength{\fboxsep}{0pt}\fbox{\makebox[.7em]{\rule{0pt}{.7em}#1}}}}
+\providecommand{\KladdeTaskOpen}{\KladdeTaskBox{}}
+\providecommand{\KladdeTaskDone}{\KladdeTaskBox{$\times$}}
 % Handouts: a heading below the slide level, a slide's footer, and a
 % presenter note with its label.
 \providecommand{\KladdeSubtitle}[1]{\par\medskip\noindent\textbf{#1}}

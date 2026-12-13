@@ -195,7 +195,7 @@ return function(luaunit)
 	function test_image_sizes()
 		local function image(markdown, keys)
 			local text = helpers.transform(markdown)
-			luaunit.assertEquals(text:find("\\adjustbox{" .. keys .. "max width=\\linewidth}{\\includegraphics{a.png}}", 1, true) ~= nil,
+			luaunit.assertEquals(text:find("\\adjustbox{" .. keys .. "max width=\\linewidth}{\\includegraphics[alt={x}]{a.png}}", 1, true) ~= nil,
 				true, text)
 		end
 		image("![x](a.png){width=60%}\n", "width=0.6\\linewidth,")
@@ -205,8 +205,8 @@ return function(luaunit)
 		image("Text ![x](a.png){width=.5in} mehr\n", "width=.5in,")
 		image("Text ![x](a.png){height=30%} mehr\n", "height=0.3\\textheight,")
 		-- Braces that hold no attributes stay text, after a standalone image too.
-		luaunit.assertEquals(helpers.transform("![x](a.png){x}\n"):find("{\\includegraphics{a.png}}{x}", 1, true) ~= nil, true)
-		luaunit.assertEquals(helpers.transform("![x](a.png){}\n"):find("{\\includegraphics{a.png}}{}", 1, true) ~= nil, true)
+		luaunit.assertEquals(helpers.transform("![x](a.png){x}\n"):find("{\\includegraphics[alt={x}]{a.png}}{x}", 1, true) ~= nil, true)
+		luaunit.assertEquals(helpers.transform("![x](a.png){}\n"):find("{\\includegraphics[alt={x}]{a.png}}{}", 1, true) ~= nil, true)
 	end
 
 	-- Attributes an image cannot take stop the build with the Markdown file
@@ -239,9 +239,13 @@ return function(luaunit)
 
 	function test_standalone_image_with_and_without_width()
 		luaunit.assertEquals(helpers.transform("![alt](img.png){width=2em}\n"):find(
-			"\\adjustbox{width=2em,max width=\\linewidth}{\\includegraphics{img.png}}", 1, true) ~= nil, true)
+			"\\adjustbox{width=2em,max width=\\linewidth}{\\includegraphics[alt={alt}]{img.png}}", 1, true) ~= nil, true)
 		luaunit.assertEquals(helpers.transform("![alt](img.png)\n"):find(
-			"\\adjustbox{max width=\\linewidth}{\\includegraphics{img.png}}", 1, true) ~= nil, true)
+			"\\adjustbox{max width=\\linewidth}{\\includegraphics[alt={alt}]{img.png}}", 1, true) ~= nil, true)
+		-- The description is the alt text of tagged PDF, as plain, escaped text.
+		luaunit.assertEquals(helpers.transform("![*T,s*-Diagramm: 50 % {x} `a_b`](img.png)\n"):find(
+			"\\includegraphics[alt={T,s-Diagramm: 50 \\% \\{x\\} a\\_b}]{img.png}", 1, true) ~= nil, true)
+		luaunit.assertEquals(helpers.transform("![](img.png)\n"):find("\\includegraphics{img.png}", 1, true) ~= nil, true)
 	end
 
 	function test_list_item_fence_stops_at_dedent()

@@ -1,0 +1,12 @@
+% Pandoc constructs that need more than Kladde's own output to work:
+% citations through biblatex and biber, task lists through kladde.sty, and
+% the alt key of an image through graphicx.
+\documentclass{article}
+\usepackage[style=authoryear]{biblatex}
+\addbibresource{pandoc.bib}
+\usepackage[save-dir=kladde-output]{kladde}
+\usepackage{hyperref}
+\begin{document}
+\mdinput{pandoc.md}
+\printbibliography
+\end{document}

@@ -7,6 +7,8 @@ local record CommentToken
 	protected_position: integer
 	-- false for a comment that runs to the end without -->.
 	closed: boolean
+	-- The comment as written, <!-- and --> included.
+	original: string
 end
 
 local record CodeFence
@@ -74,6 +76,7 @@ function comments.protect(source: string, find_fences: function(string): {intege
 				source_end = ending + 1,
 				protected_position = protected_position,
 				closed = closing ~= nil,
+				original = original,
 			}
 			output[#output + 1] = token
 			-- Preserve locations for diagnostics in the remaining source.

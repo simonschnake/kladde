@@ -78,7 +78,7 @@ PATH; a project may name another one (for example a checkout's
   (`\begin{align}...\end{align}`), math with `$...$`, `\(...\)`, `$$...$$`,
   `\[...\]`. Fenced ```` ```tex ```` blocks are raw LaTeX. `&`, `%`, `#` and
   `_` in text are escaped, so write them plainly in prose.
-- **Citations and footnotes:** `@key`, `[@a; @b, p. 3]`, `[^name]` with
+- **Citations and footnotes:** `@key`, `[see @a, p. 3; @b]`, `[^name]` with
   `[^name]: text`, and `^[inline]`.
 - **Comments:** `<!-- ... -->` become `%` comments and are not parsed.
 

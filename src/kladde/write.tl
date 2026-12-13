@@ -366,10 +366,24 @@ local function size_keys(size: attributes.Size): string
 	return keys
 end
 
+-- The description of an image as the value of graphicx's alt key, which
+-- tagged PDF uses: every TeX special character escaped, inside braces.
+local ALT_ESCAPES: {string: string} = {
+	["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}", ["~"] = "\\textasciitilde{}",
+	["^"] = "\\textasciicircum{}",
+}
+
+local function alt_key(alt: string): string
+	if not alt then return "" end
+	return "[alt={" .. alt:gsub("[\\{}$&#%%_~^]", function(character: string): string
+		return ALT_ESCAPES[character] or "\\" .. character
+	end) .. "}]"
+end
+
 -- An image block starts on a line of its own; an inline image does not.
 local function write_image(ast: nodes.Image | nodes.InlineImage, out: Buffer)
 	emit(out, ast is nodes.Image and "\n" or "", "\\adjustbox{", size_keys({ width = ast.width, height = ast.height }),
-		"max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+		"max width=\\linewidth}{\\includegraphics", alt_key(ast.alt), "{", ast.path, "}}")
 end
 
 -- A div (divs.select): what its kind means in LaTeX, around its content.
@@ -428,7 +442,11 @@ local function write_list(ast: nodes.List, out: Buffer, config: Config)
 	end
 	for _, item in ipairs(ast.content) do
 		-- The next \item or \end starts on a new line anyway.
-		emit(out, "\n\\item ", (write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")))
+		local text = write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")
+		-- A label for a task; otherwise \relax keeps a leading [ from being one.
+		local label = item.task and (item.task == "open" and "[\\KladdeTaskOpen]" or "[\\KladdeTaskDone]")
+			or (text:gsub("\1%d+[pf]?\2", ""):match("^%s*%[") and "\\relax" or "")
+		emit(out, "\n\\item", label, " ", text)
 	end
 	emit(out, "\n\\end{", environment, "}")
 end
@@ -473,10 +491,27 @@ local function write_table(ast: nodes.Table, out: Buffer, config: Config)
 	emit(out, "\n\\end{KladdeTable}")
 end
 
+-- [@a; @b] cites both keys at once. A prefix, locator or - on a citation
+-- needs its own notes: one citation takes them as optional arguments, with
+-- * to leave out the author; several use biblatex's multicite command
+-- (\parencites[see][p. 3]{a}[p. 5]{b}), which has no starred form.
 local function write_paren_citation(ast: nodes.ParenCitation, out: Buffer, config: Config)
-	emit(out, "\\", config.paren_citation)
-	if ast.locator then emit(out, "[", ast.locator, "]") end
-	emit(out, "{", table.concat(ast.content, ", "), "}")
+	local plain = true
+	for _, item in ipairs(ast.items) do
+		if item.prefix or item.locator or item.suppress_author then plain = false end
+	end
+	if plain then
+		emit(out, "\\", config.paren_citation, "{", table.concat(ast.content, ", "), "}")
+		return
+	end
+	local single = #ast.items == 1
+	emit(out, "\\", config.paren_citation, single and (ast.items[1].suppress_author and "*" or "") or "s")
+	for _, item in ipairs(ast.items) do
+		local prefix, locator = item.prefix and write_text(item.prefix), item.locator and write_text(item.locator)
+		if prefix then emit(out, "[", prefix, "][", locator or "", "]")
+		elseif locator then emit(out, "[", locator, "]") end
+		emit(out, "{", item.key, "}")
+	end
 end
 
 local function write_link(ast: nodes.Link, out: Buffer, config: Config)

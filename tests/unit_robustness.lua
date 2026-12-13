@@ -18,7 +18,7 @@ return function(unit)
 		-- %, # and & end a key: inside \cite{...} they would break the TeX.
 		unit.assertEquals(output("@%"), "@\\%")
 		unit.assertEquals(output("@key% more"), "\\cite{key}\\% more")
-		unit.assertEquals(output("[@a#b]"), "[@a\\#b]")
+		unit.assertEquals(output("[@a#b]"), "\\parencite[\\#b]{a}")
 	end
 
 	function test_robustness_constructs_after_tex_command()

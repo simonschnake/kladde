@@ -661,7 +661,8 @@ grammar.image = Cmt(newline * horizontal_space * Cp() * P("!["),
 			size = attribute_lists.image_size(braces)
 			if not size then return nil end
 		end
-		return after, { type = "image", path = match.destination, width = size.width, height = size.height }
+		return after, { type = "image", path = match.destination, width = size.width, height = size.height,
+			alt = links.image_alt(match.label) }
 	end)
 
 local lecture: Grammar = {}

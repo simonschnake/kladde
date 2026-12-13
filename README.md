@@ -1001,7 +1001,11 @@ The current parser intentionally supports only a small, tested subset:
   loose (`loose = true` in the AST). Blank lines inside fenced code or nested
   lists do not affect the outer list. LaTeX controls the spacing between items.
 - single citations such as `@key`
-- Pandoc-style citation groups such as `[@key1; @key2]`, including locators such as `[@key, p. 433]`
+- Pandoc-style citation groups such as `[@key1; @key2]`, with a prefix,
+  a locator and `-` to leave out the author on each citation:
+  `[see @key, p. 433; -@other]`. As in Pandoc, a key ends before trailing
+  punctuation, so `(see @key)` cites `key`
+- task list items `- [ ] open` and `- [x] done`
 - referenced footnotes (`[^name]` with `[^name]: ...`) and inline footnotes (`^[...]`)
 - raw LaTeX environments with `\begin{...}` and `\end{...}`
 - raw LaTeX environments with optional `$$ ... $$` or `\\[ ... \\]` wrappers
@@ -1012,7 +1016,13 @@ The output is LaTeX-like:
   `\subsubsection`, `\paragraph`, and `\subparagraph`
 - `@key` becomes `\cite{key}` by default
 - `[@key1; @key2]` becomes `\parencite{key1, key2}` by default
-- `[@key, p. 433]` becomes `\parencite[p. 433]{key}` by default
+- `[@key, p. 433]` becomes `\parencite[p. 433]{key}` by default, `[see @key]`
+  `\parencite[see][]{key}` and `[-@key]` `\parencite*{key}`
+- a group in which some citation has a prefix or locator becomes biblatex's
+  multicite command: `[@a, p. 3; @b]` is `\parencites[p. 3]{a}{b}` (a `-`
+  there is dropped, since multicite commands have no starred form)
+- task list items get an empty or a crossed box as their label
+  (`\KladdeTaskOpen`, `\KladdeTaskDone`)
 - lists become `itemize` or `enumerate`
 - blockquotes become LaTeX `quote` environments
 - pipe tables become `tabulary` environments: natural width when they fit, wrapping cells up to the line width when they do not; delimiter colons preserve alignment
@@ -1083,7 +1093,8 @@ on one line. An unused definition produces a `link` warning, because it is
 omitted from the output. Undefined references stay literal text.
 
 Inline images are written with `\includegraphics`, scaled down to the line
-width if needed. Their paths must be local files without TeX special characters
+width if needed. The description in `![...]` becomes the `alt` text of the
+image in tagged PDF, as plain text; it is not printed. Their paths must be local files without TeX special characters
 (`%`, `#`, `{`, `}`, `\`, `^`, `~`); remote images stay literal text. An image
 may be the label of a link. Nested links are unsupported. Bare URLs require
 angle brackets to become autolinks. Links inside code, math, and raw LaTeX
@@ -1223,7 +1234,6 @@ to work like they do in CommonMark, Pandoc, or GitHub Markdown:
   math)
 - an `@` after punctuation, which starts a citation (`@` after a letter or
   digit, as in an e-mail address, stays text)
-- task lists
 
 If you need such constructs, the preferred approach at the moment is usually
 direct LaTeX, for example as a `tex` code block or a raw LaTeX environment.
@@ -1385,6 +1395,13 @@ golden input, the CommonMark examples, a fuzz corpus and the Markdown files in
 `PARSER_DIFF_EXTRA`. `PARSER_DIFF_MODE=tex` compares only warnings and TeX,
 `loose` also ignores blank lines.
 
+Your own documents stay outside the repository: name them in `local.mk`
+(ignored by git; the Makefile lists the settings). `make realdocs-diff`
+runs the parser comparison over the folders in `REALDOCS`, and
+`make pdf-diff` builds `PDF_PROJECT` with the Kladde at `PARSER_BASE` and
+with the checkout and compares every page as an image. Before a release,
+compare with the last one: `make realdocs-diff pdf-diff PARSER_BASE=v0.5.0`.
+
 Edit the `.tl` files, never `kladde.lua`. Then regenerate the bundle and
 verify that it matches its sources:
 
@@ -1432,6 +1449,14 @@ make cli-texlua
 make cli-dist-check
 ```
 
+`make latex-smoke` also builds a document with biblatex and Biber that
+exercises Pandoc citations, task lists and image descriptions.
+
+`make compile-fuzz` generates clean documents whose raw TeX is valid and
+compiles the TeX Kladde writes for them with LuaLaTeX, as an article and as
+beamer slides (`COMPILE_FUZZ_SAMPLES`, default 200). The other tests check
+strings; this one finds output that LaTeX cannot read.
+
 `make coverage` measures which lines of `src/kladde/*.tl` the unit, golden
 and a short fuzz run execute, without any extra dependency. It prints the
 lines never run per module, writes annotated listings to
@@ -1444,7 +1469,8 @@ script, including the watch hooks, through the line hook. It fails below
 GitLab CI runs the Lua tests, Teal bundle check, coverage check,
 LuaLaTeX tests, and both CLI suites on pushes and merge requests, inside the
 NAK TeX image that Kladde documents are built with. The weekly scheduled
-extended fuzz run uses 16,000 inputs and a seed based on the UTC date.
+extended fuzz run uses 16,000 inputs and compiles 400 more with LuaLaTeX,
+with a seed based on the UTC date; failing inputs are kept as job artifacts.
 Reproduce a reported seed with `make fuzz FUZZ_SEED=<seed> FUZZ_JOBS=1`.
 
 The test runner uses `luaunit` if it is installed. If `luaunit` is missing, it

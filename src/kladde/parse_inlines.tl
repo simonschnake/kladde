@@ -26,20 +26,26 @@ local record Options
 	resolve_reference: function(string): links.Reference
 end
 
-local P, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp, lpeg.Cmt
+local P, R, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.R, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp, lpeg.Cmt
 
 local newline = P("\n")
 -- Placeholder frames: no key or command name may run into a placeholder.
 local marker = S(placeholders.markers)
--- Two or more spaces after text, before a line that continues the
--- paragraph, break the line. A line of spaces alone breaks nothing.
-local trailing_spaces = Cmt(P(" ") ^ 2 * newline * #(S(" \t") ^ 0 * (P(1) - newline)),
-	function(subject: string, after: integer): boolean
-		local index = after - 2
-		while subject:byte(index) == 32 do index = index - 1 end
-		return index > 0 and subject:byte(index) ~= 10
-	end)
-local escape = S("@$`*\\&") + P("[@") + P("_") + P("~~") + trailing_spaces
+-- A line break needs text before it on its line: \\ with no line before it
+-- stops LaTeX. Two or more spaces or a backslash end such a line, before a
+-- line that continues the paragraph.
+local function follows_text(subject: string, index: integer): boolean
+	while subject:byte(index) == 32 do index = index - 1 end
+	return index > 0 and subject:byte(index) ~= 10
+end
+local continues = #(S(" \t") ^ 0 * (P(1) - newline))
+local trailing_spaces = Cmt(P(" ") ^ 2 * newline * continues, function(subject: string, after: integer): boolean
+	return follows_text(subject, after - 2)
+end)
+local backslash_break = Cmt(P("\\") * newline * continues, function(subject: string, after: integer): boolean
+	return follows_text(subject, after - 3)
+end)
+local escape = S("@$`*\\&[") + P("_") + P("~~") + trailing_spaces
 
 local grammar: {string | integer: lpeg.Pattern} = {}
 
@@ -47,22 +53,51 @@ local grammar: {string | integer: lpeg.Pattern} = {}
 -- Citation
 --------------------
 
--- Keys never hold %, # or &, which would break the TeX argument they go into.
-grammar.cite = C(P(P(1) - S("\n;,] `\\{}%#&") - marker) ^ 1)
-grammar.cite2 = C(P(P(1) - S("\n;, .] `\\{}%#&") - marker) ^ 1)
-grammar.citation_start = P("[@") + P("[\n@")
-grammar.citation_break = ((S(",; ") ^ 0 * newline) + S(",; ") ^ 1) * newline ^ 0 * P("@")
-grammar.citation_locator = P(",") * S(" ") ^ 0 * C((P(1) - S("\n]`") - marker) ^ 1)
+-- A key as in Pandoc: letters, digits and underscores, with punctuation
+-- only inside it, so "(@key)" and "@key." end before the bracket or stop.
+-- Keys never hold %, #, &, $ or ~, which would break the TeX argument, nor
+-- run into the placeholder of a comment right after them (@key<!-- -->).
+local comment_token = P("KLADDECOMMENT") * P("X") ^ 0 * R("09") ^ 1 * P("END")
+local key_character = (R("az", "AZ", "09") + P("_") + R("\128\255")) - comment_token
+grammar.cite_key = C(key_character ^ 1 * (S(":.-+?<>/") ^ 1 * key_character ^ 1) ^ 0)
 
-grammar.paren_citation = V("citation_start")
-	* Ct(V("cite") * (V("citation_break") * V("cite")) ^ 0)
-	* V("citation_locator") ^ -1
-	* S(";, ") ^ 0
-	* newline ^ 0
-	* P("]")
-	/ function(citations: {string}, locator: string): Inline
-		return nodes.paren_citation(citations, locator)
+-- A bracketed group of citations separated by semicolons, each with an
+-- optional prefix before its @, - before the @ to leave out the author,
+-- and an optional locator after the key: [see @a, p. 3; -@b]. Citations
+-- may also follow each other with only commas or spaces: [@a, @b].
+local group_text = P(1) - S("@;[]`") - marker
+grammar.citation_item = Ct(C(P(";") ^ -1) * C(group_text ^ 0) * P("@") * V("cite_key") * C(group_text ^ 0))
+
+local function citation_item(prefix: string, key: string, suffix: string): nodes.CitationItem
+	local suppress_author = prefix:sub(-1) == "-"
+	if suppress_author then prefix = prefix:sub(1, -2) end
+	-- The @ starts a word: name@example.org in a bracket cites nothing.
+	if prefix:find("%S$") then return nil end
+	local function clean(text: string): string
+		text = text:gsub("%s+", " "):gsub("^[ ,]+", ""):gsub("[ ,;]+$", "")
+		return text ~= "" and text or nil
 	end
+	return { key = key, prefix = clean(prefix), locator = clean(suffix), suppress_author = suppress_author }
+end
+
+grammar.paren_citation = Cmt(P("[") * Ct(V("citation_item") * (V("citation_item")) ^ 0)
+	* (P(";") * S(" \n,") ^ 0) ^ 0 * P("]"),
+	function(_: string, after: integer, parts: {{string}}): integer | boolean, Inline
+		local items: {nodes.CitationItem} = {}
+		for index, part in ipairs(parts) do
+			-- Without a semicolon, only commas and spaces (and the - of the
+			-- next citation) may come between two citations.
+			local next_part = parts[index + 1]
+			if next_part and next_part[1] == "" then
+				if part[4]:sub(-1) == "-" then part[4], next_part[2] = part[4]:sub(1, -2), "-" end
+				if part[4]:find("[^%s,]") then return false end
+			end
+			local item = citation_item(part[2], part[3], part[4])
+			if not item then return false end
+			items[index] = item
+		end
+		return after, nodes.paren_citation(items)
+	end)
 
 -- As in Pandoc, an @ right after a letter or digit is no citation, so an
 -- e-mail address such as name@example.com stays text.
@@ -71,7 +106,7 @@ grammar.citation_at = Cmt(P("@"), function(subject: string, after: integer): boo
 	return not previous or not (previous >= 128 or string.char(previous):match("%w") ~= nil)
 end)
 
-grammar.citation = V("citation_at") * V("cite2") / function(t: string): Inline
+grammar.citation = V("citation_at") * V("cite_key") / function(t: string): Inline
 	return nodes.citation(t)
 end
 
@@ -137,9 +172,9 @@ grammar.latex_cmd = Cmt(Cp() * P("\\"), function(subject: string, _: integer, st
 	return start + 2, nodes.latex_cmd(subject:sub(start, start + 1))
 end)
 
--- A backslash or two spaces at the end of a line break the line, unless the paragraph
--- ends there. \\ is consumed as a pair by latex_cmd first.
-grammar.line_break = (P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) + trailing_spaces) / function(): Inline
+-- A backslash or two spaces at the end of a line break the line, unless the
+-- paragraph ends there. \\ is consumed as a pair by latex_cmd first.
+grammar.line_break = (backslash_break + trailing_spaces) / function(): Inline
 	return nodes.line_break()
 end
 
@@ -177,7 +212,7 @@ grammar.elements = V("final_elements") + V("run")
 
 -- A special character that starts no construct (an unclosed `*`, a trailing
 -- backslash) stays literal instead of failing the whole paragraph.
-grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~&")) / function(t: string): Inline
+grammar.stray = C(P("`") ^ 1 + S("@$*\\_[~&")) / function(t: string): Inline
 	return nodes.text(t)
 end
 

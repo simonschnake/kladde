@@ -297,6 +297,8 @@ local spans = require("kladde.spans")
 
 
 
+
+
 local comments = {}
 
 
@@ -357,6 +359,7 @@ function comments.protect(source, find_fences)
             source_end = ending + 1,
             protected_position = protected_position,
             closed = closing ~= nil,
+            original = original,
          }
          output[#output + 1] = token
 
@@ -2721,6 +2724,13 @@ end
 
 
 
+
+
+function links.image_alt(label)
+   local text = label:gsub(placeholders.pattern, ""):gsub("[*`]", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+   return text ~= "" and text or nil
+end
+
 function links.image_path(destination)
    return destination ~= "" and not destination:match("^[%a][%w+.-]*:") and
    not destination:find("[%%#{}\\%^~]")
@@ -2800,7 +2810,7 @@ message = problem, }
                error(image_error, 0)
             end
             local finish = match.finish + (size and #braces + 2 or 0)
-            add(nodes.inline_image(match.destination, size), index - 1, finish)
+            add(nodes.inline_image(match.destination, size, links.image_alt(match.label)), index - 1, finish)
             index = finish + 1
          elseif not image and not options.disable_links and match.kind == "inline" and
             holds_link(match.label, options.resolve_reference) then
@@ -3536,7 +3546,22 @@ local attributes = require("kladde.attributes")
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local nodes = {}
+
 
 
 
@@ -3769,8 +3794,10 @@ function nodes.other(content)
    return { type = "other", content = content }
 end
 
-function nodes.paren_citation(content, locator)
-   return { type = "paren_citation", content = content, locator = locator }
+function nodes.paren_citation(items)
+   local keys = {}
+   for index, item in ipairs(items) do keys[index] = item.key end
+   return { type = "paren_citation", content = keys, items = items }
 end
 
 function nodes.citation(content)
@@ -3813,8 +3840,8 @@ function nodes.line_break()
    return { type = "line_break" }
 end
 
-function nodes.inline_image(path, size)
-   return { type = "inline_image", path = path, width = size and size.width, height = size and size.height }
+function nodes.inline_image(path, size, alt)
+   return { type = "inline_image", path = path, width = size and size.width, height = size and size.height, alt = alt }
 end
 
 function nodes.literal(content)
@@ -4005,6 +4032,19 @@ local function append_warning(warnings, candidate)
    warnings[#warnings + 1] = candidate
 end
 
+
+
+local function task_marker(content)
+   local paragraph = content[1]
+   if not paragraph or not (paragraph.type == "paragraph") then return nil end
+   local first = paragraph.content[1]
+   if not (first.type == "text") then return nil end
+   local space, state, rest = first.content:match("^(%s*)%[([ xX])%][ \t]+(.*)$")
+   if not state or (rest == "" and #paragraph.content == 1) then return nil end
+   first.content = space .. rest
+   return state == " " and "open" or "done"
+end
+
 local add_inline_nodes
 
 
@@ -4080,6 +4120,7 @@ content = parse_content(element.content, positions.line(element), nil, true), }
          local items = {}
          for index, item in ipairs(element.content) do
             items[index] = { type = "list_item", content = add_inline_nodes(item.blocks, warnings, context, disabled) }
+            items[index].task = task_marker(items[index].content)
             positions.resolve_block(items[index], item, context.source)
          end
          local parsed = { type = "list", kind = element.kind, start = element.start, loose = element.loose, content = items }
@@ -4912,7 +4953,8 @@ function(subject, _, start)
       size = attribute_lists.image_size(braces)
       if not size then return nil end
    end
-   return after, { type = "image", path = match.destination, width = size.width, height = size.height }
+   return after, { type = "image", path = match.destination, width = size.width, height = size.height,
+alt = links.image_alt(match.label), }
 end)
 
 local lecture = {}
@@ -5233,20 +5275,26 @@ local character_references = require("kladde.character_references")
 
 
 
-local P, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp, lpeg.Cmt
+local P, R, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.R, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp, lpeg.Cmt
 
 local newline = P("\n")
 
 local marker = S(placeholders.markers)
 
 
-local trailing_spaces = Cmt(P(" ") ^ 2 * newline * #(S(" \t") ^ 0 * (P(1) - newline)),
-function(subject, after)
-   local index = after - 2
+
+local function follows_text(subject, index)
    while subject:byte(index) == 32 do index = index - 1 end
    return index > 0 and subject:byte(index) ~= 10
+end
+local continues = #(S(" \t") ^ 0 * (P(1) - newline))
+local trailing_spaces = Cmt(P(" ") ^ 2 * newline * continues, function(subject, after)
+   return follows_text(subject, after - 2)
 end)
-local escape = S("@$`*\\&") + P("[@") + P("_") + P("~~") + trailing_spaces
+local backslash_break = Cmt(P("\\") * newline * continues, function(subject, after)
+   return follows_text(subject, after - 3)
+end)
+local escape = S("@$`*\\&[") + P("_") + P("~~") + trailing_spaces
 
 local grammar = {}
 
@@ -5255,21 +5303,50 @@ local grammar = {}
 
 
 
-grammar.cite = C(P(P(1) - S("\n;,] `\\{}%#&") - marker) ^ 1)
-grammar.cite2 = C(P(P(1) - S("\n;, .] `\\{}%#&") - marker) ^ 1)
-grammar.citation_start = P("[@") + P("[\n@")
-grammar.citation_break = ((S(",; ") ^ 0 * newline) + S(",; ") ^ 1) * newline ^ 0 * P("@")
-grammar.citation_locator = P(",") * S(" ") ^ 0 * C((P(1) - S("\n]`") - marker) ^ 1)
 
-grammar.paren_citation = V("citation_start") *
-Ct(V("cite") * (V("citation_break") * V("cite")) ^ 0) *
-V("citation_locator") ^ (-1) *
-S(";, ") ^ 0 *
-newline ^ 0 *
-P("]") /
-function(citations, locator)
-   return nodes.paren_citation(citations, locator)
+
+
+local comment_token = P("KLADDECOMMENT") * P("X") ^ 0 * R("09") ^ 1 * P("END")
+local key_character = (R("az", "AZ", "09") + P("_") + R("\128\255")) - comment_token
+grammar.cite_key = C(key_character ^ 1 * (S(":.-+?<>/") ^ 1 * key_character ^ 1) ^ 0)
+
+
+
+
+
+local group_text = P(1) - S("@;[]`") - marker
+grammar.citation_item = Ct(C(P(";") ^ (-1)) * C(group_text ^ 0) * P("@") * V("cite_key") * C(group_text ^ 0))
+
+local function citation_item(prefix, key, suffix)
+   local suppress_author = prefix:sub(-1) == "-"
+   if suppress_author then prefix = prefix:sub(1, -2) end
+
+   if prefix:find("%S$") then return nil end
+   local function clean(text)
+      text = text:gsub("%s+", " "):gsub("^[ ,]+", ""):gsub("[ ,;]+$", "")
+      return text ~= "" and text or nil
+   end
+   return { key = key, prefix = clean(prefix), locator = clean(suffix), suppress_author = suppress_author }
 end
+
+grammar.paren_citation = Cmt(P("[") * Ct(V("citation_item") * (V("citation_item")) ^ 0) *
+(P(";") * S(" \n,") ^ 0) ^ 0 * P("]"),
+function(_, after, parts)
+   local items = {}
+   for index, part in ipairs(parts) do
+
+
+      local next_part = parts[index + 1]
+      if next_part and next_part[1] == "" then
+         if part[4]:sub(-1) == "-" then part[4], next_part[2] = part[4]:sub(1, -2), "-" end
+         if part[4]:find("[^%s,]") then return false end
+      end
+      local item = citation_item(part[2], part[3], part[4])
+      if not item then return false end
+      items[index] = item
+   end
+   return after, nodes.paren_citation(items)
+end)
 
 
 
@@ -5278,7 +5355,7 @@ grammar.citation_at = Cmt(P("@"), function(subject, after)
    return not previous or not (previous >= 128 or string.char(previous):match("%w") ~= nil)
 end)
 
-grammar.citation = V("citation_at") * V("cite2") / function(t)
+grammar.citation = V("citation_at") * V("cite_key") / function(t)
    return nodes.citation(t)
 end
 
@@ -5346,7 +5423,7 @@ end)
 
 
 
-grammar.line_break = (P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) + trailing_spaces) / function()
+grammar.line_break = (backslash_break + trailing_spaces) / function()
    return nodes.line_break()
 end
 
@@ -5384,7 +5461,7 @@ grammar.elements = V("final_elements") + V("run")
 
 
 
-grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~&")) / function(t)
+grammar.stray = C(P("`") ^ 1 + S("@$*\\_[~&")) / function(t)
    return nodes.text(t)
 end
 
@@ -5661,7 +5738,7 @@ function positions.source(body, tokens)
    local widths = {}
    for text in (body .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = text end
    for _, token in ipairs(tokens) do
-      originals[token.token] = "<!--" .. token.content .. (token.closed and "-->" or "")
+      originals[token.token] = token.original
       widths[token.token] = #originals[token.token]
    end
    return { lines = lines, comments = originals, widths = widths }
@@ -6612,9 +6689,23 @@ local function size_keys(size)
 end
 
 
+
+local ALT_ESCAPES = {
+   ["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}", ["~"] = "\\textasciitilde{}",
+   ["^"] = "\\textasciicircum{}",
+}
+
+local function alt_key(alt)
+   if not alt then return "" end
+   return "[alt={" .. alt:gsub("[\\{}$&#%%_~^]", function(character)
+      return ALT_ESCAPES[character] or "\\" .. character
+   end) .. "}]"
+end
+
+
 local function write_image(ast, out)
    emit(out, ast.type == "image" and "\n" or "", "\\adjustbox{", size_keys({ width = ast.width, height = ast.height }),
-   "max width=\\linewidth}{\\includegraphics{", ast.path, "}}")
+   "max width=\\linewidth}{\\includegraphics", alt_key(ast.alt), "{", ast.path, "}}")
 end
 
 
@@ -6673,7 +6764,11 @@ local function write_list(ast, out, config)
    end
    for _, item in ipairs(ast.content) do
 
-      emit(out, "\n\\item ", (write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")))
+      local text = write_blocks(item.content, config, inner(out), true):gsub("%s+$", "")
+
+      local label = item.task and (item.task == "open" and "[\\KladdeTaskOpen]" or "[\\KladdeTaskDone]") or
+      (text:gsub("\1%d+[pf]?\2", ""):match("^%s*%[") and "\\relax" or "")
+      emit(out, "\n\\item", label, " ", text)
    end
    emit(out, "\n\\end{", environment, "}")
 end
@@ -6718,10 +6813,27 @@ local function write_table(ast, out, config)
    emit(out, "\n\\end{KladdeTable}")
 end
 
+
+
+
+
 local function write_paren_citation(ast, out, config)
-   emit(out, "\\", config.paren_citation)
-   if ast.locator then emit(out, "[", ast.locator, "]") end
-   emit(out, "{", table.concat(ast.content, ", "), "}")
+   local plain = true
+   for _, item in ipairs(ast.items) do
+      if item.prefix or item.locator or item.suppress_author then plain = false end
+   end
+   if plain then
+      emit(out, "\\", config.paren_citation, "{", table.concat(ast.content, ", "), "}")
+      return
+   end
+   local single = #ast.items == 1
+   emit(out, "\\", config.paren_citation, single and (ast.items[1].suppress_author and "*" or "") or "s")
+   for _, item in ipairs(ast.items) do
+      local prefix, locator = item.prefix and write_text(item.prefix), item.locator and write_text(item.locator)
+      if prefix then emit(out, "[", prefix, "][", locator or "", "]")
+      elseif locator then emit(out, "[", locator, "]") end
+      emit(out, "{", item.key, "}")
+   end
 end
 
 local function write_link(ast, out, config)
@@ -6864,7 +6976,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "bc1f0874ae4dacc9" }
+	return { version = "0.5.0", fingerprint = "379940604a4f7407" }
 end
 
 return require("kladde.core")

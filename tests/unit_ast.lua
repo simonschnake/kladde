@@ -254,7 +254,6 @@ return function(luaunit)
 			"Text with $5 and no math",
 			"Text with `open code",
 			"Text with **open bold",
-			"Text with [@broken citation",
 		}
 
 		for _, input in ipairs(cases) do
@@ -498,12 +497,39 @@ Paragraph after
 
 		helpers.assert_node(luaunit, citation, "paren_citation")
 		luaunit.assertEquals(citation.content[1], "Turing1950")
-		luaunit.assertEquals(citation.locator, "p. 433")
+		luaunit.assertEquals(citation.items[1].locator, "p. 433")
+	end
+
+	function test_citations_follow_pandoc()
+		local function tex(source) return helpers.transform(source) end
+		-- Keys end before trailing punctuation.
+		luaunit.assertEquals(tex("(@home), @doe. @doe's [@doi:10.1/x.y]"),
+			"(\\cite{home}), \\cite{doe}. \\cite{doe}'s \\parencite{doi:10.1/x.y}")
+		-- Plain groups cite the keys at once, as before.
+		luaunit.assertEquals(tex("[@a; @b] [@a, @b] [@a @b] [@a;]"),
+			"\\parencite{a, b} \\parencite{a, b} \\parencite{a, b} \\parencite{a}")
+		-- Prefix, locator and suppressed author per citation.
+		luaunit.assertEquals(tex("[siehe @c, S. 5]"), "\\parencite[siehe][S. 5]{c}")
+		luaunit.assertEquals(tex("[siehe @c]"), "\\parencite[siehe][]{c}")
+		luaunit.assertEquals(tex("[@c p. 5]"), "\\parencite[p. 5]{c}")
+		luaunit.assertEquals(tex("[-@d]"), "\\parencite*{d}")
+		luaunit.assertEquals(tex("[@a, S. 3; vgl. @b, S. 4]"), "\\parencites[S. 3]{a}[vgl.][S. 4]{b}")
+		luaunit.assertEquals(tex("[@a; @b, S. 4]"), "\\parencites{a}[S. 4]{b}")
+		luaunit.assertEquals(tex("[@a, -@b]"), "\\parencites{a}{b}")
+		luaunit.assertEquals(tex("[@a, 50 % & mehr]"), "\\parencite[50 \\% \\& mehr]{a}")
+		-- No citation group: no key, an e-mail address, text between keys
+		-- without a semicolon, an unclosed bracket.
+		luaunit.assertEquals(tex("[siehe oben] [Kontakt: a.b@c.de] (@) [a; @b]"),
+			"[siehe oben] [Kontakt: a.b@c.de] (@) [a; \\cite{b}]")
+		luaunit.assertEquals(tex("[@a, x @b] [@open"), "[\\cite{a}, x \\cite{b}] [\\cite{open}")
+		luaunit.assertEquals(tex("[x-@a]"), "[x-\\cite{a}]")
+		-- A comment right after a key is no part of it.
+		luaunit.assertEquals(tex("@key<!-- c -->"), "\\cite{key}% c \n")
 	end
 
 	function test_ast_falls_back_to_text_for_unclosed_inline_markers()
-		local ast = parse("*open only\nThis has `unterminated\nThis has $unterminated\nText with [@missing\n", default_config)
-		local expected = "*open only\nThis has `unterminated\nThis has $unterminated\nText with [@missing"
+		local ast = parse("*open only\nThis has `unterminated\nThis has $unterminated\nText with [@ missing\n", default_config)
+		local expected = "*open only\nThis has `unterminated\nThis has $unterminated\nText with [@ missing"
 		local actual = helpers.strip_newlines_at_start_and_end(ast[1].content[1].content)
 
 		helpers.assert_node(luaunit, ast[1], "paragraph")
@@ -512,7 +538,7 @@ Paragraph after
 		luaunit.assertEquals(actual, expected)
 
 		local transformed = helpers.strip_newlines_at_start_and_end(
-			helpers.transform("*open only\nThis has `unterminated\nThis has $unterminated\nText with [@missing\n")
+			helpers.transform("*open only\nThis has `unterminated\nThis has $unterminated\nText with [@ missing\n")
 		)
 		luaunit.assertEquals(transformed, expected)
 	end

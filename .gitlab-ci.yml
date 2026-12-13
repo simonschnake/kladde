@@ -44,3 +44,9 @@ fuzz:
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
   script:
     - make fuzz LUA=texlua FUZZ_JOBS=4 FUZZ_SEED="$(date -u +%Y%m%d)"
+    - make compile-fuzz LUA=texlua COMPILE_FUZZ_SAMPLES=400 FUZZ_SEED="$(date -u +%Y%m%d)"
+  # The shrunk inputs of failures, to reproduce them locally.
+  artifacts:
+    when: on_failure
+    paths:
+      - tests/tmp/*failure*

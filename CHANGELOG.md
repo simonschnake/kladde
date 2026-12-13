@@ -56,6 +56,30 @@ Such changes are listed under "Removed" or "Renamed".
   - An autolink binds tighter than link brackets.
   - In a block quote, a lazy line of `=` signs is text, not a setext
     underline.
+- Citations follow Pandoc more closely:
+  - A key ends before trailing punctuation: `(see @key)` is
+    `(see \cite{key})`, no longer `\cite{key)}`; `@key.` and `@key's`
+    likewise.
+  - Each citation of a group takes its own prefix, locator and `-` to
+    leave out the author: `[see @a, p. 3; -@b]`. Such a group becomes
+    `\parencites[see][p. 3]{a}{b}`; a single citation keeps
+    `\parencite[see][p. 3]{a}` or `\parencite*{a}`. Before,
+    `[@a, p. 3; @b]` swallowed `@b` into the locator, and `[see @a]`
+    stayed text. A plain group still becomes `\parencite{a, b}`.
+  - Prefixes and locators are escaped like text, so `%` or `#` in them no
+    longer break the TeX.
+- Task list items `- [ ] open` and `- [x] done` get a box as their label
+  (`\KladdeTaskOpen`, `\KladdeTaskDone` in `kladde.sty`). Before, the
+  brackets became the optional argument of `\item` and the bullet
+  disappeared; an item that starts with `[` for another reason is now
+  protected the same way.
+- The description of an image, `![description](path)`, becomes the `alt`
+  key of `\includegraphics` for tagged PDF instead of being dropped.
+- A backslash at the end of a line with no text before it on that line,
+  such as at the start of a paragraph, no longer becomes `\\`, which
+  stopped LaTeX with "There's no line here to end".
+- A comment right after a citation key (`@key<!-- note -->`) is no longer
+  read as part of the key.
 - `\mdinput`, `\mdinclude` and `\mdincludeonly` pass the path to Lua as a
   quoted string, so a path with `"` or `\` no longer breaks the Lua code.
   Macros in the path are expanded as before.
