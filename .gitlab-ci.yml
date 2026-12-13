@@ -37,7 +37,7 @@ latex:
   script:
     - make -j2 latex-smoke latex-lecture LUA=texlua
     - make coverage-cli LUA=texlua
-    - make cli-dist-check
+    - make cli-dist-check LUA=texlua
 
 fuzz:
   rules:
