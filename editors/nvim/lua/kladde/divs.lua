@@ -44,8 +44,9 @@ end
 -- Scan lines (a list of strings). Returns:
 --   depth[i]    nesting depth of line i (fence lines count as inside)
 --   fences      { line, depth, length, label, open, partner } in order
+--   headings[i] level of the ATX heading on line i, if any
 function M.scan(lines)
-	local depth, fences, stack = {}, {}, {}
+	local depth, fences, stack, headings = {}, {}, {}, {}
 	local code -- the fence that opened a code block: "```" or "~~~~"...
 	local in_comment = false
 	local first = 1
@@ -71,6 +72,9 @@ function M.scan(lines)
 			local opening = stripped:match("^(```+)") or stripped:match("^(~~~+)")
 			if opening then
 				code = opening
+			elseif line:match("^ ? ? ?#+%s") or line:match("^ ? ? ?#+$") then
+				local hashes = #line:match("^%s*(#+)")
+				if hashes <= 6 then headings[i] = hashes end
 			elseif line:find("<!--", 1, true) and not line:find("-->", (line:find("<!--", 1, true)) + 4, true) then
 				in_comment = true
 			else
@@ -95,7 +99,7 @@ function M.scan(lines)
 		end
 		depth[i] = current
 	end
-	return depth, fences
+	return depth, fences, headings
 end
 
 return M

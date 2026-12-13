@@ -35,6 +35,14 @@ M.options = {
 	labels = true,
 	-- % on a fence line jumps to its partner.
 	jump = true,
+	-- Text objects for the div around the cursor: inner (between its fences)
+	-- and around (with them); a count picks an outer div. false: none.
+	textobjects = { inner = "id", around = "ad" },
+	-- Fold divs inside the folds of headings (foldmethod=expr).
+	fold = true,
+	-- Complete div classes after ::: through a language server inside
+	-- Neovim, so every LSP completion plugin offers them.
+	complete = true,
 	-- LTeX language from the front matter language key (Babel names), LaTeX
 	-- command names in its dictionary, and fences and attributes hidden.
 	ltex = true,
@@ -43,7 +51,35 @@ M.options = {
 }
 
 local namespace = vim.api.nvim_create_namespace("kladde-divs")
+
+-- Classes Kladde reads itself, as attributes.reserved_divs; every other class
+-- names a LaTeX environment.
+local RESERVED = {
+	columns = "columns side by side, each a column div",
+	column = "one column inside columns; an optional width such as 0.4",
+	figure = "a figure: width=, height= and a caption div",
+	caption = "the caption of a figure",
+	notes = "speaker notes of a slide",
+	footer = "a one-line footer of a slide",
+	slides = "only on slides",
+	script = "only in text and handouts",
+	instructor = "only in the instructor edition",
+	student = "only in the student edition",
+}
+
+-- divs.scan of a buffer, scanned again when its text changed.
 local scans = {}
+local function scan(buf)
+	local tick = vim.api.nvim_buf_get_changedtick(buf)
+	local result = scans[buf]
+	if not result or result.tick ~= tick then
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		local depth, fences, headings = divs.scan(lines)
+		result = { tick = tick, lines = #lines, depth = depth, fences = fences, headings = headings }
+		scans[buf] = result
+	end
+	return result
+end
 
 local BABEL = {
 	ngerman = "de-DE", german = "de-DE", naustrian = "de-AT", austrian = "de-AT",
@@ -76,8 +112,7 @@ function M.is_kladde(buf)
 		if metadata[key] then return true end
 	end
 	if M.options.detect_divs then
-		local _, fences = divs.scan(lines)
-		for _, fence in ipairs(fences) do
+		for _, fence in ipairs(scan(buf).fences) do
 			if fence.open then return true end
 		end
 	end
@@ -100,13 +135,12 @@ end
 function M.render(buf)
 	if not vim.api.nvim_buf_is_valid(buf) then return end
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local depth, fences = divs.scan(lines)
-	scans[buf] = fences
+	local result = scan(buf)
+	local depth, fences = result.depth, result.fences
 	if M.options.depth == "guides" then
 		local at = {}
 		for _, fence in ipairs(fences) do at[fence.line] = fence end
-		for line = 1, #lines do
+		for line = 1, result.lines do
 			local level = depth[line] or 0
 			if level > 0 then
 				local fence, chunks = at[line], {}
@@ -127,7 +161,7 @@ function M.render(buf)
 			end
 		end
 	elseif M.options.depth == "sign" then
-		for line = 1, #lines do
+		for line = 1, result.lines do
 			local level = depth[line] or 0
 			if level > 0 then
 				vim.api.nvim_buf_set_extmark(buf, namespace, line - 1, 0, {
@@ -160,21 +194,121 @@ end
 function M.partner()
 	local buf = vim.api.nvim_get_current_buf()
 	local line = vim.api.nvim_win_get_cursor(0)[1]
-	for _, fence in ipairs(scans[buf] or {}) do
+	for _, fence in ipairs(scan(buf).fences) do
 		if fence.line == line and fence.partner then return fence.partner.line end
 	end
 	return nil
 end
 
--- The fence whose div contains the cursor line, innermost first.
+-- The opening fences of the closed divs around line, innermost first.
 function M.enclosing(buf, line)
-	local result
-	for _, fence in ipairs(scans[buf] or {}) do
-		if fence.open and fence.line <= line and (not fence.partner or fence.partner.line >= line) then
-			result = fence
+	local result = {}
+	for _, fence in ipairs(scan(buf).fences) do
+		if fence.open and fence.partner and fence.line <= line and fence.partner.line >= line then
+			table.insert(result, 1, fence)
 		end
 	end
 	return result
+end
+
+-- Select the div around the cursor linewise, the count-th from the inside:
+-- with its fences, or (inner) the lines between them.
+function M.select(inner)
+	local fence = M.enclosing(0, vim.api.nvim_win_get_cursor(0)[1])[vim.v.count1]
+	if not fence then return end
+	local first, last = fence.line, fence.partner.line
+	if inner then first, last = first + 1, last - 1 end
+	if first > last then return end
+	if vim.fn.mode():find("^[vV\22]") then vim.cmd("normal! \27") end
+	vim.api.nvim_win_set_cursor(0, { first, 0 })
+	vim.cmd("normal! V")
+	vim.api.nvim_win_set_cursor(0, { last, 0 })
+end
+
+-- Fold levels: a heading of level n starts a fold of level n, and a div
+-- starts one of its depth below the heading's.
+function M.foldexpr(lnum)
+	local result = scan(vim.api.nvim_get_current_buf())
+	if not result.folds then
+		local folds, section, at = {}, 0, {}
+		for _, fence in ipairs(result.fences) do
+			if fence.partner then at[fence.line] = fence end
+		end
+		for line = 1, result.lines do
+			local heading, fence = result.headings[line], at[line]
+			if heading then
+				section = heading
+				folds[line] = ">" .. heading
+			elseif fence then
+				folds[line] = (fence.open and ">" or "<") .. (section + fence.depth)
+			else
+				folds[line] = section + (result.depth[line] or 0)
+			end
+		end
+		result.folds = folds
+	end
+	return result.folds[lnum] or 0
+end
+
+local function fold_window(win, on)
+	local value = function(name) return on and ({ foldmethod = "expr",
+		foldexpr = "v:lua.require'kladde'.foldexpr(v:lnum)" })[name] or vim.go[name] end
+	for _, name in ipairs({ "foldmethod", "foldexpr" }) do
+		vim.api.nvim_set_option_value(name, value(name), { scope = "local", win = win })
+	end
+end
+
+-- Completion of div classes: reserved ones and those the buffer uses.
+local function complete(buf, position)
+	local line = vim.api.nvim_buf_get_lines(buf, position.line, position.line + 1, false)[1] or ""
+	local before = line:sub(1, position.character)
+	if not before:match("^[%s>]*:::+%s*[%w_-]*$") and not before:match("^[%s>]*:::+%s*{[^}]*%.[%w_-]*$") then
+		return {}
+	end
+	local items, seen = {}, {}
+	local function add(class, detail, sort)
+		if seen[class] then return end
+		seen[class] = true
+		items[#items + 1] = { label = class, kind = 7, detail = detail, sortText = sort .. class }
+	end
+	for _, fence in ipairs(scan(buf).fences) do
+		-- A fence being typed, here or without its closing one, is no class yet.
+		if fence.open and fence.partner and fence.line ~= position.line + 1 then
+			local attributes = fence.attributes:sub(1, 1) == "{" and fence.attributes
+				or ("{." .. (fence.attributes:match("^(%S+)") or "") .. "}")
+			for class in attributes:gmatch("%.([%w_-]+)") do
+				if not RESERVED[class] then add(class, "LaTeX environment, used in this file", "1") end
+			end
+		end
+	end
+	for class, detail in pairs(RESERVED) do add(class, detail, "2") end
+	return items
+end
+
+-- An LSP server inside Neovim that answers completion requests.
+local function completion_server(dispatchers)
+	local closing = false
+	-- Neovim tracks requests by id, so every request needs a new one.
+	local last_id = 0
+	return {
+		request = function(method, params, callback)
+			last_id = last_id + 1
+			if method == "initialize" then
+				callback(nil, { capabilities = { completionProvider = { triggerCharacters = { ".", " " } } } })
+			elseif method == "textDocument/completion" then
+				local buf = vim.uri_to_bufnr(params.textDocument.uri)
+				callback(nil, { isIncomplete = false, items = complete(buf, params.position) })
+			elseif method == "shutdown" then
+				callback(nil, nil)
+			end
+			return true, last_id
+		end,
+		notify = function(method)
+			if method == "exit" then dispatchers.on_exit(0, 15) end
+		end,
+		is_closing = function() return closing end,
+		terminate = function() closing = true end,
+	}
 end
 
 -- LaTeX command names, which LTeX reads as prose and should accept.
@@ -201,8 +335,7 @@ end
 local function ltex_text(buf, encoding)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	if vim.b[buf].kladde then
-		local _, fences = divs.scan(lines)
-		for _, fence in ipairs(fences) do
+		for _, fence in ipairs(scan(buf).fences) do
 			lines[fence.line] = lines[fence.line]:match("^[%s>]*")
 		end
 		for i, line in ipairs(lines) do
@@ -320,6 +453,26 @@ local function attach(buf)
 			return line and (line .. "G") or "%"
 		end, { buffer = buf, expr = true, desc = "Kladde: jump to the matching div fence or %" })
 	end
+	local objects = M.options.textobjects
+	if objects then
+		for _, inner in ipairs({ true, false }) do
+			local lhs = objects[inner and "inner" or "around"]
+			if lhs then
+				vim.keymap.set({ "x", "o" }, lhs, function() M.select(inner) end, { buffer = buf,
+					desc = inner and "Kladde: inside the div" or "Kladde: div with its fences" })
+			end
+		end
+	end
+	if M.options.fold then
+		for _, win in ipairs(vim.fn.win_findbuf(buf)) do fold_window(win, true) end
+		vim.api.nvim_create_autocmd("BufWinEnter", {
+			buffer = buf, group = "kladde-buffer-" .. buf,
+			callback = function() fold_window(0, true) end,
+		})
+	end
+	if M.options.complete then
+		vim.lsp.start({ name = "kladde", cmd = completion_server }, { bufnr = buf })
+	end
 	M.render(buf)
 	quiet_lsp(buf, true)
 end
@@ -329,6 +482,13 @@ local function detach(buf)
 	vim.b[buf].kladde_attached = nil
 	pcall(vim.api.nvim_del_augroup_by_name, "kladde-buffer-" .. buf)
 	pcall(vim.keymap.del, { "n", "x", "o" }, "%", { buffer = buf })
+	for _, lhs in pairs(M.options.textobjects or {}) do pcall(vim.keymap.del, { "x", "o" }, lhs, { buffer = buf }) end
+	if M.options.fold then
+		for _, win in ipairs(vim.fn.win_findbuf(buf)) do fold_window(win, false) end
+	end
+	for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf, name = "kladde" })) do
+		vim.lsp.buf_detach_client(buf, client.id)
+	end
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 	scans[buf] = nil
 	quiet_lsp(buf, false)

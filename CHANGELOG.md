@@ -3,6 +3,14 @@
 Until 1.0, a minor version may drop or rename options and template macros.
 Such changes are listed under "Removed" or "Renamed".
 
+## Unreleased
+
+### Added
+
+- The Neovim plugin adds the div text objects `id` and `ad`, folds divs
+  inside the folds of headings, and completes div classes after `:::`
+  (options `textobjects`, `fold` and `complete`).
+
 ## 0.6.0 (2026-12-13)
 
 ### Removed
