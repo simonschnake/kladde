@@ -28,7 +28,9 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Fixed
 
-- Closer to CommonMark (487 of 652 spec examples, before 468):
+- Closer to CommonMark (492 of 652 spec examples, before 468). Every other
+  example now differs for a stated reason; the conformance report lists
+  them:
   - An `@` right after a letter or digit starts no citation, so e-mail
     addresses such as `name@example.com` stay text.
   - An image alone on its line reads its destination like any link: a title
@@ -41,6 +43,10 @@ Such changes are listed under "Removed" or "Renamed".
   - Link reference definitions may spread their label, destination and
     title over several lines, may follow a heading directly, and match
     labels with Unicode case folding (`[ΑΓΩ]` and `[αγω]`, `ẞ` and `SS`).
+    A reference may hold escaped brackets (`[a][b\[c]`).
+  - An autolink binds tighter than link brackets.
+  - In a block quote, a lazy line of `=` signs is text, not a setext
+    underline.
 - `\mdinput`, `\mdinclude` and `\mdincludeonly` pass the path to Lua as a
   quoted string, so a path with `"` or `\` no longer breaks the Lua code.
   Macros in the path are expanded as before.

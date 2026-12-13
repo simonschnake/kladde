@@ -1199,11 +1199,12 @@ before or after a list remain separate paragraphs.
 
 ## Deliberately unsupported
 
-Kladde is not a full Markdown converter. [The CommonMark conformance
-report](tests/commonmark/report.md) shows, section by section, how many examples
-of the CommonMark spec Kladde handles like the spec does; `make test` fails if
-one of them regresses. In particular, do not expect the following to work like
-they do in CommonMark, Pandoc, or GitHub Markdown:
+Kladde follows CommonMark except where LaTeX or slides need something else.
+[The CommonMark conformance report](tests/commonmark/report.md) lists every
+example of the spec that Kladde handles differently, each with its reason;
+none is left without one, and `make test` fails if a passing example
+regresses or a listed deviation starts to pass. Do not expect the following
+to work like they do in CommonMark, Pandoc, or GitHub Markdown:
 
 - HTML blocks and inline HTML other than comments
 - indented code blocks (four spaces of indentation are ordinary text, since
@@ -1215,9 +1216,10 @@ they do in CommonMark, Pandoc, or GitHub Markdown:
   `\^`, `\[`, `\(`, and `` \`{e} `` stay TeX commands (hyphenation, accents,
   math)
 - HTML entities such as `&copy;` (use the Unicode character)
-- hard line breaks with two trailing spaces
+- hard line breaks with two trailing spaces (end the line with a backslash)
+- an `@` after punctuation, which starts a citation (`@` after a letter or
+  digit, as in an e-mail address, stays text)
 - task lists
-- nested links and emphasis inside raw HTML
 
 If you need such constructs, the preferred approach at the moment is usually
 direct LaTeX, for example as a `tex` code block or a raw LaTeX environment.

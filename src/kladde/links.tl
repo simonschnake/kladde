@@ -79,8 +79,13 @@ local function closing_bracket(source: string, position: integer, single_line?: 
 		local character = source:sub(index, index)
 		local last = protected_end(source, index)
 		if single_line and character == "\n" then return nil end
+		-- An autolink binds tighter than brackets: [a<https://x?](b)> holds no
+		-- closing bracket.
+		local autolink = not last and character == "<" and autolinks.match(source, index)
 		if last then
 			index = last
+		elseif autolink then
+			index = autolink.finish
 		elseif character == "[" then
 			depth = depth + 1
 			if depth > 128 then return nil end
@@ -266,9 +271,11 @@ local function reference_suffix(source: string, position: integer, label_end: in
 	local label = source:sub(position + 1, label_end - 1)
 	local key, finish = label, label_end
 	if source:sub(label_end + 1, label_end + 1) == "[" then
-		local close = source:find("]", label_end + 2, true)
+		-- A reference may hold escaped brackets: [text][a\[b].
+		local close = spans.find_unescaped(source, "]", label_end + 2)
 		local reference = close and source:sub(label_end + 2, close - 1)
-		if reference and not reference:find("[%[\n]") then
+		local bracket = reference and spans.find_unescaped(reference, "[", 1)
+		if reference and not bracket and not reference:find("\n") then
 			if reference:find("%S") then key = reference end
 			finish = close
 		end
@@ -387,7 +394,8 @@ function links.protect<W>(source: string, parse_label: function(string, integer)
 				local finish = match.finish + (size and #braces + 2 or 0)
 				add(nodes.inline_image(match.destination, size), index - 1, finish)
 				index = finish + 1
-			elseif not image and not options.disable_links and holds_link(match.label, options.resolve_reference) then
+			elseif not image and not options.disable_links and match.kind == "inline"
+				and holds_link(match.label, options.resolve_reference) then
 				-- [text [inner](a)](b): the outer brackets and "(b)" are text.
 				output[#output + 1] = source:sub(index, index)
 				index = index + 1

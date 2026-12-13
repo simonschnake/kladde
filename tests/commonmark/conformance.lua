@@ -27,6 +27,31 @@ conformance.DEVIATIONS = {
 	["Entity and numeric character references"] = "write the Unicode character instead",
 }
 
+-- Examples in other sections that fail for one of Kladde's deliberate
+-- deviations (README.md, "Deliberately unsupported"). Every other failing
+-- example is open: a difference to CommonMark that is not intended. The
+-- check reports a listed example that passes, so the lists stay true.
+conformance.EXAMPLE_DEVIATIONS = {
+	{ reason = "four spaces of indentation are ordinary text, not an indented code block",
+		examples = { 18, 48, 49, 69, 70, 85, 87, 100, 134, 211, 225, 231, 236, 252, 253, 254, 257, 264,
+			270, 271, 272, 273, 274, 278, 286, 287, 288, 289, 290, 309, 313 } },
+	{ reason = "a --- line under text is a rule or slide break, not a setext heading",
+		examples = { 59, 80, 83, 84, 86, 89, 90, 91, 95, 96, 102, 103, 141, 300 } },
+	{ reason = "a backslash before punctuation that means something in TeX keeps its TeX meaning",
+		examples = { 12, 14, 15, 106, 493, 545, 563, 592, 593 } },
+	{ reason = "HTML has no meaning in LaTeX output",
+		examples = { 21, 201, 344, 475, 476, 477, 491, 494, 524, 536, 642, 643 } },
+	{ reason = "trailing spaces make no hard line break (write a backslash)",
+		examples = { 226, 633, 635, 636, 638 } },
+	{ reason = "write the Unicode character instead of an entity", examples = { 503 } },
+	{ reason = "an @ after punctuation starts a citation", examples = { 606 } },
+}
+
+local deviation_of = {}
+for _, deviation in ipairs(conformance.EXAMPLE_DEVIATIONS) do
+	for _, number in ipairs(deviation.examples) do deviation_of[number] = deviation end
+end
+
 --------------------
 -- Canonical form
 --------------------
@@ -174,6 +199,10 @@ blocks_canonical = function(blocks, tight_item)
 			out[#out + 1] = "<h" .. node.level .. ">" .. inline_canonical(node.content) .. "</h" .. node.level .. ">"
 		elseif kind == "blank" then
 			-- Blank lines between blocks have no HTML.
+		elseif kind == "paragraph" and #node.content == 1 and node.content[1].type == "text"
+			and node.content[1].content:match("^%s*KLADDECOMMENTX*%d+END%s*$") then
+			-- An HTML comment alone: Kladde writes it as a TeX comment.
+			out[#out + 1] = "{html}"
 		elseif kind == "paragraph" then
 			-- Only tight lists omit the paragraph tags of direct children.
 			local text = paragraphs(inline_canonical(node.content))
@@ -271,23 +300,62 @@ function conformance.report(results)
 		"headings, lists, emphasis, code, links, images, line breaks) with the same text.",
 		"TeX escapes that print the same character, such as `\\#`, count as that character.",
 		"",
-		"| Section | Passing | Status |",
-		"| --- | ---: | --- |",
+		"Failing examples are either deliberate deviations, listed with their",
+		"reason below, or open: differences to CommonMark that are not intended.",
+		"",
+		"| Section | Passing | Deliberate | Open | Status |",
+		"| --- | ---: | ---: | ---: | --- |",
 	}
-	local passed = 0
+	local passed, deliberate_total, open = 0, 0, {}
 	for _, section in ipairs(sections(results)) do
 		passed = passed + section.passed
-		local status = conformance.DEVIATIONS[section.name]
-		status = status and ("deliberate deviation: " .. status)
-			or (section.passed == section.total and "supported" or "partly supported")
-		lines[#lines + 1] = string.format("| %s | %d / %d | %s |", section.name, section.passed, section.total, status)
+		local whole = conformance.DEVIATIONS[section.name]
+		local deliberate, section_open = 0, 0
+		for _, result in ipairs(results) do
+			if result.section == section.name and not result.pass then
+				if whole or deviation_of[result.example] then
+					deliberate = deliberate + 1
+				else
+					section_open = section_open + 1
+					open[#open + 1] = result.example
+				end
+			end
+		end
+		deliberate_total = deliberate_total + deliberate
+		local status = whole and ("deliberate deviation: " .. whole)
+			or (section.passed == section.total and "supported")
+			or (section_open == 0 and "supported apart from deliberate deviations" or "partly supported")
+		lines[#lines + 1] = string.format("| %s | %d / %d | %d | %d | %s |", section.name, section.passed,
+			section.total, deliberate, section_open, status)
 	end
-	lines[#lines + 1] = string.format("| **All** | **%d / %d** | |", passed, #results)
+	lines[#lines + 1] = string.format("| **All** | **%d / %d** | **%d** | **%d** | |", passed, #results,
+		deliberate_total, #open)
 	lines[#lines + 1] = ""
-	lines[#lines + 1] = "Failures outside the deliberate deviations are listed in"
-	lines[#lines + 1] = "`tests/commonmark/passing.txt` by omission; inspect one with"
-	lines[#lines + 1] = "`lua tests/commonmark/conformance.lua --show N`."
+	lines[#lines + 1] = "## Deliberate deviations in other sections"
+	lines[#lines + 1] = ""
+	for _, deviation in ipairs(conformance.EXAMPLE_DEVIATIONS) do
+		local numbers = {}
+		for _, number in ipairs(deviation.examples) do numbers[#numbers + 1] = tostring(number) end
+		lines[#lines + 1] = "- " .. deviation.reason:sub(1, 1):upper() .. deviation.reason:sub(2) .. ": "
+			.. table.concat(numbers, ", ")
+	end
+	lines[#lines + 1] = ""
+	lines[#lines + 1] = "## Open"
+	lines[#lines + 1] = ""
+	local numbers = {}
+	for _, number in ipairs(open) do numbers[#numbers + 1] = tostring(number) end
+	lines[#lines + 1] = #open > 0 and ("Examples " .. table.concat(numbers, ", ") .. ".") or "None."
+	lines[#lines + 1] = "Inspect one with `lua tests/commonmark/conformance.lua --show N`."
 	return table.concat(lines, "\n") .. "\n", passed
+end
+
+-- Examples listed as deliberate deviations that pass.
+function conformance.stale_deviations(results)
+	local stale = {}
+	for _, result in ipairs(results) do
+		if result.pass and deviation_of[result.example] then stale[#stale + 1] = result.example end
+	end
+	return stale
 end
 
 local function write(path, content)
@@ -332,6 +400,11 @@ function conformance.main(args)
 	print(string.format("CommonMark: %d of %d examples pass", passed, #results))
 	if #improvements > 0 then
 		print("newly passing (run with --update to record): " .. table.concat(improvements, ", "))
+	end
+	local stale = conformance.stale_deviations(results)
+	if #stale > 0 then
+		print("listed as deliberate deviations but passing: " .. table.concat(stale, ", "))
+		return 1
 	end
 	if #regressions > 0 then
 		print("no longer passing: " .. table.concat(regressions, ", "))

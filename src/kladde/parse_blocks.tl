@@ -496,6 +496,9 @@ local function scan_quote(subject: string, line_start: integer, scan: Scan): int
 			keep_open(lazy, lines[#lines])
 		elseif #lines > 0 and lazy_continuation(subject, next_start, lines, lazy) then
 			local indent, rest = indentation(text)
+			-- A lazy line continues the paragraph, so a line of = signs is text,
+			-- not a setext underline: indented, setext_headings leaves it.
+			if rest:match("^=+[ \t]*$") then rest = "    " .. rest end
 			lines[#lines + 1] = indent > 3 and text or rest
 		else
 			break

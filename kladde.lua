@@ -2405,8 +2405,13 @@ local function closing_bracket(source, position, single_line)
       local character = source:sub(index, index)
       local last = protected_end(source, index)
       if single_line and character == "\n" then return nil end
+
+
+      local autolink = not last and character == "<" and autolinks.match(source, index)
       if last then
          index = last
+      elseif autolink then
+         index = autolink.finish
       elseif character == "[" then
          depth = depth + 1
          if depth > 128 then return nil end
@@ -2592,9 +2597,11 @@ local function reference_suffix(source, position, label_end,
    local label = source:sub(position + 1, label_end - 1)
    local key, finish = label, label_end
    if source:sub(label_end + 1, label_end + 1) == "[" then
-      local close = source:find("]", label_end + 2, true)
+
+      local close = spans.find_unescaped(source, "]", label_end + 2)
       local reference = close and source:sub(label_end + 2, close - 1)
-      if reference and not reference:find("[%[\n]") then
+      local bracket = reference and spans.find_unescaped(reference, "[", 1)
+      if reference and not bracket and not reference:find("\n") then
          if reference:find("%S") then key = reference end
          finish = close
       end
@@ -2713,7 +2720,8 @@ message = problem, }
             local finish = match.finish + (size and #braces + 2 or 0)
             add(nodes.inline_image(match.destination, size), index - 1, finish)
             index = finish + 1
-         elseif not image and not options.disable_links and holds_link(match.label, options.resolve_reference) then
+         elseif not image and not options.disable_links and match.kind == "inline" and
+            holds_link(match.label, options.resolve_reference) then
 
             output[#output + 1] = source:sub(index, index)
             index = index + 1
@@ -4657,6 +4665,9 @@ local function scan_quote(subject, line_start, scan)
          keep_open(lazy, lines[#lines])
       elseif #lines > 0 and lazy_continuation(subject, next_start, lines, lazy) then
          local indent, rest = indentation(text)
+
+
+         if rest:match("^=+[ \t]*$") then rest = "    " .. rest end
          lines[#lines + 1] = indent > 3 and text or rest
       else
          break
@@ -6752,7 +6763,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "9e0a62f6e3d76483" }
+	return { version = "0.5.0", fingerprint = "f5d9057e2c2c5c7e" }
 end
 
 return require("kladde.core")

@@ -6,36 +6,50 @@ when Kladde produces the same structure as the spec's HTML (paragraphs,
 headings, lists, emphasis, code, links, images, line breaks) with the same text.
 TeX escapes that print the same character, such as `\#`, count as that character.
 
-| Section | Passing | Status |
-| --- | ---: | --- |
-| Tabs | 3 / 11 | deliberate deviation: mostly indented code blocks |
-| Backslash escapes | 8 / 13 | partly supported |
-| Entity and numeric character references | 5 / 17 | deliberate deviation: write the Unicode character instead |
-| Precedence | 1 / 1 | supported |
-| Thematic breaks | 16 / 19 | partly supported |
-| ATX headings | 16 / 18 | partly supported |
-| Setext headings | 11 / 27 | partly supported |
-| Indented code blocks | 3 / 12 | deliberate deviation: indentation is ordinary text; LaTeX bodies are often indented |
-| Fenced code blocks | 27 / 29 | partly supported |
-| HTML blocks | 0 / 44 | deliberate deviation: HTML has no meaning in LaTeX output |
-| Link reference definitions | 25 / 27 | partly supported |
-| Paragraphs | 6 / 8 | partly supported |
-| Blank lines | 1 / 1 | supported |
-| Block quotes | 22 / 25 | partly supported |
-| List items | 32 / 48 | partly supported |
-| Lists | 23 / 26 | partly supported |
-| Inlines | 1 / 1 | supported |
-| Code spans | 21 / 22 | partly supported |
-| Emphasis and strong emphasis | 129 / 132 | partly supported |
-| Links | 79 / 90 | partly supported |
-| Images | 20 / 22 | partly supported |
-| Autolinks | 18 / 19 | partly supported |
-| Raw HTML | 6 / 20 | deliberate deviation: HTML has no meaning in LaTeX output |
-| Hard line breaks | 9 / 15 | partly supported |
-| Soft line breaks | 2 / 2 | supported |
-| Textual content | 3 / 3 | supported |
-| **All** | **487 / 652** | |
+Failing examples are either deliberate deviations, listed with their
+reason below, or open: differences to CommonMark that are not intended.
 
-Failures outside the deliberate deviations are listed in
-`tests/commonmark/passing.txt` by omission; inspect one with
-`lua tests/commonmark/conformance.lua --show N`.
+| Section | Passing | Deliberate | Open | Status |
+| --- | ---: | ---: | ---: | --- |
+| Tabs | 3 / 11 | 8 | 0 | deliberate deviation: mostly indented code blocks |
+| Backslash escapes | 8 / 13 | 5 | 0 | supported apart from deliberate deviations |
+| Entity and numeric character references | 5 / 17 | 12 | 0 | deliberate deviation: write the Unicode character instead |
+| Precedence | 1 / 1 | 0 | 0 | supported |
+| Thematic breaks | 16 / 19 | 3 | 0 | supported apart from deliberate deviations |
+| ATX headings | 16 / 18 | 2 | 0 | supported apart from deliberate deviations |
+| Setext headings | 12 / 27 | 15 | 0 | supported apart from deliberate deviations |
+| Indented code blocks | 3 / 12 | 9 | 0 | deliberate deviation: indentation is ordinary text; LaTeX bodies are often indented |
+| Fenced code blocks | 27 / 29 | 2 | 0 | supported apart from deliberate deviations |
+| HTML blocks | 0 / 44 | 44 | 0 | deliberate deviation: HTML has no meaning in LaTeX output |
+| Link reference definitions | 25 / 27 | 2 | 0 | supported apart from deliberate deviations |
+| Paragraphs | 6 / 8 | 2 | 0 | supported apart from deliberate deviations |
+| Blank lines | 1 / 1 | 0 | 0 | supported |
+| Block quotes | 22 / 25 | 3 | 0 | supported apart from deliberate deviations |
+| List items | 32 / 48 | 16 | 0 | supported apart from deliberate deviations |
+| Lists | 24 / 26 | 2 | 0 | supported apart from deliberate deviations |
+| Inlines | 1 / 1 | 0 | 0 | supported |
+| Code spans | 21 / 22 | 1 | 0 | supported apart from deliberate deviations |
+| Emphasis and strong emphasis | 129 / 132 | 3 | 0 | supported apart from deliberate deviations |
+| Links | 82 / 90 | 8 | 0 | supported apart from deliberate deviations |
+| Images | 20 / 22 | 2 | 0 | supported apart from deliberate deviations |
+| Autolinks | 18 / 19 | 1 | 0 | supported apart from deliberate deviations |
+| Raw HTML | 6 / 20 | 14 | 0 | deliberate deviation: HTML has no meaning in LaTeX output |
+| Hard line breaks | 9 / 15 | 6 | 0 | supported apart from deliberate deviations |
+| Soft line breaks | 2 / 2 | 0 | 0 | supported |
+| Textual content | 3 / 3 | 0 | 0 | supported |
+| **All** | **492 / 652** | **160** | **0** | |
+
+## Deliberate deviations in other sections
+
+- Four spaces of indentation are ordinary text, not an indented code block: 18, 48, 49, 69, 70, 85, 87, 100, 134, 211, 225, 231, 236, 252, 253, 254, 257, 264, 270, 271, 272, 273, 274, 278, 286, 287, 288, 289, 290, 309, 313
+- A --- line under text is a rule or slide break, not a setext heading: 59, 80, 83, 84, 86, 89, 90, 91, 95, 96, 102, 103, 141, 300
+- A backslash before punctuation that means something in TeX keeps its TeX meaning: 12, 14, 15, 106, 493, 545, 563, 592, 593
+- HTML has no meaning in LaTeX output: 21, 201, 344, 475, 476, 477, 491, 494, 524, 536, 642, 643
+- Trailing spaces make no hard line break (write a backslash): 226, 633, 635, 636, 638
+- Write the Unicode character instead of an entity: 503
+- An @ after punctuation starts a citation: 606
+
+## Open
+
+None.
+Inspect one with `lua tests/commonmark/conformance.lua --show N`.
