@@ -1406,7 +1406,7 @@ Your own documents stay outside the repository: name them in `local.mk`
 runs the parser comparison over the folders in `REALDOCS`, and
 `make pdf-diff` builds `PDF_PROJECT` with the Kladde at `PARSER_BASE` and
 with the checkout and compares every page as an image. Before a release,
-compare with the last one: `make realdocs-diff pdf-diff PARSER_BASE=v0.5.0`.
+compare with the last one: `make realdocs-diff pdf-diff PARSER_BASE=v0.6.0`.
 
 Edit the `.tl` files, never `kladde.lua`. Then regenerate the bundle and
 verify that it matches its sources:

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "kladde",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Kladde documents for Claude Code: the kladde skill (syntax and the check, outline, build and preview commands) and a hook that runs kladde --check after every edit of a Kladde document.",
   "author": {
     "name": "Simon Schnake"

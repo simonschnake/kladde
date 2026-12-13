@@ -4,8 +4,8 @@ LUA ?= lua
 PACKAGE ?= kladde
 # The release. scripts/bundle.lua writes it into kladde.lua, where the CLI
 # reads it; teal-check makes sure kladde.sty and the agent plugin name it.
-VERSION ?= 0.5.0
-REVISION ?= 5
+VERSION ?= 0.6.0
+REVISION ?= 6
 DIST_DIR ?= dist
 DIST_BUILD_DIR := $(DIST_DIR)/build/$(PACKAGE)
 DIST_ARCHIVE := $(DIST_DIR)/$(PACKAGE).tar.xz
@@ -74,7 +74,7 @@ parser-diff: teal-check
 #   PDF_MAKEFLAGS = TEXINPUTS=...     further make arguments for it
 #   PDF_CLEAN = rm -rf aux pdf        removes old build output from its copy
 # Before a release, compare with the last one: make realdocs-diff pdf-diff
-# PARSER_BASE=v0.5.0.
+# PARSER_BASE=v0.6.0.
 -include local.mk
 
 # parser-diff over REALDOCS, comparing the TeX and warnings.

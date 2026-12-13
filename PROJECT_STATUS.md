@@ -1,6 +1,6 @@
 # Kladde Projektstatus
 
-Stand: 13. Dezember 2026, Version 0.5.0; Änderungen danach stehen in
+Stand: 13. Dezember 2026, Version 0.6.0; Änderungen danach stehen in
 CHANGELOG.md unter „Unreleased“. Die genaue Syntax und Installation stehen in
 README.md, die Abbildung auf LaTeX in LATEX-MAPPING.md.
 

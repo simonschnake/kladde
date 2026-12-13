@@ -3,7 +3,7 @@
 Until 1.0, a minor version may drop or rename options and template macros.
 Such changes are listed under "Removed" or "Renamed".
 
-## Unreleased
+## 0.6.0 (2026-12-13)
 
 ### Removed
 

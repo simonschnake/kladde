@@ -1,4 +1,4 @@
--- Kladde 0.5.0: Markdown-like fragments for LuaLaTeX.
+-- Kladde 0.6.0: Markdown-like fragments for LuaLaTeX.
 -- Generated from src/kladde/*.tl by Teal 0.24.1 and scripts/bundle.lua.
 -- Do not edit; change the Teal sources and run 'make teal-gen'.
 
@@ -6976,7 +6976,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "379940604a4f7407" }
+	return { version = "0.6.0", fingerprint = "379940604a4f7407" }
 end
 
 return require("kladde.core")
