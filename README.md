@@ -623,8 +623,11 @@ when it contains a `:::` div.
 The buffer keeps the `markdown` filetype and is marked with `vim.b.kladde`.
 In such buffers the plugin:
 
-- shows the nesting depth of `:::` divs in the sign column and labels each
-  fence with its class and the line of its partner,
+- draws the nesting of `:::` divs as lines in front of the text, one colour
+  per level: `╭` at an opening fence, `│` inside, `╰` at the closing fence,
+  which also names the class it closes; a fence without a partner is marked.
+  `depth = "sign"` shows the depth in the sign column instead. Wrapped lines
+  show the lines only on their first screen line,
 - makes `%` on a fence line jump to the matching fence,
 - builds the PDF with `:KladdeBuild [options]` (the options of `kladde`) in
   the background and shows LaTeX errors at their Markdown lines until the
@@ -636,8 +639,11 @@ In such buffers the plugin:
 - hides marksman's diagnostics, which read LaTeX arguments such as
   `\tocframe[false]` as reference links; its navigation stays,
 - sets the LTeX language from the front matter `language` key (Babel names
-  such as `ngerman` or `english`) and adds the buffer's div classes and LaTeX
-  command names to LTeX's dictionary.
+  such as `ngerman` or `english`) and adds LaTeX command names to LTeX's
+  dictionary. LTeX gets the text without fence lines and attribute blocks
+  such as `{.figure width=12em}`, so the first line of a div starts a
+  sentence and class names are not spell-checked; the positions of its
+  diagnostics stay those of the buffer.
 
 With lazy.nvim:
 

@@ -14,6 +14,17 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Changed
 
+- The Neovim plugin draws the nesting of `:::` divs as lines in front of
+  the text, one colour per level, with `╭` and `╰` at the fences
+  (`depth = "guides"`, the new default). The labels at fence lines no
+  longer show depths and line numbers: a closing fence names the class it
+  closes, and a fence without a partner is marked. `depth = "sign"` keeps
+  the sign column.
+- The Neovim plugin hides fence lines and attribute blocks from LTeX. Before,
+  LTeX read `:::: column` and the next line as one sentence and flagged its
+  capital letter, and spell-checked `.figure` or `em` in `{.figure
+  width=12em}`; adding class names to LTeX's dictionary did not help,
+  because it checked them with their dot.
 - The warning about a table row with the wrong number of cells starts in
   lower case, like every other warning.
 - The CLI writes English unless `--language`, the front matter, a `.kladde`

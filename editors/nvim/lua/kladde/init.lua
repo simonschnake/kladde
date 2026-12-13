@@ -1,7 +1,8 @@
 -- Kladde support for Neovim: marks Kladde buffers (vim.b.kladde), shows the
 -- nesting of ::: divs, jumps between matching fences, defines the nvim-lint
--- linters "kladde" (kladde --check) and "markdownlint-kladde", and sets the
--- LTeX language from the front matter.
+-- linters "kladde" (kladde --check) and "markdownlint-kladde", sets the
+-- LTeX language from the front matter and hides fences and attributes from
+-- LTeX.
 --
 -- Buffers keep the markdown filetype, so Treesitter, LSP servers and
 -- markdown plugins attach as before.
@@ -25,14 +26,17 @@ M.options = {
 	-- arguments such as \tocframe[false] for reference links). Their other
 	-- features stay.
 	quiet_lsp = { "marksman" },
-	-- "sign": depth in the sign column; "none": only the labels at fences.
-	depth = "sign",
-	-- Labels at the end of fence lines.
+	-- "guides": lines in front of the text, one colour per level, ╭ at an
+	-- opening fence and ╰ at its closing one; "sign": depth in the sign
+	-- column; "none": only the labels at fences.
+	depth = "guides",
+	-- At the end of fence lines: the class a closing fence closes, and
+	-- fences without a partner.
 	labels = true,
 	-- % on a fence line jumps to its partner.
 	jump = true,
-	-- LTeX language from the front matter language key (Babel names), and
-	-- the buffer's div classes and LaTeX command names in its dictionary.
+	-- LTeX language from the front matter language key (Babel names), LaTeX
+	-- command names in its dictionary, and fences and attributes hidden.
 	ltex = true,
 	ltex_default = "en-US",
 	markdownlint_config = root and (root .. "/markdownlint-kladde.jsonc") or nil,
@@ -99,7 +103,30 @@ function M.render(buf)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local depth, fences = divs.scan(lines)
 	scans[buf] = fences
-	if M.options.depth == "sign" then
+	if M.options.depth == "guides" then
+		local at = {}
+		for _, fence in ipairs(fences) do at[fence.line] = fence end
+		for line = 1, #lines do
+			local level = depth[line] or 0
+			if level > 0 then
+				local fence, chunks = at[line], {}
+				for l = 1, level do
+					local mark = "│ "
+					if l == level and fence and fence.depth == level then
+						mark = fence.open and "╭╴" or "╰╴"
+					end
+					local hl = group(l)
+					if l == level and fence and fence.depth == level and not fence.partner then
+						hl = "KladdeDivUnmatched"
+					end
+					chunks[#chunks + 1] = { mark, hl }
+				end
+				vim.api.nvim_buf_set_extmark(buf, namespace, line - 1, 0, {
+					virt_text = chunks, virt_text_pos = "inline", priority = 5,
+				})
+			end
+		end
+	elseif M.options.depth == "sign" then
 		for line = 1, #lines do
 			local level = depth[line] or 0
 			if level > 0 then
@@ -113,18 +140,18 @@ function M.render(buf)
 	if M.options.labels then
 		for _, fence in ipairs(fences) do
 			local text, hl
-			if fence.open then
-				local closed = fence.partner and ("  → " .. fence.partner.line) or "  (offen)"
-				text, hl = "▸ " .. fence.label .. " · " .. fence.depth .. closed, fence.partner and group(fence.depth)
-					or "KladdeDivUnmatched"
-			elseif fence.partner then
-				text, hl = "◂ " .. fence.label .. "  ← " .. fence.partner.line, group(fence.depth)
-			else
+			if fence.open and not fence.partner then
+				text, hl = "▸ " .. fence.label .. " (offen)", "KladdeDivUnmatched"
+			elseif not fence.open and fence.partner then
+				text, hl = "◂ " .. fence.label, group(fence.depth)
+			elseif not fence.open then
 				text, hl = "◂ ohne Gegenstück", "KladdeDivUnmatched"
 			end
-			vim.api.nvim_buf_set_extmark(buf, namespace, fence.line - 1, 0, {
-				virt_text = { { text, hl } }, virt_text_pos = "eol", hl_mode = "combine", priority = 5,
-			})
+			if text then
+				vim.api.nvim_buf_set_extmark(buf, namespace, fence.line - 1, 0, {
+					virt_text = { { text, hl } }, virt_text_pos = "eol", hl_mode = "combine", priority = 5,
+				})
+			end
 		end
 	end
 end
@@ -150,36 +177,81 @@ function M.enclosing(buf, line)
 	return result
 end
 
--- Words LTeX should accept in this buffer: div and heading classes and
--- LaTeX command names, which it reads as prose.
+-- LaTeX command names, which LTeX reads as prose and should accept.
 local function ltex_words(buf)
 	local words, seen = {}, {}
-	local function add(word)
-		if #word > 1 and not seen[word] then
-			seen[word] = true
-			words[#words + 1] = word
-		end
-	end
-	for _, fence in ipairs(scans[buf] or {}) do
-		for word in (fence.attributes or fence.label or ""):gmatch("[%a][%w_-]*") do add(word) end
-	end
 	for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-		for command in line:gmatch("\\(%a+)") do add(command) end
-		for attributes in line:gmatch("%b{}") do
-			for class in attributes:gmatch("%.([%a][%w_-]*)") do add(class) end
+		for command in line:gmatch("\\(%a+)") do
+			if #command > 1 and not seen[command] then
+				seen[command] = true
+				words[#words + 1] = command
+			end
 		end
 	end
 	return words
 end
 
+-- The text LTeX checks. In a Kladde buffer fence lines are empty, so the
+-- first line of a div starts a sentence, and attribute blocks such as
+-- {.figure width=12em} become an HTML tag of the same length (<aaaaaaaaa>),
+-- which LTeX skips without leaving a gap, so their names are not
+-- spell-checked.
+-- Lines and columns stay those of the buffer, and with them the positions
+-- of LTeX's diagnostics.
+local function ltex_text(buf, encoding)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	if vim.b[buf].kladde then
+		local _, fences = divs.scan(lines)
+		for _, fence in ipairs(fences) do
+			lines[fence.line] = lines[fence.line]:match("^[%s>]*")
+		end
+		for i, line in ipairs(lines) do
+			lines[i] = line:gsub("%b{}", function(block)
+				if block:match("^{%s*[.#]") or block:match("^{%s*[%a_][%w_-]*=") then
+					return "<" .. string.rep("a", vim.str_utfindex(block, encoding) - 2) .. ">"
+				end
+			end)
+		end
+	end
+	local ending = ({ dos = "\r\n", mac = "\r" })[vim.bo[buf].fileformat] or "\n"
+	return table.concat(lines, ending) .. (vim.bo[buf].eol and ending or "")
+end
+
+-- Send LTeX ltex_text in place of the buffer text, always as the full text.
+local function ltex_filter(client)
+	if client.kladde_sent then return end
+	client.kladde_sent = {}
+	local notify = client.notify
+	client.notify = function(self, method, params, buf)
+		if buf and (method == "textDocument/didOpen" or method == "textDocument/didChange") then
+			local text = ltex_text(buf, self.offset_encoding)
+			if method == "textDocument/didOpen" then
+				params.textDocument.text = text
+			else
+				params.contentChanges = { { text = text } }
+			end
+			self.kladde_sent[buf] = vim.b[buf].kladde or false
+		end
+		return notify(self, method, params, buf)
+	end
+end
+
 -- LTeX settings belong to the client, not to a buffer: when a buffer becomes
--- current (or its words change), set its language and add its words.
+-- current (or its words change), set its language and add its words. The
+-- buffer text goes again when it became or stopped being a Kladde document.
 local function ltex_sync(buf)
 	if not M.options.ltex or not vim.api.nvim_buf_is_valid(buf) then return end
 	local code = vim.b[buf].kladde_language or M.options.ltex_default
 	local words = vim.b[buf].kladde and ltex_words(buf) or {}
 	for _, client in ipairs(vim.lsp.get_clients({ bufnr = buf })) do
 		if client.name == "ltex_plus" or client.name == "ltex" then
+			ltex_filter(client)
+			if client.kladde_sent[buf] ~= (vim.b[buf].kladde or false) then
+				client:notify("textDocument/didChange", {
+					textDocument = { uri = vim.uri_from_bufnr(buf), version = vim.lsp.util.buf_versions[buf] },
+					contentChanges = {},
+				}, buf)
+			end
 			local settings = vim.deepcopy(client.settings or {})
 			settings.ltex = settings.ltex or {}
 			local changed = settings.ltex.language ~= code
