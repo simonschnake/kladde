@@ -32,8 +32,8 @@ end
 
 return function(assertions)
 	function test_heading_classes_and_pairs_are_frame_options()
-		local output = slides("## Title {#t .nakbar moodimage=student_studying}\n\nText\n")
-		has(output, "\\begin{frame}[t,nakbar,moodimage=student_studying,label=t]")
+		local output = slides("## Title {#t .plain background=lecture_hall}\n\nText\n")
+		has(output, "\\begin{frame}[t,plain,background=lecture_hall,label=t]")
 	end
 
 	function test_quoted_values_keep_spaces_and_commas()
@@ -57,14 +57,14 @@ return function(assertions)
 	end
 
 	function test_visibility_classes_are_no_frame_options()
-		local output = slides("## Title {.slides .nakbar}\n\nText\n")
-		has(output, "\\begin{frame}[t,nakbar]")
+		local output = slides("## Title {.slides .plain}\n\nText\n")
+		has(output, "\\begin{frame}[t,plain]")
 	end
 
 	function test_heading_attributes_outside_slides_change_nothing()
-		local output = render("## Title {.nakbar}\n\nText\n")
+		local output = render("## Title {.plain}\n\nText\n")
 		has(output, "\\subsection{Title}")
-		lacks(output, "nakbar")
+		lacks(output, "plain")
 	end
 
 	function test_a_heading_one_level_down_before_content_is_the_subtitle()

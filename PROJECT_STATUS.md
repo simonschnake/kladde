@@ -176,7 +176,7 @@ Nach Änderungen: `lua tests/commonmark/conformance.lua --update`.
 - `make pdf-diff` vergleicht die PDFs eines Projekts seitenweise mit einer
   git-Revision; so werden Umbauten als pixelgleich abgenommen.
 - GitLab CI führt diese Prüfungen bei Pushes und Merge Requests im
-  NAK-TeX-Image aus. Der wöchentliche geplante Lauf prüft zusätzlich 16.000
+  TeX-Image aus, mit dem die Dokumente gebaut werden. Der wöchentliche geplante Lauf prüft zusätzlich 16.000
   Fuzz-Eingaben mit einem Seed aus dem UTC-Datum.
 
 ## Offene Arbeiten

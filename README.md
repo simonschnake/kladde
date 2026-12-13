@@ -694,7 +694,7 @@ that checks every Markdown file Claude writes or edits and shows it the
 diagnostics. The repository is its marketplace:
 
 ```sh
-claude plugin marketplace add https://gitlab2.nordakademie.de/dozenten/kladde.git
+claude plugin marketplace add https://github.com/simonschnake/kladde.git
 claude plugin install kladde@kladde
 ```
 
@@ -704,7 +704,7 @@ A project can enable it for everyone who works on it in
 ```json
 {
   "extraKnownMarketplaces": {
-    "kladde": { "source": { "source": "git", "url": "https://gitlab2.nordakademie.de/dozenten/kladde.git" } }
+    "kladde": { "source": { "source": "git", "url": "https://github.com/simonschnake/kladde.git" } }
   },
   "enabledPlugins": { "kladde@kladde": true }
 }
@@ -845,7 +845,7 @@ Beamer overlay everywhere. [LATEX-MAPPING.md](LATEX-MAPPING.md)
 describes the rule in full.
 
 ```markdown
-## Why classes? {.nakbar on="handout:0"}
+## Why classes? {.plain on="handout:0"}
 ### Without classes, code gets messy
 
 ::: alertblock {Question}
@@ -856,7 +856,7 @@ An [object]{.alert} is an instance of a class.
 ```
 
 ```latex
-\begin{frame}<handout:0>[t,nakbar]
+\begin{frame}<handout:0>[t,plain]
 \frametitle{Why classes?}
 \framesubtitle{Without classes, code gets messy}
 \begin{alertblock}{Question}
@@ -1474,7 +1474,7 @@ script, including the watch hooks, through the line hook. It fails below
 
 GitLab CI runs the Lua tests, Teal bundle check, coverage check,
 LuaLaTeX tests, and both CLI suites on pushes and merge requests, inside the
-NAK TeX image that Kladde documents are built with. The weekly scheduled
+TeX image that Kladde documents are built with. The weekly scheduled
 extended fuzz run uses 16,000 inputs and compiles 400 more with LuaLaTeX,
 with a seed based on the UTC date; failing inputs are kept as job artifacts.
 Reproduce a reported seed with `make fuzz FUZZ_SEED=<seed> FUZZ_JOBS=1`.

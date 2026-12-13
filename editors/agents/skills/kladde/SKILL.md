@@ -63,7 +63,7 @@ PATH; a project may name another one (for example a checkout's
   (`::: alertblock {Question}` is `\begin{alertblock}{Question}`), a span
   class is a command (`[object]{.alert}` is `\alert{object}`), classes and
   key=value pairs on a slide heading are frame options
-  (`## Title {.nakbar}`), and `on="2-"` is a beamer overlay. A name LaTeX
+  (`## Title {.plain}`), and `on="2-"` is a beamer overlay. A name LaTeX
   does not know must be defined in the template or a package, not in Kladde.
 - **Annotations:** `::: notes` (speaker notes; Markdown and LaTeX, no code
   blocks) and `::: footer` (one line of text) belong to a slide and must stay

@@ -43,12 +43,12 @@ argument.
 
 ```markdown
 # Section {#id}                       \section{Section}\label{id}   (h1=outline)
-## Slide title {.nakbar moodimage=x}  \begin{frame}[t,nakbar,moodimage=x]
+## Slide title {.plain background=x}  \begin{frame}[t,plain,background=x]
 ### Core message                      \framesubtitle{Core message}  (subtitles=true)
 ```
 
-- Classes become options in their order, then the key-value pairs: `.nakbar`
-  is `nakbar`, `moodimage=x` is `moodimage=x`. Quote a value that holds
+- Classes become options in their order, then the key-value pairs: `.plain`
+  is `plain`, `background=x` is `background=x`. Quote a value that holds
   spaces or commas: `fullimage="a b.png"`.
 - The alignment is `t` unless the heading names `t`, `c` or `b`.
 - `fragile` is added when the slide holds code; it may also be given.
@@ -123,7 +123,7 @@ The text is Markdown. Brackets followed by braces without a class, such as
 ## Raw LaTeX
 
 Everything without Markdown content is written as LaTeX, as before:
-`\tocframe`, `\naklecturedate{exam}`, `\qrcode{…}`.
+`\tocframe`, `\today`, `\qrcode{…}`.
 
 On slides, raw LaTeX that builds slides itself stands between the slides, not
 inside one:

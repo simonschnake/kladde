@@ -372,9 +372,9 @@ Nächster Inhalt.
 Text.
 
 ::: notes
-\nakpresenterlink[Doku]{https://example.org}{/a}
+\presenterlink[Doku]{https://example.org}{/a}
 
-\nakpresentertimer{10}{Diskussion}
+\presentertimer{10}{Diskussion}
 
 Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
 
@@ -384,15 +384,15 @@ Siehe **fett**, $x^2$ und [Doku](https://example.org/x#anker).
 ]=]
 		local slides = render(markdown, "slides")
 		assertions.assertEquals(count(slides, "textbackslash"), 0)
-		assertions.assertEquals(count(slides, "\\note{\\nakpresenterlink%[Doku%]{https://example.org}{/a}\n\n\\nakpresentertimer{10}{Diskussion}\n\n"), 1)
+		assertions.assertEquals(count(slides, "\\note{\\presenterlink%[Doku%]{https://example.org}{/a}\n\n\\presentertimer{10}{Diskussion}\n\n"), 1)
 		assertions.assertEquals(count(slides, "\\textbf{fett}, %$x%^2%$ und \\href{"), 1)
 		assertions.assertEquals(count(slides, "\\begin{itemize}\n\\item eins\n\\item zwei\n\\end{itemize}}"), 1)
 		local handout = render(markdown, "handout")
-		assertions.assertEquals(count(handout, "\\begin{KladdeHandoutNote}\\nakpresenterlink%[Doku%]"), 1)
+		assertions.assertEquals(count(handout, "\\begin{KladdeHandoutNote}\\presenterlink%[Doku%]"), 1)
 		assertions.assertEquals(count(handout, "\\textbf{fett}"), 1)
 		assertions.assertEquals(count(handout, "\\note{"), 0)
 		local article = render(markdown)
-		assertions.assertEquals(count(article, "nakpresenter"), 0)
+		assertions.assertEquals(count(article, "presenter"), 0)
 	end
 
 	function test_notes_select_like_divs()
