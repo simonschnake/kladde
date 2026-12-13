@@ -114,6 +114,7 @@ local function load_luaunit()
 end
 
 package.path = "./?.lua;" .. package.path
+dofile("tests/entity_names.lua")
 -- Test the shipped bundle: loading it registers every kladde.* module.
 dofile("kladde.lua")
 

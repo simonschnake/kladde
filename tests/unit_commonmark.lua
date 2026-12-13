@@ -285,4 +285,61 @@ return function(unit)
 			unit.assertEquals(slides("Slide one\n=========\n\nA\n\n" .. rule .. "\n\nB"), expected)
 		end
 	end
+
+	function test_commonmark_character_references()
+		local function tex(source) return helpers.transform(source):gsub("\n+$", "") end
+		unit.assertEquals(tex("&ouml; &#246; &#xF6; &#XF6;"), "ö ö ö ö")
+		-- TeX's special characters stay escaped, and a no-break space is a tie.
+		unit.assertEquals(tex("AT&amp;T &#35;1 &#37; &bsol; a&nbsp;b"), "AT\\&T \\#1 \\% \\textbackslash{} a~b")
+		-- A reference is never markup.
+		unit.assertEquals(tex("&#42;a&#42; *b*"), "*a* \\emph{b}")
+		-- Unknown names, too many digits and lone ampersands stay text.
+		unit.assertEquals(tex("&bogus; &#12345678; &#x1234567; & a"), "\\&bogus; \\&\\#12345678; \\&\\#x1234567; \\& a")
+		-- Control characters TeX cannot read: white space, else U+FFFD.
+		unit.assertEquals(tex("a&#10;&#10;b&#9;c &#0; &#1; &#xD800;"), "a  b c \u{FFFD} \u{FFFD} \u{FFFD}")
+		-- Code, math, raw TeX and escaped ampersands keep the reference.
+		unit.assertEquals(tex("`&amp;` $a&amp;b$ \\&amp; \\textbf{&amp;}"),
+			"\\texttt{\\&amp;} $a&amp;b$ \\&amp; \\textbf{&amp;}")
+		-- Destinations, titles and bracket text that is no link.
+		local _, target = links.definition('[x]: /f&ouml;o "t&quot;"')
+		unit.assertEquals(target.destination, "/föo")
+		unit.assertEquals(target.title, 't"')
+		local link = find(parse('[a](/b\\&amp;c)'), "link")
+		unit.assertEquals(link.destination, "/b&amp;c")
+		unit.assertEquals(tex("[a](url &quot;tit&quot;)"), '[a](url "tit")')
+	end
+
+	function test_commonmark_character_references_without_luaxml()
+		-- Without LuaXML's table, names stay text; numbers need no table.
+		local saved_path, saved_kpse = package.path, rawget(_G, "kpse")
+		local saved_module = package.loaded["kladde.character_references"]
+		package.path, package.loaded["kladde.character_references"] = "./?.lua", nil
+		rawset(_G, "kpse", nil)
+		local fresh = require("kladde.character_references")
+		local named, numeric = fresh.decode("ouml"), fresh.decode("#246")
+		package.path, package.loaded["kladde.character_references"] = saved_path, saved_module
+		rawset(_G, "kpse", saved_kpse)
+		unit.assertEquals(named, nil)
+		unit.assertEquals(numeric, "ö")
+	end
+
+	function test_commonmark_trailing_space_line_breaks()
+		unit.assertEquals(helpers.transform("a  \nb   \nc"), "a\\\\\nb\\\\\nc")
+		-- One space, the end of a paragraph, a heading and code break nothing.
+		unit.assertEquals(helpers.transform("a \nb"), "a \nb")
+		unit.assertEquals(helpers.transform("a  \n\nb"), "a  \n\nb")
+		unit.assertEquals(helpers.transform("# a  "), "\\section{a}")
+		unit.assertEquals(helpers.transform("`a  \nb`"), "\\texttt{a   b}")
+		-- Spaces alone on a line, as after a closing ::: fence, end no line.
+		unit.assertEquals(find(parse_inlines("   \nb"), "line_break"), nil)
+	end
+
+	function test_commonmark_heading_after_tab_and_empty_comments()
+		unit.assertEquals(helpers.transform("#\tFoo"), "\\section{Foo}")
+		local config = assert(kladde.resolve_config({ profile = "handout" }))
+		unit.assertNotNil(write(lecture.structure(parse("#\tFoo", config), config), config):find("\\section{Foo}", 1, true))
+		-- <!--> and <!---> end where they start.
+		unit.assertEquals(helpers.transform("a <!--> b -->"), "a  %\nb -->")
+		unit.assertEquals(helpers.transform("a <!---> b -->"), "a  %\nb -->")
+	end
 end

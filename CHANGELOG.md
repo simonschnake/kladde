@@ -28,9 +28,18 @@ Such changes are listed under "Removed" or "Renamed".
 
 ### Fixed
 
-- Closer to CommonMark (492 of 652 spec examples, before 468). Every other
+- Closer to CommonMark (511 of 652 spec examples, before 468). Every other
   example now differs for a stated reason; the conformance report lists
-  them:
+  each one with it:
+  - HTML character references (`&ouml;`, `&#246;`, `&#xF6;`) print the
+    character they name, in text, link destinations and titles, instead
+    of `&ouml;` with an escaped ampersand. `&nbsp;` is a no-break space.
+    Code, math and raw TeX keep them as written. The names come from the
+    `luaxml` package of TeX Live; without it, named references stay text.
+  - Two or more spaces at the end of a line break the line, like a
+    backslash there; before, the line was joined with the next.
+  - A tab after the `#` of a heading works like a space.
+  - `<!-->` and `<!--->` are complete, empty comments.
   - An `@` right after a letter or digit starts no citation, so e-mail
     addresses such as `name@example.com` stay text.
   - An image alone on its line reads its destination like any link: a title

@@ -16,34 +16,43 @@ local conformance = {}
 
 local DIR = "tests/commonmark/"
 
--- Spec sections that Kladde deliberately does not follow, with the reason
--- (see "Deliberately unsupported" in README.md). Failures elsewhere are
--- either smaller deviations or not implemented yet.
+-- Spec sections that Kladde deliberately does not follow as a whole, with
+-- the reason (see "Deliberately unsupported" in README.md). Their failing
+-- examples are listed in EXAMPLE_DEVIATIONS like all others.
 conformance.DEVIATIONS = {
-	["Tabs"] = "mostly indented code blocks",
 	["Indented code blocks"] = "indentation is ordinary text; LaTeX bodies are often indented",
 	["HTML blocks"] = "HTML has no meaning in LaTeX output",
 	["Raw HTML"] = "HTML has no meaning in LaTeX output",
-	["Entity and numeric character references"] = "write the Unicode character instead",
 }
 
--- Examples in other sections that fail for one of Kladde's deliberate
--- deviations (README.md, "Deliberately unsupported"). Every other failing
--- example is open: a difference to CommonMark that is not intended. The
--- check reports a listed example that passes, so the lists stay true.
+local function range(first, last)
+	local numbers = {}
+	for number = first, last do numbers[#numbers + 1] = number end
+	return numbers
+end
+
+local function join(...)
+	local numbers = {}
+	for _, list in ipairs({ ... }) do table.move(list, 1, #list, #numbers + 1, numbers) end
+	return numbers
+end
+
+-- Every failing example, with the deliberate deviation (README.md,
+-- "Deliberately unsupported") it fails for. A failing example not listed is
+-- open: a difference to CommonMark that is not intended. The check reports
+-- a listed example that passes, so the lists stay true.
 conformance.EXAMPLE_DEVIATIONS = {
-	{ reason = "four spaces of indentation are ordinary text, not an indented code block",
-		examples = { 18, 48, 49, 69, 70, 85, 87, 100, 134, 211, 225, 231, 236, 252, 253, 254, 257, 264,
-			270, 271, 272, 273, 274, 278, 286, 287, 288, 289, 290, 309, 313 } },
+	{ reason = "HTML has no meaning in LaTeX output",
+		examples = join({ 21, 31 }, range(148, 191), { 201, 344, 475, 476, 477, 491, 494, 524, 536 },
+			range(613, 617), { 623 }, range(627, 631), { 642, 643 }) },
+	{ reason = "four spaces of indentation (or a tab) are ordinary text, not an indented code block",
+		examples = join({ 1, 2, 3, 5, 6, 7, 8, 18, 36, 48, 49, 69, 70, 85, 87, 100 }, { 107 }, range(110, 112),
+			range(114, 118), { 134, 211, 225, 231, 236, 252, 253, 254, 257, 264, 270, 271, 272, 273, 274, 278,
+			286, 287, 288, 289, 290, 309, 313 }) },
 	{ reason = "a --- line under text is a rule or slide break, not a setext heading",
 		examples = { 59, 80, 83, 84, 86, 89, 90, 91, 95, 96, 102, 103, 141, 300 } },
 	{ reason = "a backslash before punctuation that means something in TeX keeps its TeX meaning",
-		examples = { 12, 14, 15, 106, 493, 545, 563, 592, 593 } },
-	{ reason = "HTML has no meaning in LaTeX output",
-		examples = { 21, 201, 344, 475, 476, 477, 491, 494, 524, 536, 642, 643 } },
-	{ reason = "trailing spaces make no hard line break (write a backslash)",
-		examples = { 226, 633, 635, 636, 638 } },
-	{ reason = "write the Unicode character instead of an entity", examples = { 503 } },
+		examples = { 12, 14, 15, 106, 493, 545, 563, 592, 593, 632 } },
 	{ reason = "an @ after punctuation starts a citation", examples = { 606 } },
 }
 
@@ -149,7 +158,9 @@ local inline_canonical
 
 local function inline(node)
 	local kind = node.type
-	if kind == "text" or kind == "literal" then return escape(node.content) end
+	-- An HTML comment in text: Kladde leaves it out of the output, as a browser does.
+	if kind == "text" then return (escape(node.content):gsub("KLADDECOMMENTX*%d+END", "{html}")) end
+	if kind == "literal" then return escape(node.content) end
 	if kind == "latex_cmd" then return escape(TEX_SYMBOLS[node.content] or node.content) end
 	if kind == "verbatim" then return "<code>" .. escape(node.content) .. "</code>" end
 	if kind == "italic" then return "<em>" .. inline_canonical(node.content) .. "</em>" end
@@ -313,7 +324,7 @@ function conformance.report(results)
 		local deliberate, section_open = 0, 0
 		for _, result in ipairs(results) do
 			if result.section == section.name and not result.pass then
-				if whole or deviation_of[result.example] then
+				if deviation_of[result.example] then
 					deliberate = deliberate + 1
 				else
 					section_open = section_open + 1
@@ -331,13 +342,15 @@ function conformance.report(results)
 	lines[#lines + 1] = string.format("| **All** | **%d / %d** | **%d** | **%d** | |", passed, #results,
 		deliberate_total, #open)
 	lines[#lines + 1] = ""
-	lines[#lines + 1] = "## Deliberate deviations in other sections"
+	lines[#lines + 1] = "## Deliberate deviations"
 	lines[#lines + 1] = ""
+	lines[#lines + 1] = "| Reason | Examples | Count |"
+	lines[#lines + 1] = "| --- | --- | ---: |"
 	for _, deviation in ipairs(conformance.EXAMPLE_DEVIATIONS) do
 		local numbers = {}
 		for _, number in ipairs(deviation.examples) do numbers[#numbers + 1] = tostring(number) end
-		lines[#lines + 1] = "- " .. deviation.reason:sub(1, 1):upper() .. deviation.reason:sub(2) .. ": "
-			.. table.concat(numbers, ", ")
+		lines[#lines + 1] = string.format("| %s | %s | %d |", deviation.reason:sub(1, 1):upper() .. deviation.reason:sub(2),
+			table.concat(numbers, ", "), #numbers)
 	end
 	lines[#lines + 1] = ""
 	lines[#lines + 1] = "## Open"
@@ -368,6 +381,7 @@ function conformance.main(args)
 	-- Loading the bundle may reset the global arg table.
 	args = { table.unpack(args) }
 	package.path = "./?.lua;" .. package.path
+	dofile("tests/entity_names.lua")
 	dofile("kladde.lua")
 	if args[1] == "--show" then
 		local number = tonumber(args[2])

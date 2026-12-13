@@ -527,6 +527,8 @@ local LITERAL_ESCAPES: {string: string} = {
 	["\\"] = "\\textbackslash{}", ["^"] = "\\textasciicircum{}", ["~"] = "\\textasciitilde{}",
 	-- TeX's ligatures would print a quote.
 	["`"] = "\\textasciigrave{}",
+	-- A no-break space from &nbsp; or &#160;.
+	["\u{A0}"] = "~",
 }
 
 local function write_literal(ast: nodes.Literal, out: Buffer)

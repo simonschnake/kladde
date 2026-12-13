@@ -62,10 +62,11 @@ function comments.protect(source: string, find_fences: function(string): {intege
 			masked[#masked + 1] = code:gsub("[^\n]", " ")
 			position = code_end + 1
 		elseif source:sub(position, position + 3) == "<!--" then
-			local closing = source:find("-->", position + 4, true)
+			-- <!--> and <!---> are complete, empty comments (CommonMark 0.31).
+			local closing = source:find("-->", position + 2, true)
 			local ending = closing and closing + 2 or #source
 			local original = source:sub(position, ending)
-			local content = source:sub(position + 4, closing and closing - 1 or #source)
+			local content = source:sub(position + 4, closing and math.max(closing, position + 4) - 1 or #source)
 			local token = prefix .. tostring(#tokens + 1) .. "END"
 			tokens[#tokens + 1] = {
 				token = token,

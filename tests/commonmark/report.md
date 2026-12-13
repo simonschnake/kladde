@@ -11,9 +11,9 @@ reason below, or open: differences to CommonMark that are not intended.
 
 | Section | Passing | Deliberate | Open | Status |
 | --- | ---: | ---: | ---: | --- |
-| Tabs | 3 / 11 | 8 | 0 | deliberate deviation: mostly indented code blocks |
+| Tabs | 4 / 11 | 7 | 0 | supported apart from deliberate deviations |
 | Backslash escapes | 8 / 13 | 5 | 0 | supported apart from deliberate deviations |
-| Entity and numeric character references | 5 / 17 | 12 | 0 | deliberate deviation: write the Unicode character instead |
+| Entity and numeric character references | 15 / 17 | 2 | 0 | supported apart from deliberate deviations |
 | Precedence | 1 / 1 | 0 | 0 | supported |
 | Thematic breaks | 16 / 19 | 3 | 0 | supported apart from deliberate deviations |
 | ATX headings | 16 / 18 | 2 | 0 | supported apart from deliberate deviations |
@@ -22,7 +22,7 @@ reason below, or open: differences to CommonMark that are not intended.
 | Fenced code blocks | 27 / 29 | 2 | 0 | supported apart from deliberate deviations |
 | HTML blocks | 0 / 44 | 44 | 0 | deliberate deviation: HTML has no meaning in LaTeX output |
 | Link reference definitions | 25 / 27 | 2 | 0 | supported apart from deliberate deviations |
-| Paragraphs | 6 / 8 | 2 | 0 | supported apart from deliberate deviations |
+| Paragraphs | 7 / 8 | 1 | 0 | supported apart from deliberate deviations |
 | Blank lines | 1 / 1 | 0 | 0 | supported |
 | Block quotes | 22 / 25 | 3 | 0 | supported apart from deliberate deviations |
 | List items | 32 / 48 | 16 | 0 | supported apart from deliberate deviations |
@@ -30,24 +30,24 @@ reason below, or open: differences to CommonMark that are not intended.
 | Inlines | 1 / 1 | 0 | 0 | supported |
 | Code spans | 21 / 22 | 1 | 0 | supported apart from deliberate deviations |
 | Emphasis and strong emphasis | 129 / 132 | 3 | 0 | supported apart from deliberate deviations |
-| Links | 82 / 90 | 8 | 0 | supported apart from deliberate deviations |
+| Links | 83 / 90 | 7 | 0 | supported apart from deliberate deviations |
 | Images | 20 / 22 | 2 | 0 | supported apart from deliberate deviations |
 | Autolinks | 18 / 19 | 1 | 0 | supported apart from deliberate deviations |
-| Raw HTML | 6 / 20 | 14 | 0 | deliberate deviation: HTML has no meaning in LaTeX output |
-| Hard line breaks | 9 / 15 | 6 | 0 | supported apart from deliberate deviations |
+| Raw HTML | 8 / 20 | 12 | 0 | deliberate deviation: HTML has no meaning in LaTeX output |
+| Hard line breaks | 13 / 15 | 2 | 0 | supported apart from deliberate deviations |
 | Soft line breaks | 2 / 2 | 0 | 0 | supported |
 | Textual content | 3 / 3 | 0 | 0 | supported |
-| **All** | **492 / 652** | **160** | **0** | |
+| **All** | **511 / 652** | **141** | **0** | |
 
-## Deliberate deviations in other sections
+## Deliberate deviations
 
-- Four spaces of indentation are ordinary text, not an indented code block: 18, 48, 49, 69, 70, 85, 87, 100, 134, 211, 225, 231, 236, 252, 253, 254, 257, 264, 270, 271, 272, 273, 274, 278, 286, 287, 288, 289, 290, 309, 313
-- A --- line under text is a rule or slide break, not a setext heading: 59, 80, 83, 84, 86, 89, 90, 91, 95, 96, 102, 103, 141, 300
-- A backslash before punctuation that means something in TeX keeps its TeX meaning: 12, 14, 15, 106, 493, 545, 563, 592, 593
-- HTML has no meaning in LaTeX output: 21, 201, 344, 475, 476, 477, 491, 494, 524, 536, 642, 643
-- Trailing spaces make no hard line break (write a backslash): 226, 633, 635, 636, 638
-- Write the Unicode character instead of an entity: 503
-- An @ after punctuation starts a citation: 606
+| Reason | Examples | Count |
+| --- | --- | ---: |
+| HTML has no meaning in LaTeX output | 21, 31, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 201, 344, 475, 476, 477, 491, 494, 524, 536, 613, 614, 615, 616, 617, 623, 627, 628, 629, 630, 631, 642, 643 | 68 |
+| Four spaces of indentation (or a tab) are ordinary text, not an indented code block | 1, 2, 3, 5, 6, 7, 8, 18, 36, 48, 49, 69, 70, 85, 87, 100, 107, 110, 111, 112, 114, 115, 116, 117, 118, 134, 211, 225, 231, 236, 252, 253, 254, 257, 264, 270, 271, 272, 273, 274, 278, 286, 287, 288, 289, 290, 309, 313 | 48 |
+| A --- line under text is a rule or slide break, not a setext heading | 59, 80, 83, 84, 86, 89, 90, 91, 95, 96, 102, 103, 141, 300 | 14 |
+| A backslash before punctuation that means something in TeX keeps its TeX meaning | 12, 14, 15, 106, 493, 545, 563, 592, 593, 632 | 10 |
+| An @ after punctuation starts a citation | 606 | 1 |
 
 ## Open
 

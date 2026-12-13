@@ -1,6 +1,7 @@
 local inline_tokens = require("kladde.inline_tokens")
 -- Recognize links before math/formatting, keeping destinations opaque.
 local autolinks = require("kladde.autolinks")
+local character_references = require("kladde.character_references")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
@@ -42,10 +43,26 @@ end
 
 local punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
+-- Backslash escapes and character references in a destination or title, in
+-- one pass, so that an escaped ampersand starts no reference.
 local function unescape(value: string): string
-	return (value:gsub("\\(.)", function(character: string): string
-		return punctuation:find(character, 1, true) and character or "\\" .. character
-	end))
+	local parts, index = {}, 1
+	while true do
+		local start = value:find("[\\&]", index)
+		if not start then break end
+		parts[#parts + 1] = value:sub(index, start - 1)
+		local escaped = value:sub(start + 1, start + 1)
+		local characters, after = character_references.at(value, start)
+		if value:sub(start, start) == "\\" and escaped ~= "" and punctuation:find(escaped, 1, true) then
+			parts[#parts + 1], index = escaped, start + 2
+		elseif characters then
+			parts[#parts + 1], index = characters, after
+		else
+			parts[#parts + 1], index = value:sub(start, start), start + 1
+		end
+	end
+	parts[#parts + 1] = value:sub(index)
+	return table.concat(parts)
 end
 
 -- Skip code, complete math and raw TeX command arguments during link scanning.
@@ -138,8 +155,10 @@ local function literal_suffix(source: string, first: integer, last: integer): In
 			kept[#kept + 1] = nodes.text(text:sub(index, token_end))
 			index = token_end + 1
 		else
-			kept[#kept + 1] = nodes.literal(character)
-			index = index + 1
+			-- A character reference is still the character it names.
+			local characters, after = character_references.at(text, index)
+			kept[#kept + 1] = nodes.literal(characters or character)
+			index = after or index + 1
 		end
 	end
 	return nodes.other(kept)

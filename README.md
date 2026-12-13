@@ -965,7 +965,7 @@ The current parser intentionally supports only a small, tested subset:
 - horizontal rules with three or more `-`, `*`, or `_` on their own line,
   optionally spaced (`- - -`)
 - paragraph detection for normal text
-- hard line breaks with a backslash at the end of a line
+- hard line breaks with a backslash or two spaces at the end of a line
 - HTML comments (`<!-- ... -->`), preserved as LaTeX `%` comments
 - italics with `*text*` or `_text_`
 - bold with `**text**` or `__text__`; italics and bold can nest, as in
@@ -1021,6 +1021,12 @@ The output is LaTeX-like:
 - `$$...$$` is normalized to `\\[...\\]`; `\\[...\\]` is kept in that form
 - ampersands, percent signs, hash signs, and literal underscores in text
   are escaped for LaTeX, so `50%`, `C#`, and `snake_case` print as written
+- HTML character references print the character they name: `&copy;`,
+  `&#169;` and `&#xA9;` are ©, `&nbsp;` is a no-break space (`~`), and
+  `&#42;` is an asterisk that starts no emphasis; in code, math and raw TeX
+  they stay as written. The names come from the table of the `luaxml`
+  package in TeX Live; without it, numeric references still work and named
+  ones stay text
 
 ### Links
 
@@ -1207,16 +1213,14 @@ regresses or a listed deviation starts to pass. Do not expect the following
 to work like they do in CommonMark, Pandoc, or GitHub Markdown:
 
 - HTML blocks and inline HTML other than comments
-- indented code blocks (four spaces of indentation are ordinary text, since
-  LaTeX bodies and continuation lines are often indented)
+- indented code blocks (four spaces or a tab of indentation are ordinary
+  text, since LaTeX bodies and continuation lines are often indented)
 - setext headings underlined with `---`; such a line stays a horizontal rule
   (or a slide break in lecture profiles)
 - backslash escapes that mean something in TeX: `\#`, `\_`, `\$`, `\%`, `\&`,
   `\{`, `\}` keep their (identical) TeX meaning, while `\-`, `\.`, `\~`,
   `\^`, `\[`, `\(`, and `` \`{e} `` stay TeX commands (hyphenation, accents,
   math)
-- HTML entities such as `&copy;` (use the Unicode character)
-- hard line breaks with two trailing spaces (end the line with a backslash)
 - an `@` after punctuation, which starts a citation (`@` after a letter or
   digit, as in an e-mail address, stays text)
 - task lists

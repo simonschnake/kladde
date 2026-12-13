@@ -8,6 +8,7 @@ local links = require("kladde.links")
 local footnotes = require("kladde.footnotes")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
+local character_references = require("kladde.character_references")
 
 local type diagnostics = require("kladde.diagnostics")
 local type Issue = diagnostics.Issue
@@ -30,7 +31,15 @@ local P, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp
 local newline = P("\n")
 -- Placeholder frames: no key or command name may run into a placeholder.
 local marker = S(placeholders.markers)
-local escape = S("@$`*\\") + P("[@") + P("_") + P("~~")
+-- Two or more spaces after text, before a line that continues the
+-- paragraph, break the line. A line of spaces alone breaks nothing.
+local trailing_spaces = Cmt(P(" ") ^ 2 * newline * #(S(" \t") ^ 0 * (P(1) - newline)),
+	function(subject: string, after: integer): boolean
+		local index = after - 2
+		while subject:byte(index) == 32 do index = index - 1 end
+		return index > 0 and subject:byte(index) ~= 10
+	end)
+local escape = S("@$`*\\&") + P("[@") + P("_") + P("~~") + trailing_spaces
 
 local grammar: {string | integer: lpeg.Pattern} = {}
 
@@ -128,11 +137,19 @@ grammar.latex_cmd = Cmt(Cp() * P("\\"), function(subject: string, _: integer, st
 	return start + 2, nodes.latex_cmd(subject:sub(start, start + 1))
 end)
 
--- A backslash at the end of a line breaks the line, unless the paragraph
+-- A backslash or two spaces at the end of a line break the line, unless the paragraph
 -- ends there. \\ is consumed as a pair by latex_cmd first.
-grammar.line_break = P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) / function(): Inline
+grammar.line_break = (P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) + trailing_spaces) / function(): Inline
 	return nodes.line_break()
 end
+
+-- An HTML character reference (&ouml;, &#246;, &#xF6;) is the character it
+-- names and never markup: &#42; is an asterisk, not emphasis.
+grammar.entity = Cmt(Cp() * P("&"), function(subject: string, _: integer, start: integer): integer | boolean, Inline
+	local characters, after = character_references.at(subject, start)
+	if characters then return after, nodes.literal(characters) end
+	return false
+end)
 
 --------------------
 -- Formatting
@@ -155,12 +172,12 @@ end
 -- Inner
 --------------------
 
-grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd")
+grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd") + V("entity")
 grammar.elements = V("final_elements") + V("run")
 
 -- A special character that starts no construct (an unclosed `*`, a trailing
 -- backslash) stays literal instead of failing the whole paragraph.
-grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~")) / function(t: string): Inline
+grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~&")) / function(t: string): Inline
 	return nodes.text(t)
 end
 

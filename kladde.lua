@@ -217,6 +217,68 @@ return autolinks
 ]], "@src/kladde/autolinks.tl"))(...)
 end
 
+package.preload["kladde.character_references"] = function(...)
+	return assert(load([[
+
+
+
+local character_references = {}
+
+local REPLACEMENT = "\u{FFFD}"
+local NAMES_FILE = "luaxml-namedentities"
+
+
+
+
+local names
+local function named(name)
+   if not names then
+      names = {}
+      local found, path = pcall(function() return kpse.find_file(NAMES_FILE .. ".lua", "lua") end)
+      path = found and path or package.searchpath(NAMES_FILE, package.path)
+      if path then
+         local loaded, result = pcall(dofile, path)
+         if loaded and type(result) == "table" then names = result end
+      end
+   end
+   return names[name]
+end
+
+
+
+
+local function character(code)
+   if code == 9 or code == 10 or code == 12 or code == 13 then return " " end
+   if code < 32 or code == 127 or (code >= 0xD800 and code <= 0xDFFF) or code > 0x10FFFF then
+      return REPLACEMENT
+   end
+   return utf8.char(code)
+end
+
+
+
+
+function character_references.decode(body)
+   local digits = body:match("^#(%d+)$")
+   if digits and #digits <= 7 then return character(math.tointeger(tonumber(digits))) end
+   digits = body:match("^#[xX](%x+)$")
+   if digits and #digits <= 6 then return character(math.tointeger(tonumber(digits, 16))) end
+   return body:match("^%a%w*$") and named(body)
+end
+
+
+
+function character_references.at(text, position)
+   local body = text:match("^&(#?%w+);", position)
+   local characters = body and character_references.decode(body)
+   if characters then return characters, position + #body + 2 end
+   return nil
+end
+
+return character_references
+]], "@src/kladde/character_references.tl"))(...)
+end
+
 package.preload["kladde.comments"] = function(...)
 	return assert(load([[
 
@@ -283,10 +345,11 @@ function comments.protect(source, find_fences)
          masked[#masked + 1] = code:gsub("[^\n]", " ")
          position = code_end + 1
       elseif source:sub(position, position + 3) == "<!--" then
-         local closing = source:find("-->", position + 4, true)
+
+         local closing = source:find("-->", position + 2, true)
          local ending = closing and closing + 2 or #source
          local original = source:sub(position, ending)
-         local content = source:sub(position + 4, closing and closing - 1 or #source)
+         local content = source:sub(position + 4, closing and math.max(closing, position + 4) - 1 or #source)
          local token = prefix .. tostring(#tokens + 1) .. "END"
          tokens[#tokens + 1] = {
             token = token,
@@ -2327,6 +2390,7 @@ package.preload["kladde.links"] = function(...)
 local inline_tokens = require("kladde.inline_tokens")
 
 local autolinks = require("kladde.autolinks")
+local character_references = require("kladde.character_references")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
 local nodes = require("kladde.nodes")
@@ -2368,10 +2432,26 @@ local links = {}
 
 local punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
+
+
 local function unescape(value)
-   return (value:gsub("\\(.)", function(character)
-      return punctuation:find(character, 1, true) and character or "\\" .. character
-   end))
+   local parts, index = {}, 1
+   while true do
+      local start = value:find("[\\&]", index)
+      if not start then break end
+      parts[#parts + 1] = value:sub(index, start - 1)
+      local escaped = value:sub(start + 1, start + 1)
+      local characters, after = character_references.at(value, start)
+      if value:sub(start, start) == "\\" and escaped ~= "" and punctuation:find(escaped, 1, true) then
+         parts[#parts + 1], index = escaped, start + 2
+      elseif characters then
+         parts[#parts + 1], index = characters, after
+      else
+         parts[#parts + 1], index = value:sub(start, start), start + 1
+      end
+   end
+   parts[#parts + 1] = value:sub(index)
+   return table.concat(parts)
 end
 
 
@@ -2464,8 +2544,10 @@ local function literal_suffix(source, first, last)
          kept[#kept + 1] = nodes.text(text:sub(index, token_end))
          index = token_end + 1
       else
-         kept[#kept + 1] = nodes.literal(character)
-         index = index + 1
+
+         local characters, after = character_references.at(text, index)
+         kept[#kept + 1] = nodes.literal(characters or character)
+         index = after or index + 1
       end
    end
    return nodes.other(kept)
@@ -4231,7 +4313,7 @@ end
 
 grammar.header = newline *
 space ^ 0 *
-Ct(C(hash * hash ^ (-5)) * (space * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc(""))) /
+Ct(C(hash * hash ^ (-5)) * (S(" \t") ^ 1 * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc(""))) /
 function(t)
    return nodes.header(#t[1], atx_content(t[2]))
 end
@@ -4854,7 +4936,7 @@ local function standalone(pattern)
    end)
 end
 
-lecture.header = newline * C(P(" ") ^ 0) * C(hash ^ 1) * space * C(rest_of_line) /
+lecture.header = newline * C(P(" ") ^ 0) * C(hash ^ 1) * S(" \t") ^ 1 * C(rest_of_line) /
 function(indent, hashes, content)
    local heading = nodes.header(#hashes, atx_content(content))
    heading.indented = indent ~= ""
@@ -5133,6 +5215,7 @@ local links = require("kladde.links")
 local footnotes = require("kladde.footnotes")
 local placeholders = require("kladde.tokens")
 local spans = require("kladde.spans")
+local character_references = require("kladde.character_references")
 
 
 
@@ -5155,7 +5238,15 @@ local P, S, C, Ct, V, Cp, Cmt = lpeg.P, lpeg.S, lpeg.C, lpeg.Ct, lpeg.V, lpeg.Cp
 local newline = P("\n")
 
 local marker = S(placeholders.markers)
-local escape = S("@$`*\\") + P("[@") + P("_") + P("~~")
+
+
+local trailing_spaces = Cmt(P(" ") ^ 2 * newline * #(S(" \t") ^ 0 * (P(1) - newline)),
+function(subject, after)
+   local index = after - 2
+   while subject:byte(index) == 32 do index = index - 1 end
+   return index > 0 and subject:byte(index) ~= 10
+end)
+local escape = S("@$`*\\&") + P("[@") + P("_") + P("~~") + trailing_spaces
 
 local grammar = {}
 
@@ -5255,9 +5346,17 @@ end)
 
 
 
-grammar.line_break = P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) / function()
+grammar.line_break = (P("\\") * newline * #(S(" \t") ^ 0 * (P(1) - newline)) + trailing_spaces) / function()
    return nodes.line_break()
 end
+
+
+
+grammar.entity = Cmt(Cp() * P("&"), function(subject, _, start)
+   local characters, after = character_references.at(subject, start)
+   if characters then return after, nodes.literal(characters) end
+   return false
+end)
 
 
 
@@ -5280,12 +5379,12 @@ end
 
 
 
-grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd")
+grammar.final_elements = V("paren_citation") + V("citation") + V("code_span") + V("line_break") + V("latex_cmd") + V("entity")
 grammar.elements = V("final_elements") + V("run")
 
 
 
-grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~")) / function(t)
+grammar.stray = C(P("[@") + P("`") ^ 1 + S("@$*\\_[~&")) / function(t)
    return nodes.text(t)
 end
 
@@ -6673,6 +6772,8 @@ local LITERAL_ESCAPES = {
    ["\\"] = "\\textbackslash{}", ["^"] = "\\textasciicircum{}", ["~"] = "\\textasciitilde{}",
 
    ["`"] = "\\textasciigrave{}",
+
+   ["\u{A0}"] = "~",
 }
 
 local function write_literal(ast, out)
@@ -6763,7 +6864,7 @@ return write
 end
 
 package.preload["kladde.build"] = function()
-	return { version = "0.5.0", fingerprint = "f5d9057e2c2c5c7e" }
+	return { version = "0.5.0", fingerprint = "bc1f0874ae4dacc9" }
 end
 
 return require("kladde.core")

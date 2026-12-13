@@ -59,10 +59,10 @@ local function atx_content(content: string): string
 	return (content:gsub("[ \t]+#+$", ""))
 end
 
--- One to six #s, then a space or the end of the line (an empty heading).
+-- One to six #s, then a space or tab or the end of the line (an empty heading).
 grammar.header = newline
 	* space ^ 0
-	* Ct(C(hash * hash ^ -5) * (space * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc("")))
+	* Ct(C(hash * hash ^ -5) * (S(" \t") ^ 1 * C((P(1) - newline) ^ 0) + #(newline + P(-1)) * lpeg.Cc("")))
 	/ function(t: {string}): RawBlock
 		return nodes.header(#t[1], atx_content(t[2]))
 	end
@@ -685,7 +685,7 @@ local function standalone(pattern: Pattern): Pattern
 		end)
 end
 
-lecture.header = newline * C(P(" ") ^ 0) * C(hash ^ 1) * space * C(rest_of_line)
+lecture.header = newline * C(P(" ") ^ 0) * C(hash ^ 1) * S(" \t") ^ 1 * C(rest_of_line)
 	/ function(indent: string, hashes: string, content: string): RawBlock
 		local heading = nodes.header(#hashes, atx_content(content))
 		heading.indented = indent ~= ""
